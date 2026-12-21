@@ -29,3 +29,37 @@ python -B m56/unified/build.py --node-root "<Node.js 解压目录>"
 原生插件位于 `bridge`，双端观察源位于 `m51`，MCP 服务位于 `mcp-server/src`，部署和宿主工具位于 `m56/unified`，可选的双端记录交换程序位于 `m56/exchange`。只读核对已生成的 Steam Host 双端归档可使用 `python -B m56/current/paired_report.py <Host控制记录路径>`。
 
 项目沿用 MIT 许可，详见 `LICENSE` 和 `THIRD-PARTY-LICENSES/NOTICE.md`。发行包内另附 Node.js 与各 npm 依赖的原始许可。本项目不分发游戏、MOD、社区启动器或 DSH Desktop。
+---
+## ❤️ 特别鸣谢 / Special Thanks
+
+**Stellaris AI Player 的诞生与发展，离不开 [Yidhar](https://github.com/Yidhar) 及其开源项目所提供的大量宝贵成果。**
+
+在本项目的开发过程中，我们从以下两个优秀的开源项目中学习、借鉴并复用了许多技术成果。
+
+| 项目 | 鸣谢内容 |
+|---|---|
+| 🚀 [**Stellaris Launcher**](https://github.com/Yidhar/stellaris-launcher) | 为《群星》提供了优秀的社区启动器、DLL 插件加载机制、插件开发规范以及 MOD 和播放集管理能力，为本项目的部署与运行提供了重要基础。 |
+| 🧠 [**Stellaris MCP**](https://github.com/Yidhar/stellaris-mcp) | 在游戏原生接口研究、SDK 构建、游戏信息读取、操作执行以及大语言模型与游戏交互方面提供了极具价值的技术成果和实现参考。 |
+
+衷心感谢 **Yidhar** 以及所有为上述项目作出贡献的开发者。你们公开分享的研究成果、源代码和技术经验，为本项目节省了大量探索与重复开发的时间，让我们能够在已有成果的基础上继续探索大语言模型自主参与《群星》游戏的更多可能性。
+
+我们同样希望通过开源 Stellaris AI Player，将自己的探索与成果回馈给社区，让更多开发者能够在此基础上继续创造。
+
+如果你喜欢这个项目，也欢迎前往上述两个项目，为原作者点亮一颗 ⭐。
+
+### English
+
+**Stellaris AI Player would not be what it is today without the invaluable work of [Yidhar](https://github.com/Yidhar) and the contributors to the following open-source projects.**
+
+- 🚀 [**Stellaris Launcher**](https://github.com/Yidhar/stellaris-launcher) — For providing an excellent community launcher, DLL plugin infrastructure, plugin development specifications, and support for managing mods and playsets.
+- 🧠 [**Stellaris MCP**](https://github.com/Yidhar/stellaris-mcp) — For the invaluable research and implementation work on native game integration, SDK development, game-state access, command execution, and interaction between large language models and Stellaris.
+
+We have learned from, adapted, and reused many of these technical achievements throughout the development of Stellaris AI Player.
+
+Our sincere thanks go to **Yidhar** and everyone who contributed to these projects. Your willingness to share your research, source code, and technical knowledge has saved us countless hours of exploration and made it possible to build upon your work.
+
+By open-sourcing Stellaris AI Player, we hope to give back to the community and help others explore new possibilities for autonomous AI players in Stellaris.
+
+If you enjoy this project, please consider visiting the original projects and giving them a ⭐ as well.
+
+---
