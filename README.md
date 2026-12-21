@@ -1,4 +1,19 @@
 # Stellaris AI Player
+![AI Developed](https://img.shields.io/badge/AI--Developed-Yes-8A2BE2)
+[![ChatGPT](https://img.shields.io/badge/ChatGPT-OpenAI-10A37F)](https://chatgpt.com/)
+[![Codex](https://img.shields.io/badge/Codex-OpenAI-412991)](https://github.com/codex)
+
+**由人类主导，人工智能开发。**
+*Human-directed, AI-developed.*
+
+本项目由 [WDRSJ](https://github.com/WDRSJ) 发起、设计并维护。
+除上游开源代码及第三方依赖外，几乎全部新增代码由人工智能在项目负责人的指导下编写和调试。
+
+特别感谢 [ChatGPT](https://chatgpt.com/) 在架构设计、技术研究、开发规划和问题分析中的贡献，以及 [OpenAI Codex](https://github.com/codex) 在代码编写、功能实现、调试和实机验证中的贡献。
+
+> 一个由人类与人工智能共同开发，旨在让人工智能成为游戏玩家的项目。
+
+---
 
 本项目将本地 Stellaris 的游戏信息和操作入口提供给 MCP 客户端。模型决定如何经营帝国，游戏引擎负责合法性与执行。宿主会话工具和帝国授权相互独立。每次更换世界都要重新确认控制对象。
 
