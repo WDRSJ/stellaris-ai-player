@@ -1,0 +1,23 @@
+{
+  "schema": 2,
+  "id": "stellaris-ai-player",
+  "name": "Stellaris AI Player M5.6-p0-20261221.10",
+  "version": "1.5.52",
+  "description": "M5.6-p0-20261221.10. Runtime Lite. Player actions, diplomacy, native order tracking and host controls. Multiplayer validation pending.",
+  "dll": "stellaris_ai_player.dll",
+  "game": {
+    "exe_timestamps": ["0x6B12A621"]
+  },
+  "load": {
+    "wait": "window",
+    "delay_ms": 1500
+  },
+  "config": [
+    {
+      "file": "stellaris_ai_player.ini",
+      "default": "defaults/stellaris_ai_player.ini",
+      "title": "Stellaris AI Player",
+      "substitute": false
+    }
+  ]
+}

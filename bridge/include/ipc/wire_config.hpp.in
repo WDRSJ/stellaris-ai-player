@@ -1,0 +1,12 @@
+#pragma once
+
+#include <cstddef>
+
+namespace ai_player::wire {
+
+inline constexpr int version = @AI_PROTOCOL_VERSION@;
+inline constexpr wchar_t pipe_path[] = LR"(\\.\pipe\@AI_PIPE_NAME@)";
+inline constexpr std::size_t max_request_bytes = @AI_MAX_REQUEST_BYTES@;
+inline constexpr std::size_t max_response_bytes = @AI_MAX_RESPONSE_BYTES@;
+
+}
