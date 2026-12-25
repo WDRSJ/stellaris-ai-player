@@ -104,7 +104,7 @@ J pairedLongPoll(const std::string& session,const std::string& owner,std::uint32
         if(it==entries.end())continue;
         const auto& r=it->second.receipt;
         if(yes(r,"dual_project_observed")?terminal(r):!observingDiplomacy(r))continue;
-        if(it->second.player==owner&&r.contains("country_id")&&
+        if(it->second.player==owner&&visiblePair(it->second)&&r.contains("country_id")&&
            r.at("country_id")==country)rows.push_back(r);
         longFollow.push_back(std::move(id));
     }

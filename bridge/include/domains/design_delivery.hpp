@@ -346,7 +346,12 @@ struct ResourceTotal {
     J compare(Ptr b,Id country,const charge::Snapshot& prior,const char* window) const {
         auto sum=raw();
         auto delta=charge::Compare(prior,charge::Read(b,Pointer(b+sdk::glob::g_CurrentGameState),country),sum);
-        return {{"ordered_resources_raw",sum},{"stockpile_delta_raw",delta.at("stockpile_delta_raw")},
+        const auto& measured=delta.at("stockpile_delta_raw");
+        const bool matched=delta.at("charge_matches_quote")==true && measured==sum;
+        // A reinforcement batch can contain multiple items. Report the actual
+        // aggregate debit without inventing a payment count or a per-ship split.
+        return {{"ordered_resources_raw",sum},{"stockpile_delta_raw",measured},
+                {"charge_confirmed",matched},{"charge_raw",matched?measured:J(nullptr)},
                 {"charge_matches_queue_records",delta.at("charge_matches_quote")},{"charge_window",window}};
     }
 };

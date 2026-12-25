@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/game_profile.hpp"
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -7,9 +8,9 @@
 namespace ai_player::peer_compatibility {
 
 // These are expected values, never defaults for a newly observed peer.
-inline constexpr std::string_view kPluginVersion = "1.5.35";
+inline constexpr std::string_view kPluginVersion = "1.6.0";
 inline constexpr std::string_view kCapabilityVersion = "M5-route-b-1";
-inline constexpr std::uint32_t kExeTimestamp = 0x6B12A621u;
+inline constexpr std::uint32_t kExeTimestamp = sdk::kExeTimestamp;
 inline constexpr std::uint32_t kProtocolVersion = 1;
 
 enum class Role { unknown, host, client };

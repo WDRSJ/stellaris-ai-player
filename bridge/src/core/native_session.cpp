@@ -1,4 +1,5 @@
 #include "core/native_session.hpp"
+#include "core/game_profile.hpp"
 #ifdef M56_PRODUCTION
 #include "core/p0.hpp"
 #ifndef M56_SESSION_FIXTURE
@@ -150,7 +151,7 @@ void dispatch(Ptr self) {
     observeDispatch(base,self,base+dispatchReturn);
 #ifdef M56_PRODUCTION
 #ifndef M56_SESSION_FIXTURE
-    automatic::poll(base);
+    automatic::poll(base,self);
 #endif
     p0::dispatch(base);
 #ifndef M56_SESSION_FIXTURE
@@ -355,7 +356,7 @@ J readiness(const Frame& f,Id country,std::string_view method,bool paired){
 J report(){
     auto f=current();
     return {{"route","B"},{"build_id",Build},{"mp_supported",false},{"plugin_version",peer_compatibility::kPluginVersion},
-       {"capability_version",peer_compatibility::kCapabilityVersion},{"protocol_version",1},{"exe_timestamp","0x6B12A621"},
+       {"capability_version",peer_compatibility::kCapabilityVersion},{"protocol_version",1},{"exe_timestamp",game_profile::kTimestampText},
        {"host_verified",f.valid},{"is_host",f.valid?J(f.host):J(nullptr)},{"host_authorized",false},
        {"native_local_observation",localObservation()},
        {"session_diagnostic",counters()},{"qualification",qualification()},{"session_hook",installed.load()},{"dispatch_hook",dispatchInstalled.load()},{"session_update_reentries",nested.load()},

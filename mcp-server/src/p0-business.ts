@@ -116,6 +116,14 @@ export function designEditError(method:string,p:Record<string,unknown>){
     if(hull&&(method==="update_ship_design"||p.expected_version!==undefined||p.revision_mode!==undefined))
       return "hull_draft_creates_new_id_only";
     if(hull&&p.quote_starbase_id!==undefined)return "quote_hull_at_shipyard_after_saving";
+    // The native recipe has a separate slot map per stage. Preserve repeats
+    // across stages but reject duplicate writes to one mount before dispatch.
+    for(const stage of [p,...(Array.isArray(p.additional_stages)?p.additional_stages:[])]){
+      if(Array.isArray(stage.slots)&&
+          new Set(stage.slots.map((slot:{section_index:number;slot_index:number})=>
+            slot.section_index+":"+slot.slot_index)).size!==stage.slots.length)
+        return "duplicate_design_slot";
+    }
   }
   if(p.revision_mode!=="native_component_edit")return;
   if((method!=="validate_ship_design"&&method!=="update_ship_design")||

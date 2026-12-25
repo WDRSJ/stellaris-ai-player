@@ -25,7 +25,7 @@ class Exchange {
     // ActionProfiles intersection can authorize named actions. Preserve all
     // words and their order, including a shorter peer's legacy prefix.
     const int ProfilePrefixWords = 4, ProfileWireWords = 32;
-    internal const string Build = "M5.6-p0-20261221.10";
+    internal const string Build = "M5.6-p0-20261225.3";
     const int MaxRow = 16384, MaxRows = 100000, MaxConfig = 32768;
     static readonly UTF8Encoding U = new UTF8Encoding(false,true);
     static readonly string[] Identity = "test_run_id scenario_id world_generation role build protocol a b c".Split();

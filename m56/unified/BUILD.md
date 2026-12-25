@@ -20,7 +20,7 @@ pwsh -NoProfile -File m56/build.ps1
 python -B m56/unified/build.py --node-root "<Node.js 解压目录>"
 ```
 
-构建产物位于 `build/<构建号>/deploy/run-*/`。打包脚本生成安装器、启动器 ZIP、`source.zip` 和本次文件检查记录。它会比较归档和内嵌载荷的字节。它不会执行安装器或启动游戏。开发机历史版本的隔离升级检查另需以前的候选包和本地工具，默认关闭。
+构建产物位于 `build/<构建号>/deploy/run-*/`。打包脚本生成安装器、启动器 ZIP、`source.zip` 和本次文件检查记录。它会比较归档和内嵌载荷的字节。它不会执行安装器或启动游戏。建议日常使用根目录的 [一键维护入口](../../MAINTENANCE.md)。在安装社区启动器的机器上加 -Previous 并指定旧版 Launcher.zip 可验证隔离升级与回退。
 
 只导出源码时使用 `python -B m56/unified/build.py --source-only`。该入口从生产目录和许可文件生成独立源码树，不依赖旧版归档。导出时检查 CMake 构建单元、原生引用、预计生成的 TypeScript 模块路径、动作位图容量、默认配置及 npm 锁文件。公开发布请使用该源码树，并单独附上通过验收的安装器和启动器包。工作区内的存档、终端日志、凭据及运行证据均应留在本地。
 

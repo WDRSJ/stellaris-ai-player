@@ -1,0 +1,17 @@
+{
+  "base": "1.5.52",
+  "changes": [
+    ["升级后，房主或单人入局会识别 DSH 仍在运行的旧版空闲插件服务，通知 DSH 重新连接。无需改动已有登记。", "On host or single-player entry, detect an idle pre-upgrade MCP instance and let DeepSeek Harness reconnect to the installed version without changing registration."],
+    ["启动器显示固定名称 Stellaris AI Player，简介标明 Steam 配对、指令同步与诊断用途。更新只选择 Launcher.zip。", "Use a stable launcher name, disclose Steam pairing, order synchronization and diagnostics, and select only the Launcher.zip release asset for updates."],
+    ["同局重进后，房主能区分旧单和新授权。双方仍能看到同一建设项时继续追踪完工，无需重下。1.5.57 双机实测确认城市区划只扣费一次、原单完工，重进后还完成了舰队改装及同步交还。", "After a hot join, distinguish old orders from the new authorization and follow construction still visible on both PCs. A two-PC run on 1.5.57 confirmed a single charge, completion on the original district order, fleet refit and synchronized handback."],
+    ["普通区划与建筑下单兼容多传的 commit=true，保留升级和取消各自的执行条件。", "Accept redundant commit=true on ordinary district and building orders while preserving upgrade and cancellation rules."],
+    ["联机造舰改为核对执行前后的实际资源和队列预留，补员及改装回显批次扣费。队列和交付状态独立报告。", "Reconcile multiplayer shipyard spending against effective balances and queue reservations. Report batch charges for reinforcement and refit separately from delivery."],
+    ["修复单人观察在读取中断后无法解除的问题。仅在原会话、帝国、观察者、写连接和原生控制均核实后解除。提示模型优先展开已压缩的游戏回包。", "Allow detaching a recovered single-player observer after checking the original session, empire, observer, writer and native control. Guide agents to expand compressed game replies before repeating a query."],
+    ["查询或联机请求期间若在同一模拟步发现全局随机计数变化，记录首次异常以便定位，不改写计数或干预游戏同步判定。", "Record unexpected same-step RNG counter changes during reads and local multiplayer requests without modifying game state or sync checks."],
+    ["修复房主查询区划建设工期时每个选项额外消耗一次全局随机数，导致联机 RANDOM_COUNT 失步的问题。保留原生工期、费用和条件计算。", "Avoid a host-only global RNG draw per district in construction previews. Keep native build time, cost and eligibility calculations."],
+    ["修复热加入后游戏内已有两名玩家、Steam 大厅却只剩一人时的配对入口。新增原生 Steam 连接与双端回声核对，已在 1.5.55 双机热加入时验证配对。", "Add a native Steam connection and reciprocal handshake for hot joins where only the host remains in the lobby. Pairing verified on two PCs with 1.5.55."],
+    ["统一构建、游戏适配检查和发行包生成，保留历史版本。", "Unify builds, game compatibility checks and release packaging while retaining previous releases."],
+    ["同步联机版本标识，分离可选科研钩子与通用主线程入口。", "Synchronize peer version metadata and decouple the optional research hook from the main-thread dispatcher."],
+    ["提前报告舰船设计中的重复组件槽位。", "Report duplicate ship component slots before submitting a design."]
+  ]
+}

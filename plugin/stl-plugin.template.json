@@ -1,9 +1,11 @@
 {
   "schema": 2,
   "id": "stellaris-ai-player",
-  "name": "Stellaris AI Player M5.6-p0-20261221.10",
-  "version": "1.5.52",
-  "description": "M5.6-p0-20261221.10. Runtime Lite. Player actions, diplomacy, native order tracking and host controls. Multiplayer validation pending.",
+  "name": "Stellaris AI Player",
+  "homepage": "https://github.com/WDRSJ/stellaris-ai-player",
+  "update": {"github": "WDRSJ/stellaris-ai-player", "asset": "Stellaris-AI-Player-v*-Launcher.zip"},
+  "version": "1.6.0",
+  "description": "M5.6-p0-20261225.3. DSH 经营授权 AI 帝国。联机通过 Steam 在两位玩家间配对、同步指令和回传诊断。模型请求由 DSH 发送至所选服务。多人验证中。",
   "dll": "stellaris_ai_player.dll",
   "game": {
     "exe_timestamps": ["0x6B12A621"]

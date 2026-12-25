@@ -1,27 +1,29 @@
-# Stellaris AI Player 1.5.52 · M5.6-p0-20261221.10
+# Stellaris AI Player 1.6.0 · M5.6-p0-20261225.3
 
 适用 Windows x64、Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）、[社区启动器 stl 0.1.15](https://github.com/Yidhar/stellaris-launcher/releases/tag/v0.1.15) 和协议 1。单人、房主和同伴共用一套安装包。安装器内含插件、Node.js、运行依赖和 Exchange，另需 [.NET Framework 4.7.2 或更高版本](https://learn.microsoft.com/en-us/dotnet/framework/install/how-to-determine-which-versions-are-installed)。游戏和社区启动器需自行准备，只有使用模型的一方需要 DSH Desktop。请先在隔离副本和复制的存档上验证。
 
 ## 在 Windows 安装和启用
 
 1. 如已在使用插件，先停止任务并核对交还回执。退出 Stellaris，关闭使用该插件的 DSH 连接和 Exchange。安装器不会代为关闭进程。
-2. **首次安装**直接双击 `M5.6-p0-20261221.10-Setup.exe`，记下窗口中的“插件位置”和“已写入插件”构建号。默认位置在当前用户的“文档”下，子目录是 `Paradox Interactive\Stellaris\plugins\stellaris-ai-player`。安装器无需管理员权限，不修改启动器或 DSH 设置。若启动器已有 `STL_PLUGINS_DIR`，在相同环境中运行安装器、Host 和 Exchange。该变量应指向已存在的本地插件父目录。
-3. 重新打开社区启动器，选择本次使用的播放集，在插件列表中启用 **Stellaris AI Player M5.6-p0-20261221.10**，并确认启动器设置中允许加载 DLL 插件。由该启动器启动游戏。找不到插件时，先核对“插件位置”下是否直接含 `stl-plugin.json`，再核对[启动器的插件目录和播放集](https://github.com/Yidhar/stellaris-launcher/blob/v0.1.15/docs/PLUGINS.md)。
-4. 也可以仅使用 `*-Launcher.zip`，解压后在启动器的本地安装入口选择直接含 `stl-plugin.json` 的 `stellaris-ai-player` 文件夹，再按上一步启用。两种方式选一种即可。已有统一版要保留旧版备份时，使用下方的安装器升级流程。
+2. **首次安装**直接双击 `Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe`，记下窗口中的“插件位置”和“已写入插件”构建号。默认位置在当前用户的“文档”下，子目录是 `Paradox Interactive\Stellaris\plugins\stellaris-ai-player`。安装器无需管理员权限，不修改启动器或 DSH 设置。若启动器已有 `STL_PLUGINS_DIR`，在相同环境中运行安装器、Host 和 Exchange。该变量应指向已存在的本地插件父目录。
+3. 重新打开社区启动器，选择本次使用的播放集，在插件列表中启用 **Stellaris AI Player**（构建号见插件简介），并确认启动器设置中允许加载 DLL 插件。由该启动器启动游戏。找不到插件时，先核对“插件位置”下是否直接含 `stl-plugin.json`，再核对[启动器的插件目录和播放集](https://github.com/Yidhar/stellaris-launcher/blob/v0.1.15/docs/PLUGINS.md)。
+4. 也可以仅使用 `Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Launcher.zip`，解压后在启动器的本地安装入口选择直接含 `stl-plugin.json` 的 `stellaris-ai-player` 文件夹，再按上一步启用。两种方式选一种即可。已有统一版要保留旧版备份时，使用下方的安装器升级流程。
 
-## 从 1.5.38 至 1.5.44 升级
+多人游戏通过 Steam 在房主与客机之间交换配对信息、指令、执行结果和诊断记录。DSH 通过本地 MCP 读取游戏信息，并按所选模型服务的设置发送请求。启动器可从[项目主页](https://github.com/WDRSJ/stellaris-ai-player)检查最新公开发行版，自动更新只匹配 Launcher 压缩包。
 
-适用于已安装的统一版 1.5.38（`M5.6-p0-20261217.16`）、1.5.39（`M5.6-p0-20261217.17`）、1.5.40（`M5.6-p0-20261220.1`）、1.5.41（`M5.6-p0-20261220.2`）、1.5.42（`M5.6-p0-20261220.3`）、1.5.43（`M5.6-p0-20261221.1`）和 1.5.44（`M5.6-p0-20261221.2`）。先按上文关闭游戏与辅助进程。在安装器所在文件夹打开 PowerShell，逐行执行，先确认显示的是预期的旧插件位置和版本。
+## 从旧版统一包升级
+
+已安装统一版时，先用下方 `--check` 确认实际构建。历史版本举例包括 1.5.38（`M5.6-p0-20261217.16`）、1.5.39（`M5.6-p0-20261217.17`）、1.5.40（`M5.6-p0-20261220.1`）、1.5.41（`M5.6-p0-20261220.2`）、1.5.42（`M5.6-p0-20261220.3`）、1.5.43（`M5.6-p0-20261221.1`）和 1.5.44（`M5.6-p0-20261221.2`）。先按上文关闭游戏与辅助进程。在安装器所在文件夹打开 PowerShell，逐行执行，先确认显示的是预期的旧插件位置和版本。
 
 ```powershell
-.\M5.6-p0-20261221.10-Setup.exe --check
-.\M5.6-p0-20261221.10-Setup.exe --upgrade
-.\M5.6-p0-20261221.10-Setup.exe --check
+.\Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe --check
+.\Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe --upgrade
+.\Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe --check
 ```
 
 - `--check` 只读检查安装位置、运行环境、启动器候选目录和已安装构建。同构建会逐字节比较发行文件，跳过用户配置、日志和存档。便携启动器可加 `--launcher "启动器目录的绝对路径"`，该选项只帮助检测启动器。文件一致仍需进入游戏核对实际加载和连接。
 - `--upgrade` 在暂存目录中准备新版本，保留现有 `config`、`logs` 及可迁移的消费游标，再将旧目录完整备份。记下输出的 `--restore` 编号。双击安装器遇到已有统一版时也可输入 `U` 确认升级。旧 Host 和 Peer 分包按原版说明处理。
-- 升级后重新核对播放集，重新加载 DSH 的连接器并新建会话。保留旧配置意味着新选项可能仍未启用。双方联机需使用同一构建。旧 Exchange 配对启动文件保留在备份里，继续使用 Exchange 时重新配对。
+- 升级后重新核对播放集。若旧版 MCP 仍在后台，单人或房主入局后会核对 DSH 父进程、插件路径和游戏连接，只结束本插件已断开游戏的旧版服务，由 DSH 自动重连。若名单仍无法读取，在 DSH 里重连本插件即可。保留旧配置意味着新选项可能仍未启用。双方联机需使用同一构建。旧 Exchange 配对启动文件保留在备份里，继续使用 Exchange 时重新配对。
 
 ## 接入 DSH 和确认连接
 
@@ -53,7 +55,7 @@
 
 ## 双端断线与交还
 
-自动路径尝试游戏当前 Steam 双人大厅，不自动选择或接管第三国。失联后停止新增指令。原生执行、授权、控制交还、双端共享尾步、Peer 记录回传及落盘报告分别核对。`control_released` 只说明释放状态。`numbered_delivery.sealed_delivery` 只覆盖该版本的 Steam 编号投影，仍需另查游戏效果和同步情况。发现 `-incomplete.json`、`diagnostic_rows_omitted` 或任一端资料缺失时保留原记录。
+自动路径使用当前 Steam 双人大厅。热加入后若玩家已退出大厅，插件可使用游戏内已连接的 Steam 服务器与客户端交换配对回声和订单记录。只接受当前双人局的对端，连接本身不会选择或接管第三国。失联后停止新增指令。原生执行、授权、控制交还、双端共享尾步、Peer 记录回传及落盘报告分别核对。`control_released` 只说明释放状态。`numbered_delivery.sealed_delivery` 只覆盖该版本的 Steam 编号投影，仍需另查游戏效果和同步情况。发现 `-incomplete.json`、`diagnostic_rows_omitted` 或任一端资料缺失时保留原记录。
 
 另行配对的旧 Exchange 路径使用 `3-Pair.cmd`、`3a-Ticket.cmd` 和 `4-Run.cmd`。辅助进程按实际游戏 PID、启动时间及完整轮次识别写入归属。同一游戏可按原配对续传。游戏退出或身份无法核对时，仅可按已有编号补传历史资料，不能恢复游戏控制。轮次冲突时保留现场并使用新配对。请勿向同伴发送日志、存档、个人配置或私有配对目录。
 
@@ -63,9 +65,9 @@
 
 | 情况 | 操作 |
 | --- | --- |
-| 安装中断或发现 `.sap-pending` | 运行 `.\M5.6-p0-20261221.10-Setup.exe --recover`。目标缺失且上个版本仍在时会将其放回。新版本已就位时会核对并保留旧版备份。之后执行 `--check`，首次安装仍缺插件时再运行安装器。 |
-| 查找旧版本 | 运行 `.\M5.6-p0-20261221.10-Setup.exe --list-backups`，按构建号找到所需版本，复制该行的 `--restore` 和完整 32 位编号。 |
-| 恢复指定备份 | 运行 `.\M5.6-p0-20261221.10-Setup.exe --restore <编号>`，将 `<编号>` 连同尖括号替换为实际编号。优先沿用当前 `config` 和 `logs`，缺失的目录由备份补齐。恢复后重新核对构建、播放集及 DSH 连接。 |
+| 安装中断或发现 `.sap-pending` | 运行 `.\Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe --recover`。目标缺失且上个版本仍在时会将其放回。新版本已就位时会核对并保留旧版备份。之后执行 `--check`，首次安装仍缺插件时再运行安装器。 |
+| 查找旧版本 | 运行 `.\Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe --list-backups`，按构建号找到所需版本，复制该行的 `--restore` 和完整 32 位编号。 |
+| 恢复指定备份 | 运行 `.\Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe --restore <编号>`，将 `<编号>` 连同尖括号替换为实际编号。优先沿用当前 `config` 和 `logs`，缺失的目录由备份补齐。恢复后重新核对构建、播放集及 DSH 连接。 |
 
 **现有目录损坏，恢复时提示 DLL 或版本信息不符**
 

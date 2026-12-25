@@ -201,7 +201,7 @@ export function p0Input(method:string,base:z.AnyZodObject,token:z.ZodTypeAny){
     shape.zone_slot_id=objectId.optional().describe("Full zone_slot_id from a zone option. Use instead of zone_id.");
     shape.building_id=objectId.optional();
     shape.queue_another=yes.describe("Single-player only. Use with a fresh operation_id for another ordinary district level or building of the same type.");
-    shape.commit=yes;
+    shape.commit=yes.describe("Required for zone, replace_district and edits to existing buildings. Omit for district, building and clear_deposit_blocker. P0 always requires confirm=true and operation_id.");
   }
   if(method==="set_domain_control"){
     shape.domain=base.shape.domain.optional();
@@ -682,11 +682,18 @@ export class P0 {
       const r=await inspect(params);
       if(world||r.status!=="ok"||!row(r.data.p0))return r;
       const id=typeof params.operation_id==="string"?params.operation_id:undefined;
-      const state=r.data.p0,next=this.next(scope,state,id);
+      const prior=row(r.data.operation)&&r.data.operation.prior_pair===true;
+      const state=r.data.p0,next=this.next(scope,state,prior?undefined:id);
       if(next)r.data.goal_next=next;
       if(method==="get_control_state"&&!params.inspect_method&&this.bridge.continuity)
         Object.assign(r.data,this.bridge.continuity.p0References(scope,id));
       if(next?.state==="goal")r.data.next_wait=this.bridge.continuity?.p0Start(scope,state.l0_pair,state.hold_operation_id);
+      // A hot join can restart the control counter at the old value. An
+      // earlier receipt must never produce a selection or a follow-up action.
+      if(prior){
+        r.data.hint="同局上次配对的原单。勿重发。按当前配对查询队列和最终效果，控制权只看当前 p0。";
+        return r;
+      }
       const archive=r.data.operation;
       if(id&&row(archive)&&archive.operation_id===id&&archive.method==="resolve_event"){
         const kind=archive.execution_stage==="dual_spy_archive"?"spy":archive.execution_stage==="dual_site_archive"?"site":undefined;

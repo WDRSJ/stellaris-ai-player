@@ -3,8 +3,8 @@ param([switch]$Tests,[switch]$CompileTestsOnly,[switch]$P0)
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $PSScriptRoot '..\..\build\m56-exchange'
 if($P0){
-  $manifest=Get-Content (Join-Path $PSScriptRoot '..\..\plugin\stl-plugin.template.json') -Raw | ConvertFrom-Json
-  if($manifest.name -notmatch ' M5\.6-(p0-\d{8}\.\d+)$'){throw 'Invalid build identifier'}
+  $manifest=Get-Content (Join-Path $PSScriptRoot '..\..\version.json') -Raw | ConvertFrom-Json
+  if($manifest.build -notmatch '^M5\.6-(p0-\d{8}\.\d+)$'){throw 'Invalid build identifier'}
   $dir=Join-Path $PSScriptRoot "..\..\build\$($Matches[1])\exchange"
 }
 New-Item -ItemType Directory -Path $dir -Force | Out-Null

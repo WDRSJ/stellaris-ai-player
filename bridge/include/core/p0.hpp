@@ -7,7 +7,8 @@
 namespace ai_player::m56::p0 {
 using Ptr=std::uintptr_t;
 using Id=std::uint32_t;
-void install(Ptr image,bool host,bool construction,bool research) noexcept;
+void install(Ptr image,bool host,bool construction,bool research,
+             std::uint64_t localUser=0,std::uint64_t remoteUser=0) noexcept;
 void pump(const std::filesystem::path& finish) noexcept;
 void boundary(Ptr image) noexcept;
 struct NativeStep {

@@ -156,7 +156,7 @@ bool CheckCommand(std::uintptr_t base, const CommandProbe& command, engine::deta
 }
 
 bool Measure(std::uintptr_t base, const CommandProbe& command, FixedTable& out, std::int64_t& needed,
-    std::int64_t& speed, bool include_progress) noexcept {
+    std::int64_t& speed, const Planet* preview) noexcept {
     using Cost = void (*)(const CommandProbe*, FixedTable*);
     using MeasureValue = std::int64_t* (*)(const Buildable*, std::int64_t*, void*);
     const auto& item = *command.buildable;
@@ -167,8 +167,24 @@ bool Measure(std::uintptr_t base, const CommandProbe& command, FixedTable& out, 
         // calls buildable slot 9 with RDX=out. Slots 10/11 both return a fixed-point
         // result in the caller's int64 buffer and take an optional tooltip in R8.
         reinterpret_cast<Cost>(base + 0xBDC720)(&command, &out);
-        if (!include_progress) return true;
+        if (!preview) return true;
         reinterpret_cast<MeasureValue>(speed_fn)(&item, &speed, nullptr);
+        if (item.vtable == base + sdk::vt::CBuildableDistrict) {
+            // 4.6.2: BCD2D0 calls CRandom at BCD30C to seed a temporary scope
+            // even when no tooltip is requested. The host alone pages this menu.
+            // BCD54A..BCD55B and BCEDBC..BCEDCC both use the same pure duration
+            // calculation with the district type and the colony modifier.
+            using DistrictTime = std::int64_t* (*)(std::uintptr_t, std::int64_t*, std::uintptr_t, void*);
+            if (preview->colony && preview->colony_id == item.colony_id && item.definition &&
+                duration_fn == base + 0xBCD2D0 && Pointer(base + 0xBCD54A) == 0x4D00000170C08149ULL &&
+                Pointer(base + 0xBCD557) == 0x8FEBC0E8084E8B49ULL &&
+                Pointer(base + 0x4CC120) == 0x6C894808245C8948ULL &&
+                reinterpret_cast<DistrictTime>(base + 0x4CC120)(item.definition, &needed,
+                    preview->colony + rt::CColony_modifier, nullptr) == &needed) return true;
+            // Keep the independent native quote if the duration ABI changes.
+            needed = -1;
+            return true;
+        }
         reinterpret_cast<MeasureValue>(duration_fn)(&item, &needed, nullptr);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
@@ -234,7 +250,7 @@ Prepared Evaluate(std::uintptr_t base, const Planet& p, std::uintptr_t definitio
 
     FixedTable cost(base, resources->count);
     std::int64_t needed{}, speed{};
-    const bool measured = Measure(base, cmd_probe, cost, needed, speed, row != nullptr);
+    const bool measured = Measure(base, cmd_probe, cost, needed, speed, row ? &p : nullptr);
     const auto balance = Pointer(p.country + ent::CCountry::type + 0x18);
     const auto holder = balance ? Pointer(balance + 0x28) : 0;
     const auto stock = holder ? Pointer(holder) : 0;
@@ -278,9 +294,9 @@ Prepared Evaluate(std::uintptr_t base, const Planet& p, std::uintptr_t definitio
                 (*row)["stockpile_covers_quote"]=!shortfall;
             }
             if (needed >= 0 && speed > 0) (*row)["estimated_days"] = std::ceil(double(needed) / double(speed));
-            (*row)["work_required"] = needed / FixedScale;
+            (*row)["work_required"] = needed < 0 ? json(nullptr) : json(needed / FixedScale);
             (*row)["daily_progress"] = speed / FixedScale;
-            (*row)["work_required_raw"] = std::to_string(needed);
+            (*row)["work_required_raw"] = needed < 0 ? json(nullptr) : json(std::to_string(needed));
             (*row)["daily_progress_raw"] = std::to_string(speed);
         }
     }

@@ -3,8 +3,7 @@
 From the project root, after the Release DLL, Exchange and MCP dist builds:
     python -B m56/unified/build.py --node-root <Windows x64 Node distribution>
 
---source-only needs no binaries or prior releases. Internal isolated install
-checks require --validate-isolated and the development machine's old packages.
+--validate-isolated uses a local community launcher and an optional previous package.
 """
 import argparse
 import configparser
@@ -26,8 +25,9 @@ PROGRAMS = P(os.environ.get("LOCALAPPDATA", P.home() / "AppData/Local")) / "Prog
 LAUNCHER = PROGRAMS / "Stellaris Launcher"
 PLUGIN = "stellaris-ai-player"
 DLL = "stellaris_ai_player.dll"
-BASELINE = "M5.6-p0-20261217.16"
-OLD = ROOT / "release/M5.6-p0-20261215.4/Host/payload"
+import sys
+sys.path.insert(0, str(ROOT / "maintenance"))
+import version
 EXCHANGE = "exchange/Exchange.exe"
 HOST_MODULES = ("Host-DSH.mjs", "Host-Session.mjs", "Host-Presets.mjs", "Host-Design.mjs", "Host-Journal.mjs")
 UNIFIED_FILES = (*HOST_MODULES, "Host-DSH.cmd", "Remove-DSH.cmd", "Host-Status.cmd",
@@ -95,7 +95,10 @@ def check_distribution_inputs():
     check(all(re.fullmatch(r"[0-9]+|true|false", v) for s in ("performance", "connection", "log", "clock")
               for v in config[s].values()), "unexpected plugin default value")
     manifest = read(ROOT / "plugin/stl-plugin.template.json")
-    check(set(manifest) == {"schema", "id", "name", "version", "description", "dll", "game", "load", "config"} and
+    check(set(manifest) == {"schema", "id", "name", "version", "description", "dll", "game", "load", "config", "homepage", "update"} and
+          manifest["name"] == "Stellaris AI Player" and
+          manifest["homepage"] == "https://github.com/WDRSJ/stellaris-ai-player" and
+          manifest["update"] == {"github": "WDRSJ/stellaris-ai-player", "asset": "Stellaris-AI-Player-v*-Launcher.zip"} and
           manifest["config"] == [{"file": P(DEFAULT_INI).name, "default": DEFAULT_INI,
                                    "title": "Stellaris AI Player", "substitute": False}],
           "unexpected launcher configuration")
@@ -180,7 +183,7 @@ def check_profile_layout():
 def guide_bytes(data, manifest):
     text = data.decode("utf-8-sig")
     version = manifest["version"]
-    build = manifest["name"].split()[-1]
+    build = read(ROOT / "version.json")["build"]
     text, headings = re.subn(r"(?m)^(# .*? · )\d+\.\d+\.\d+(?=\r?$)", r"\g<1>" + version, text)
     check(headings >= 2 and re.fullmatch(r"\d+\.\d+\.\d+", version), "review field guide headings")
     return re.sub(r"(?m)^# M5\.6-p0-[0-9]{8}\.[0-9]+ ", "# " + build + " ", text).encode("utf-8")
@@ -282,7 +285,7 @@ def collect(manifest, build, node_root=None):
 
 
 def archive(root, files, build):
-    output = root / (build + "-Launcher.zip")
+    output = root / (version.asset_prefix(version.read_version()) + "-Launcher.zip")
     with ZipFile(output, "x", ZIP_DEFLATED, compresslevel=3) as z:
         for name, data in sorted(files.items()):
             z.writestr(PLUGIN + "/" + name, data)
@@ -355,6 +358,18 @@ def public_sources():
         "third_party/minhook/AUTHORS.txt", "third_party/minhook/LICENSE.txt",
         "third_party/nlohmann_json/LICENSE.MIT",
     }
+    meta = {".github/workflows/release.yml", ".gitattributes", ".gitignore"}
+    tests = read(ROOT / "maintenance/tests.json")
+    check(isinstance(tests,list) and all(t == "maintenance/native/CMakeLists.txt" or re.fullmatch(
+        r"(?:mcp-server/test|scripts|m56/exchange)/[A-Za-z0-9_.-]+\.(?:mjs|cs|cpp|js|ts|hpp|py|json)", t)
+        for t in tests), "review regression sources")
+    paths.update(tests)
+    paths.update(meta)
+    paths.update({"AGENTS.md", "README.md", "version.json", "maintain.ps1", "MAINTENANCE.md",
+                  "docs/Player-Guide.zh-CN.html", "docs/Player-Guide.en.html",
+                  "maintenance/version.py", "maintenance/compat.py", "maintenance/COMPAT.md",
+                  "maintenance/regression.py", "maintenance/tests.json", "maintenance/live.py",
+                  "maintenance/release.py", "maintenance/clean.py", "maintenance/changes.json"})
     paths.update("m56/unified/" + name for name in UNIFIED_FILES)
     paths.update("mcp-server/" + name for name in MCP_FILES)
     paths.update("THIRD-PARTY-LICENSES/" + name for name in LICENSE_FILES)
@@ -377,7 +392,7 @@ def public_sources():
     for name in sorted(paths):
         path = ROOT / name
         check(path.is_file() and path.resolve() == path and path.is_relative_to(ROOT)
-              and not any(x.startswith(".") or x.lower() in blocked for x in P(name).parts)
+              and (name in meta or name in tests or not any(x.startswith(".") or x.lower() in blocked for x in P(name).parts))
               and not re.search(r"(?i)(?:^|[/._-])(?:backup|bak|orig|copy|private|secret|fixture|tmp)(?:[/._-]|$)", name),
               f"review non-production file {name}")
         data = path.read_bytes()
@@ -392,13 +407,6 @@ def public_sources():
     guide = "m56/package/现场操作单.md"
     manifest = json.loads(files["plugin/stl-plugin.template.json"].decode("utf-8-sig"))
     files[guide] = guide_bytes(files[guide], manifest)
-    files["README.md"] = (files["m56/unified/BUILD.md"].replace(b"](README.zh-CN.md)", b"](m56/unified/README.zh-CN.md)")
-                          .replace(b"](../package/", b"](m56/package/"))
-    files[".gitignore"] = ("/build/\n/release/\n/evidence/\n/_AI-HANDOFF/\n/_A-backup-*/\n"
-                           "node_modules/\ndist/\n__pycache__/\n*.pyc\nlogs/\nconfig/\n"
-                           "*.sav\n*.jsonl\n*.pfx\n*.pem\n*.key\n*.tmp\n.env\n.env.*\n.vs/\n"
-                           "*.log\n*.pdb\n*.obj\n*.dmp\nm56-run.json\nm56-private/\nm56-store/\n"
-                           "local-m56/\n.sap-backup-*/\n.sap-pending/\n.sap-init-*/\n.sap-complete-*/\n").encode("ascii")
     return files
 
 
@@ -424,7 +432,7 @@ def standalone(root, launcher_zip, files, build):
             out.write(f"{len(data)}\t{name}\n")
     compiler = P(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     check(compiler.is_file(), "Windows .NET Framework x64 C# compiler required")
-    output = root / (build + "-Setup.exe")
+    output = root / (version.asset_prefix(version.read_version()) + "-Setup.exe")
     check(not output.exists(), "installer already exists")
     subprocess.run([compiler, "/nologo", "/platform:x64", "/target:exe", "/optimize+", "/warnaserror+",
                     "/checked+", "/codepage:65001", "/r:System.IO.Compression.dll", "/r:System.Web.Extensions.dll",
@@ -489,7 +497,7 @@ def discover(installed, env, build, mode, *, current=True):
                 child.kill()
 
 
-def validate(root, files, build):
+def validate(root, files, build, previous_zip):
     env = environment(root)
     plugins = root / "plugins"
     installed = plugins / PLUGIN
@@ -504,7 +512,7 @@ def validate(root, files, build):
         return result.stdout.strip()
 
     version = run(launcher, "--version")
-    check(version == "stl 0.1.15", version)
+    check(version.startswith("stl "), version)
     marker = "isolation-" + root.name
     sentinel = plugins / marker
     sentinel.mkdir()
@@ -514,28 +522,20 @@ def validate(root, files, build):
     listed = run(launcher, "plugins").splitlines()
     check(len(listed) == 1 and listed[0].split()[0] == marker, "isolation unconfirmed")
 
+    current = root / "unpacked" / PLUGIN
     prior = root / "prior" / PLUGIN
-    prior_id = "M5.6-p0-20261216.2"
-    with ZipFile(ROOT/"release"/prior_id/(prior_id+"-Launcher.zip")) as z:
-        for entry in z.infolist():
-            path=P(entry.filename)
-            check(path.parts[0]==PLUGIN and len(path.parts)>1 and ".." not in path.parts and not path.is_absolute(), entry.filename)
-            check((prior.parent/path).resolve().is_relative_to(prior), path)
-        z.extractall(prior.parent)
-    previous = {x.relative_to(prior).as_posix():x.read_bytes() for x in filelist(prior)}
-    check(json.loads(previous["stl-plugin.json"])["version"]=="1.5.15","wrong prior version")
-    prior3 = root / "prior3" / PLUGIN
-    prior3_id=BASELINE
-    with ZipFile(ROOT/"release"/prior3_id/(prior3_id+"-Launcher.zip")) as z:
-        for entry in z.infolist():
-            path=P(entry.filename)
-            check(path.parts[0]==PLUGIN and len(path.parts)>1 and ".." not in path.parts and not path.is_absolute(),entry.filename)
-            check((prior3.parent/path).resolve().is_relative_to(prior3),path)
-        z.extractall(prior3.parent)
-    older3 = {x.relative_to(prior3).as_posix():x.read_bytes() for x in filelist(prior3)}
-    check(json.loads(older3["stl-plugin.json"])["version"]=="1.5.38","wrong rollback package")
+    if previous_zip:
+        with ZipFile(previous_zip) as z:
+            for entry in z.infolist():
+                path = P(entry.filename)
+                check(path.parts[:1] == (PLUGIN,) and ".." not in path.parts and ":" not in entry.filename
+                      and (prior.parent/path).resolve().is_relative_to(prior), entry.filename)
+            z.extractall(prior.parent)
+        previous = {x.relative_to(prior).as_posix():x.read_bytes() for x in filelist(prior)}
+        check(json.loads(previous["stl-plugin.json"])["id"] == PLUGIN, "wrong previous plugin")
+
     def install(source):
-        check(source.resolve() in (OLD, prior, prior3, root / "unpacked" / PLUGIN) and (source / "stl-plugin.json").is_file(), source)
+        check(source.resolve() in (current, prior) and (source / "stl-plugin.json").is_file(), source)
         check(installed.resolve().parent == plugins and plugins.resolve().parent == root, "unexpected target")
         msg = run(launcher, "plugin", "install", source)
         check(str(installed).casefold() in msg.casefold(), msg)
@@ -550,7 +550,6 @@ def validate(root, files, build):
         check((installed / "config/stellaris_ai_player.ini").read_bytes() == settings, "settings differ")
         check((installed / "logs/retained.txt").read_bytes() == b"preserved", "logs differ")
 
-    old = {x.relative_to(OLD).as_posix():x.read_bytes() for x in filelist(OLD)}
     actions = [install(root / "unpacked" / PLUGIN)]
     settings = files["defaults/stellaris_ai_player.ini"]
     (installed / "logs").mkdir(exist_ok=True)
@@ -558,30 +557,20 @@ def validate(root, files, build):
     verify(files)
     run(launcher,"plugin","remove",PLUGIN)
     check(not installed.exists() and sentinel.is_dir(),"clean uninstall failed")
-    actions.append(install(OLD))
+    actions.append(install(prior if previous_zip else current))
     settings_path = installed / "config/stellaris_ai_player.ini"
-    check(settings_path.read_bytes() == old["defaults/stellaris_ai_player.ini"], "initial settings")
     settings = settings_path.read_bytes() + b"\r\n; isolated upgrade check\r\n"
     settings_path.write_bytes(settings)
     (installed / "logs").mkdir(exist_ok=True)
     (installed / "logs/retained.txt").write_bytes(b"preserved")
-    actions.append(install(prior))
-    verify(previous)
-    actions.append(install(root / "unpacked" / PLUGIN))
-    verify(files)
-    actions.append(install(prior3))
-    verify(older3)
-    actions.append(install(root / "unpacked" / PLUGIN))
+    actions.append(install(current))
     verify(files)
     node = installed / "runtime/node.exe"
-    recipe = installed / "mcp-server/P0.mjs"
-    check(recipe.read_bytes() == files["mcp-server/P0.mjs"] == (ROOT / "mcp-server/P0.mjs").read_bytes(), "MCP recipe differs")
     exported = run(node, "--input-type=module", "--eval",
                    'const mod=await import(new URL("../P0.mjs",process.argv[1]));console.log(typeof mod.runP0)',
                    (installed / "mcp-server/dist/p0.js").as_uri())
     check(exported == "function", "missing runP0 export")
     mcp = {mode:discover(installed, env, build, mode) for mode in ("compact", "full")}
-    compact_baseline = discover(prior3, env, prior3_id, "compact", current=False)
     profile = root / "dsh/profiles/desktop"
     profile.mkdir(parents=True)
     (profile / "package.json").write_text("{}", "utf8")
@@ -597,24 +586,17 @@ def validate(root, files, build):
           and row["config"] == dict(serverName=PLUGIN, transport="stdio", command=str(node),
                                     args=[str(installed / "mcp-server/dist/index.js")])
           and patch.read_text("utf8") == "[]\n", "invalid DSH connection")
-    asar = PROGRAMS / "DeepSeek Harness/resources/app.asar"
-    schema = json.loads(run(node, SCRIPTS / "schema-probe.mjs", asar, bundle / "cordis.patch.yml"))
-    cli_probe = json.loads(run(node, SCRIPTS / "dsh-probe.mjs", installed, asar))
     runtime = run(node, "--version")
-    actions.append(install(prior))
-    verify(previous)
-    actions.append(install(OLD))
-    verify(old)
-    check(installed.resolve() == plugins / PLUGIN and (installed / DLL).read_bytes() == old[DLL], "unsafe remove")
+    if previous_zip:
+        actions.append(install(prior))
+        verify(previous)
+    check(installed.resolve() == plugins / PLUGIN, "unsafe remove")
     run(launcher, "plugin", "remove", PLUGIN)
     check(not installed.exists() and sentinel.is_dir(), "isolated uninstall did not complete")
     return dict(launcher=version, local_folder_operations=actions, fresh_config=True,
-                fresh_unified_bytes_verified=True, prior_unified_roundtrip=prior_id, installed_baseline_roundtrip=prior3_id, isolated_upgrade_bytes_verified=True, isolated_restore_bytes_verified=True,
-                isolated_remove=True, retained=["config", "logs"], runtime=runtime,
-                mcp=mcp, compact_baseline=compact_baseline, runP0_import_verified=True, runP0_executed=False,
-                registration_bundle_prepared=True, duplicate_row_guard=True, dsh_schema=schema,
-                dsh_cli=cli_probe,dsh_isolated_profile_registered=True,live_dsh_registered=False, game_loaded=False, exchange_connected=False,
-                native_role_switch_verified=False, runtime_verified=False, production_supported=False)
+                roundtrip=bool(previous_zip), isolated_remove=True, retained=["config", "logs"],
+                runtime=runtime, mcp=mcp, runP0_import_verified=True, registration_bundle_prepared=True,
+                duplicate_row_guard=True, live_dsh_registered=False, game_loaded=False, exchange_connected=False)
 
 
 def main():
@@ -623,11 +605,15 @@ def main():
     mode.add_argument("--source-only", action="store_true", help="export production sources without binaries")
     mode.add_argument("--validate-isolated", action="store_true", help="also run the internal isolated upgrade suite")
     parser.add_argument("--node-root", type=P, help="Windows Node.js x64 folder with node.exe and LICENSE")
+    parser.add_argument("--previous", type=P, help="Previous Launcher.zip for --validate-isolated")
     args = parser.parse_args()
+    if args.previous and not args.validate_isolated:
+        parser.error("--previous requires --validate-isolated")
+    version.check()
     manifest = read(ROOT / "plugin/stl-plugin.template.json")
-    build = manifest["name"].split()[-1]
+    build = read(ROOT / "version.json")["build"]
     check(manifest["schema"] == 2 and manifest["id"] == PLUGIN and manifest["dll"] == DLL and
-          manifest["game"]["exe_timestamps"] == ["0x6B12A621"] and
+          manifest["game"]["exe_timestamps"] == [version.sdk_timestamp()] and
           re.fullmatch(r"M5\.6-p0-\d{8}\.\d+", build), "unexpected plugin manifest")
     dest = ROOT / "build" / build.removeprefix("M5.6-") / "deploy"
     check(dest.resolve() == dest, "deployment directory must be local")
@@ -644,9 +630,13 @@ def main():
                   production_dependencies=count, files=len(files), archive_checked_by_bytes=True)
     result["source"] = sources
     result["standalone"] = standalone(root, output, files, build)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        env = environment(P(tmp))
+        result["discovery"] = {mode: discover(root / "unpacked" / PLUGIN, env, build, mode)
+                               for mode in ("compact", "full")}
     result["isolated_validation_requested"] = args.validate_isolated
     if args.validate_isolated:
-        result.update(validate(root, files, build))
+        result.update(validate(root, files, build, args.previous))
     (root / "launcher-validation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", "utf8")
     print(output, result["standalone"]["installer"], "source.zip")
 

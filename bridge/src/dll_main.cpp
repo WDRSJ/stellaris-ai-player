@@ -1,4 +1,5 @@
 #include "context/player_context.hpp"
+#include "core/game_profile.hpp"
 #include "core/operations.hpp"
 #include "core/p0.hpp"
 #include "core/paired_menu.hpp"
@@ -88,6 +89,7 @@
 #include <semaphore>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -732,6 +734,7 @@ public:
     FrameQueue space_queue;
     const bool supported;
     bool hooks_ready = false;
+    bool picker_ready = false;
 
 private:
     struct CloseEvent { void operator()(HANDLE h) const noexcept { CloseHandle(h); } };
@@ -831,7 +834,7 @@ private:
     actions::Mask Actions() const {
         const bool ok = supported && hooks_ready;
         const bool fleets = ok && fleet_native::Available();
-        return {ok, ok && construction_hooks::NextDayEnabled() && construction_hooks::SuppressionEnabled(),
+        return {ok && picker_ready, ok && construction_hooks::NextDayEnabled() && construction_hooks::SuppressionEnabled(),
                 fleets, fleets && fleet_native::OutpostAvailable() && outpost::Available(image),
                 fleets && fleet_native::ColonizationAvailable() && colonization::Available(image),
                 fleets && colonization::Available(image) && colonizer_build::Available(image) &&
@@ -861,18 +864,18 @@ private:
     Json Capabilities(const Json& id) const {
         const Json queries = supported && hooks_ready ? Json(domain_methods) : Json::array();
         const bool space_ready = supported && hooks_ready && fleet_native::Available();
-        Json controls = supported && hooks_ready ? Json({"research"}) : Json::array();
+        Json controls = picker_ready ? Json({"research"}) : Json::array();
         if (construction_hooks::Available()) controls.push_back("construction");
         if (space_ready) controls.push_back("fleets");
         const auto mask=Actions();
         for(std::size_t i=10;i<mask.size();++i) if(mask[i]) controls.push_back(actions::registry[i].domain);
         return Reply(id, supported ? (hooks_ready ? "ok" : "error") : "unsupported_build", {
-            {"build_target", "0x6B12A621"}, {"build_supported", supported}, {"hooks_ready", hooks_ready},
+            {"build_target", game_profile::kTimestampText}, {"build_supported", supported}, {"hooks_ready", hooks_ready},
             {"singleplayer_observation", supported && hooks_ready}, {"multiplayer_observation", false},
             {"all_live_empire_types", supported && hooks_ready}, {"control_modes_scoped_to_save", true},
             {"control_survives_console_play",false},{"ai_only",true},{"writer_connection_required",true}, {"force_default", true},
-            {"singleplayer_research_preferences", supported && hooks_ready},
-            {"engine_queries", queries}, {"takeover", supported && hooks_ready && m56::strategy::available() &&
+            {"singleplayer_research_preferences", picker_ready},
+            {"engine_queries", queries}, {"takeover", picker_ready && m56::strategy::available() &&
                 construction_hooks::Available() && managed_events::Installed() && fleet_native::Available()},
             {"takeover_scope","singleplayer_full_strategy_requires_confirmed_bound_actor"},
             {"strategy_native",m56::strategy::status()},
@@ -937,10 +940,10 @@ private:
             {"planet_construction", construction_hooks::NextDayEnabled()},
             {"ship_colony_construction", construction_hooks::NextDayEnabled()},
             {"construction_completion_events", construction_hooks::NextDayEnabled()},
-            {"next_day_research", supported && hooks_ready && construction_hooks::Available()},
+            {"next_day_research", picker_ready && construction_hooks::Available()},
             {"construction_tools", construction_hooks::Available() ? Json(construction_methods) : Json::array()},
             {"construction_categories", construction_hooks::Available() ? Json({"district", "building"}) : Json::array()},
-            {"singleplayer_research_control", supported && hooks_ready}, {"active_research_cancellation",supported && hooks_ready && construction_hooks::Available() && players.ResearchCancellationAvailable()},
+            {"singleplayer_research_control", picker_ready}, {"active_research_cancellation",picker_ready && construction_hooks::Available() && players.ResearchCancellationAvailable()},
             {"cancellation_requires",{"manual_hold","single_technology","action=cancel","expected_current_tech_key"}},
             {"replacement_requires",{"manual_hold","single_technology","replace_current","cancel_confirm","current_candidate"}},
             {"research_update_events", supported && hooks_ready}, {"strategic_heartbeat_days", UpdateJournal::HeartbeatDays},
@@ -975,11 +978,13 @@ private:
     Json Identity(bool details=false) const {
         const auto& player = players.CurrentPlayer();
         if (!player) return {{"context", "none"}, {"bound", false}, {"native_ai_suppressed", false}};
-        Json identity{{"context", "singleplayer_research"}, {"control_domains", {"research", "construction"}},
+        Json identity{{"context", "singleplayer_research"}, {"control_domains", Json::array()},
                 {"bound", true}, {"native_ai_suppressed", construction_hooks::SuppressionEnabled() && construction::HasManualHold()},
                 {"pending_research", players.ResearchPreferences()},
                 {"display_name", settings.display_name}, {"empire_name", player->display_name},
                 {"session_generation", player->session_generation}};
+        if(picker_ready)identity["control_domains"].push_back("research");
+        if(construction_hooks::Available())identity["control_domains"].push_back("construction");
         identity.update(players.BoundEmpireInfo());
         identity.update(actions::Read(players, fleet_orders, player->country_id, Actions(),
             actions::Evaluate(image,player->country_id,Actions(),details)));
@@ -1009,7 +1014,7 @@ private:
             {"control_supported",false},{"empire_applicable","unknown"},{"currently_available",false},
             {"availability_state",peace_state},{"currently_available_state",peace_state},{"availability_known",!peace || needs_war},
             {"unavailable_reason",!peace?"peace_profile_unverified":needs_war?"no_active_war":battle.war?"query_exact_war":"war_roster_unknown"},{"mp_supported",false}};
-        const bool cancel=supported && hooks_ready && construction_hooks::Available() && players.ResearchCancellationAvailable();
+        const bool cancel=picker_ready && construction_hooks::Available() && players.ResearchCancellationAvailable();
         capabilities["research_cancel"]={{"engine_supported",true},{"runtime_verified",cancel},
             {"control_supported",false},{"empire_applicable","unknown"},{"currently_available",false},
             {"availability_state",cancel?"query_required":"unavailable"},{"currently_available_state",cancel?"query_required":"unavailable"},{"availability_known",!cancel},
@@ -1879,7 +1884,57 @@ private:
         return Reply(id,receipt.value("status","outcome_unknown"),receipt);
     }
 
+    // The frame queues run outside simulation ticks. Observe the whole request,
+    // including script predicates, vtable calls and host-side MP preparation.
+    // Do not sample native synchronized Execute or normal SP writes here.
+    struct RandomSample {
+        std::uintptr_t state{};
+        std::uint32_t hours{},step{},count{};
+    };
+    bool SampleRandom(RandomSample& s) const noexcept {
+        // 4.6.2: RNG increments the global at 1C3E090. Save token 400F
+        // reads the same counter at 2E48B6. Never write it back.
+        static_assert(sdk::kExeTimestamp==0x6B12A621);
+        if(engine::Pointer(image+0x1C3E090)!=0x4401728041058944ULL ||
+           engine::Pointer(image+0x2E48B6)!=0x0FBA0308181C1D8BULL)return false;
+        s.state=engine::Pointer(image+sdk::glob::g_CurrentGameState);
+        return s.state && engine::Read(s.state+sdk::rt::CGameState_date_hours,s.hours) &&
+            engine::Read(s.state+sdk::rt::CGameState_step_in_day,s.step) &&
+            engine::Read(image+0x33660D8,s.count);
+    }
+    std::unordered_set<std::string> randomReported;
+    std::uint64_t randomGeneration{};
+    void ReportRandom(const Json& request,const RandomSample& before,bool mp) noexcept {
+        try {
+            RandomSample after;
+            if(!SampleRandom(after)||after.state!=before.state||after.hours!=before.hours||
+               after.step!=before.step||after.count==before.count)return;
+            const auto& session=players.CurrentSession();
+            if(!session||session->multiplayer!=mp)return;
+            if(randomGeneration!=session->generation){
+                randomGeneration=session->generation;
+                randomReported.clear();
+            }
+            const auto& method=request.at("method").get_ref<const std::string&>();
+            if(!randomReported.insert(method).second)return;
+            const Json row={{"event","local_random_count_changed"},{"method",method},
+                {"build_id",m56::Build},{"game_date",session->game_date},{"step",before.step},
+                {"multiplayer",mp},{"request_id",request.at("request_id")},{"monotonic_ms",GetTickCount64()},
+                {"before",before.count},{"after",after.count}};
+            if(mp)m56::automatic::noteLocalRandomDelta(row);
+            Log(settings,row.dump());
+        } catch(...) {} // diagnostics must never alter a reply or retry an order
+    }
     Json Dispatch(const Json& request,const authority::Connection& writer) {
+        const auto& current=players.CurrentSession();
+        const bool mp=current&&current->multiplayer;
+        RandomSample before;
+        const bool observe=current&&(mp||!Writes(request.at("method").get_ref<const std::string&>()))&&SampleRandom(before);
+        auto reply=DispatchRequest(request,writer);
+        if(observe)ReportRandom(request,before,mp);
+        return reply;
+    }
+    Json DispatchRequest(const Json& request,const authority::Connection& writer) {
         players.Refresh();
         const auto& query=request.at("method");
         RecordState(query=="get_control_state"||query=="get_ship_designs");
@@ -2898,6 +2953,8 @@ private:
         if (method == "get_research_control_state" || method == "release_research_control" || method == "set_research_mode") {
             if (!player || request.at("player_id").is_null() || request.at("session_id").is_null())
                 return StateReply(id, "not_bound");
+            if (!picker_ready && method == "set_research_mode" && (!params.contains("mode") || params.at("mode")!="native"))
+                return StateReply(id,"unavailable_action",{{"reason","research_picker_unavailable"},{"submitted",false}});
             if (method != "get_research_control_state") {
                 const bool release = method == "release_research_control";
                 const auto area = params.find("area");
@@ -2917,6 +2974,8 @@ private:
                 {"strategic_heartbeat_days", UpdateJournal::HeartbeatDays}});
         }
         if (method == "set_research") {
+            if (!picker_ready)
+                return StateReply(id,"unavailable_action",{{"reason","research_picker_unavailable"},{"submitted",false}});
             if(params.contains("action")){
                 if(params.size()!=3||params.at("action")!="cancel"||!params.contains("area")||!params.at("area").is_string()||
                    !params.contains("expected_current_tech_key")||!params.at("expected_current_tech_key").is_string())
@@ -3497,7 +3556,7 @@ private:
         }
         else data = QueryEconomyResearch(image, country, player->country_id, method, from, size);
         if(method=="get_research")DescribeResearchCancellation(data,players.ResearchControl(),false,
-            !session->multiplayer&&hooks_ready&&construction_hooks::Available()&&players.ResearchCancellationAvailable());
+            !session->multiplayer&&picker_ready&&construction_hooks::Available()&&players.ResearchCancellationAvailable());
         if ((method == "get_planets" || method=="get_colonies") && data.is_object()&&!params.value("management",false)) {
             if (method=="get_colonies") {
                 data["colonies"]=std::move(data.at("planets"));
@@ -3784,11 +3843,11 @@ DWORD WINAPI Initialize(LPVOID argument) noexcept {
         runtime = new Runtime(std::move(settings), reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)));
         live_runtime.store(runtime);
         if (runtime->supported) {
-            runtime->hooks_ready = StartEngineHooks(runtime->image, &OnFrame, &OnSessionChanged);
+            runtime->hooks_ready = StartEngineHooks(runtime->image, &OnFrame, &OnSessionChanged, runtime->picker_ready);
             if(runtime->hooks_ready&&(unified||settings.mode==Mode::automatic))
                 m56::session::install(true); // Read-only discovery even without pairing.
             if (runtime->hooks_ready) Log(runtime->settings,designs::InstallHistory(runtime->image)?"M56 design lineage ready":"M56 design lineage unavailable");
-            if (runtime->hooks_ready) SetResearchChoiceCallback(&OnResearchChoice);
+            if (runtime->picker_ready) SetResearchChoiceCallback(&OnResearchChoice);
             if (runtime->hooks_ready) Log(runtime->settings, construction_hooks::Install(runtime->image, &OnLogicDay)
                 ? "M3.2 Final construction hooks ready (next_day)" : "M3.2 Final construction hooks unavailable");
             if (runtime->hooks_ready) Log(runtime->settings, fleet_native::Install(runtime->image, &FleetLocked,
@@ -3824,16 +3883,16 @@ DWORD WINAPI Initialize(LPVOID argument) noexcept {
         }
         if(trace){
             if(platform&&ready&&runtime->hooks_ready)
-                m56::automatic::enable(runtime->settings.directory,construction_hooks::Available(),runtime->hooks_ready);
+                m56::automatic::enable(runtime->settings.directory,construction_hooks::Available(),runtime->picker_ready);
             const bool ok=ready&&runtime->hooks_ready&&m51::observer::init(argument,true,paired||platform)==0;
             if(platform&&!ok)m56::automatic::stop();
             if(ok&&paired)m56::observerDiagnostics(&m51::observer::stats);
             if(paired){
                 const bool sessionReady=m56::session::install(ok);
                 if(sessionReady&&m56::p0Round()){
-                    if(construction_hooks::Available()&&runtime->hooks_ready)m56::strategy::install(runtime->image);
+                    if(construction_hooks::Available()&&runtime->picker_ready)m56::strategy::install(runtime->image);
                     Log(runtime->settings,m56::strategy::status().dump());
-                    m56::p0::install(runtime->image,!pairedAsPeer,construction_hooks::Available(),runtime->hooks_ready);
+                    m56::p0::install(runtime->image,!pairedAsPeer,construction_hooks::Available(),runtime->picker_ready);
                     if(unified){
                         const auto exe=runtime->settings.directory/L"exchange"/L"Exchange.exe";
                         const DWORD attr=GetFileAttributesW(exe.c_str());
@@ -3856,9 +3915,10 @@ DWORD WINAPI Initialize(LPVOID argument) noexcept {
         }
         // Also install the passive common producer hook without a pairing or capture.
         // No strategy state changes until an explicit bound single-player order.
-        if(runtime->hooks_ready&&construction_hooks::Available()&&!m56::strategy::available())
+        if(runtime->picker_ready&&construction_hooks::Available()&&!m56::strategy::available())
             m56::strategy::install(runtime->image);
-        Log(runtime->settings, runtime->hooks_ready ? "Single-player research picker ready" : "Engine hooks unavailable");
+        Log(runtime->settings, runtime->picker_ready ? "Single-player research picker ready" :
+            runtime->hooks_ready ? "Research picker unavailable; frame and session hooks active" : "Engine hooks unavailable");
         runtime->RunPipe(stop);
     } catch (const std::exception& error) {
         if (runtime) Log(runtime->settings, error.what());

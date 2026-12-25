@@ -55,6 +55,7 @@ inline Json header(const Json& r){
             "template_id","template_paid_rows_removed","template_cancelled_item_count","template_linked_item_count",
             "template_unlinked_item_count","template_linkage_complete","template_queue_conflicts","refund_scope",
             "cancelled_queue_count","remaining_queue_count","all_items_cancelled","template_cancellation_observed",
+            "prior_pair","origin_world_id","rejoin_observation",
             "same_country_order_reobserved","same_country_project_reobserved","project_state","project_status_raw",
             "days_left","days_left_raw","progress_raw","last_progress_raw","progress_needed_raw"}){
         auto v=r.find(name);

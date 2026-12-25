@@ -12,8 +12,8 @@ J pairedColonyPoll(const std::string& session,const std::string& owner,std::uint
         if(found==entries.end()||terminal(found->second.receipt))continue;
         const auto& r=found->second.receipt;
         if(r.contains("late_readback_eligible")&&r.at("late_readback_eligible")==false)continue;
-        if(found->second.player==owner&&r.contains("country_id")&&r.at("country_id")==country)
-            rows.push_back(r);
+        if(found->second.player==owner&&r.contains("country_id")&&r.at("country_id")==country&&visiblePair(found->second))
+            rows.push_back(receiptFor(found->second,owner));
         colonyFollow.push_back(std::move(id));
     }
     return rows;

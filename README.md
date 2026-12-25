@@ -11,6 +11,10 @@
 
 特别感谢 [ChatGPT](https://chatgpt.com/) 在架构设计、技术研究、开发规划和问题分析中的贡献，以及 [OpenAI Codex](https://github.com/codex) 在代码编写、功能实现、调试和实机验证中的贡献。
 
+感谢 [DeepSeek](https://www.deepseek.com/) 模型和 DeepSeek Harness（DSH）在项目开发与实机验证中的贡献。开发期间，DeepSeek 通过 DSH 参与了源码修改、进度核对和问题排查。实机验证中，DSH 通过 MCP 读取战局、调用游戏操作并跟进原单，协助验证了跨月经营、联机重进后的建设进度和控制权交还。
+
+DeepSeek models and DeepSeek Harness (DSH) contributed to code changes, progress reviews, and debugging. During live playtests, DSH used MCP to manage an empire across in-game months, track construction after a player rejoined, and return control to the game's AI.
+
 > 一个由人类与人工智能共同开发，旨在让人工智能成为游戏玩家的项目。
 
 ---
@@ -20,6 +24,14 @@
 当前源码面向 Windows x64、Stellaris 4.6.2 的 PE 时间戳 0x6B12A621、Stellaris 社区启动器 stl 0.1.15 及协议 1。源码可见、构建通过、单机实测、双机实测及正式支持是不同状态。本源码包不附现场验收结果。
 
 ## 玩家安装
+
+**第一次使用** · [下载 1.6.0 中文玩家手册（PDF）](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.0/Stellaris-AI-Player-v1.6.0-Guide-zh-CN.pdf) · [在线阅读安装与连接说明](m56/unified/README.zh-CN.md)
+
+可使用 DSH 或其他支持本地 MCP（stdio）和工具调用的客户端。单人由自己连接模型，联机时只需房主连接，朋友安装并启用同版插件即可。
+
+**New players** · [Download the English player guide (PDF)](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.0/Stellaris-AI-Player-v1.6.0-Guide-EN.pdf) · [MCP setup and sample configuration](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.0/MCP-Quickstart-EN.md)
+
+Use DSH or another client that supports local MCP (stdio) and tool calls. In multiplayer, both players enable the same plugin build. Only the host needs to connect a model.
 
 使用发布者提供的 `*-Setup.exe` 可直接安装到当前用户的游戏文档插件目录。已有社区启动器也可从 `*-Launcher.zip` 安装。包内含 Node.js 和生产依赖，Peer 无需另装 DSH。按照[社区启动器插件规范](https://github.com/Yidhar/stellaris-launcher/blob/v0.1.15/docs/PLUGINS.md)，DLL 由启动器按当前播放集加载，安装器不会代为启用。可先运行安装器的 `--check` 只读核对文件。请查看[玩家说明](m56/unified/README.zh-CN.md)和[现场操作单](m56/package/现场操作单.md)。
 

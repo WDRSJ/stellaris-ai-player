@@ -282,7 +282,7 @@ export class LiteRuntime {
   }
   // The write preflight and the command use the same persistent pipe. The
   // bridge repeats all authorization checks on the simulation thread.
-  authorize(r:Response,method:string,args:RequestArguments,epoch:number) {
+  authorize(r:Response,method:string,args:RequestArguments,epoch:number,matchedObserver=false) {
     if(multiplayer(r)) this.invalidate(true);
     this.assertCurrent(epoch);
     const observe=method==="observe_empire";
@@ -293,15 +293,30 @@ export class LiteRuntime {
     const release=method==="set_empire_control_mode"&&args.parameters?.mode==="native"&&
       Object.keys(args.parameters).length===1&&r.data.build_id===buildId&&r.data.writer_resumed===true&&
       r.data.writes_allowed===true&&r.data.is_human_controlled===false;
+    // Cancelling an in-flight read can drop the pipe and invalidate L0. A
+    // freshly verified, native-owned observer can still be detached. Never
+    // reuse this exception for game orders, changing empires or acquiring AI.
+    const c=r.data.control_readback;
+    const detach=method==="clear_observation"&&matchedObserver&&!Object.keys(args.parameters??{}).length&&
+      r.data.build_id===buildId&&r.data.is_multiplayer===false&&r.data.is_human_controlled===false&&
+      r.data.writes_allowed===true&&object(c)&&c.mode==="native"&&c.native_ai_suppressed===false&&
+      c.object_overrides===false&&Array.isArray(c.managed_actions)&&!c.managed_actions.length&&
+      object(c.full_strategy)&&c.full_strategy.active===false&&c.full_strategy.owner==="native"&&
+      c.full_strategy.country_id===r.country_id&&c.full_strategy.new_orders_allowed_by_strategy===false&&
+      c.full_strategy.fault===null&&(
+        String(c.full_strategy.generation)===String(r.data.session_generation)||
+        // sp_strategy::status returns two zeros when no strategy was acquired.
+        (c.full_strategy.generation===0&&c.full_strategy.solo_control_version===0&&
+          String(c.session_generation)===String(r.data.session_generation)));
     if(!singleplayer(r) || !args.sessionId || r.session_id!==args.sessionId ||
        !/^[1-9]\d*$/u.test(String(r.data.session_generation)) || lifecycle(r.data)==="loading" ||
        humanOrUnverified(r) || (!observe && (!scope || scope.player_id!==args.playerId ||
-        (!!prior && !same(prior,scope)) || (!release&&(this.offline || this.needsConfirmation)) ||
+        (!!prior && !same(prior,scope)) || (!release&&!detach&&(this.offline || this.needsConfirmation)) ||
         ("writes_allowed" in r.data && r.data.writes_allowed!==true)))) {
       this.invalidate();
       throw new PipeError(r.status==="game_not_loaded"?"game_not_loaded":"session_changed",confirm);
     }
-    if(!observe && scope && this.contexts.get(key(scope.session_id,scope.player_id))?.recovery &&
+    if(!observe && !detach && scope && this.contexts.get(key(scope.session_id,scope.player_id))?.recovery &&
        !(method==="set_empire_control_mode" && args.parameters?.mode==="native"))
       throw new PipeError("resync_required","Readback pending. Verify current state before ordering.");
   }

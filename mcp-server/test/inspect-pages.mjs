@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerTools } from "../dist/tools.js";
+
+const session = {session_id: "sp-inspect", player_id: "observer-sp-inspect"};
+const sample = {
+  system_id: 249,
+  name: "Sol",
+  survey_check: {fleet_id: 0, native_valid: true, native_append_valid: true},
+  native_route: {reachable: true, estimated_days_raw: 0, systems: Array.from({length: 600}, (_, i) => i)},
+  anomalies: Array.from({length: 90}, (_, i) => ({planet_id: i, native_tooltip: `Telemetry ${i}: ${"α".repeat(100)}`})),
+  notes: "科学🛰️".repeat(1200)
+};
+let generation = "1";
+let exactReads = 0;
+let statusReads = 0;
+const server = new McpServer({name: "inspect-paging-fixture", version: "1"});
+registerTools(server, {
+  async request(method, args) {
+    assert.notEqual(args.changesState, true);
+    let data = {};
+    if (method === "get_star_systems") {
+      if (args.parameters.system_id === 249) {
+        exactReads++;
+        data = {systems: [sample], offset: 0, next_offset: null, total_count: 1};
+      } else {
+        data = {systems: [{system_id: 0, name: "Baseline"}], offset: 0, next_offset: null, total_count: 1};
+      }
+    } else if (method === "get_fleets") {
+      data = {fleets: [{fleet_id: 0, role: "science"}], offset: 0, next_offset: null, total_count: 1};
+    } else {
+      assert.equal(method, "get_status");
+      statusReads++;
+    }
+    return {protocol_version: 1, request_id: "inspect", ...session, country_id: 0, game_date: "2201.01.01",
+      revision: 5, status: "ok", data: {...data, build_id: "fixture", session_generation: generation}};
+  }
+}, {toolMode: "compact", logEnabled: false});
+
+function restore(pieces) {
+  const page = {};
+  for (const {path, value, offset, items, text} of pieces) {
+    let dest = page;
+    for (let i = 0; i < path.length - 1; i++) {
+      const field = path[i];
+      dest[field] ??= typeof path[i + 1] === "number" ? [] : {};
+      dest = dest[field];
+    }
+    const field = path.at(-1);
+    if (Array.isArray(items)) {
+      dest[field] ??= [];
+      items.forEach((item, i) => {dest[field][offset + i] = item;});
+    } else if (typeof text === "string") {
+      assert.equal((dest[field] ?? "").length, offset);
+      dest[field] = (dest[field] ?? "") + text;
+    } else dest[field] = value;
+  }
+  return page;
+}
+
+const client = new Client({name: "inspect-paging-client", version: "1"});
+const [front, back] = InMemoryTransport.createLinkedPair();
+await Promise.all([server.connect(back), client.connect(front)]);
+const call = async args => (await client.callTool({name: "ai_player_get_status", arguments: args})).structuredContent;
+const detailQuery = {method: "get_star_systems", params: {system_id: 249, detail: true, science_fleet_id: 0}, menu: true};
+try {
+  const routeRequests = [{method: "space", op: "systems"}, {method: "ai_player_get_star_systems"}, {method: "get_star_systems", op: "systems"}];
+  const routes = await Promise.all(routeRequests.map(async discover => (await call({discover})).data.routes[0]));
+  assert.deepEqual(routes[0], routes[1]);
+  assert.deepEqual(routes[1], routes[2]);
+  assert.equal(routes[0].tool, "ai_player_space");
+  const conflict = await call({discover: {method: "get_star_systems", op: "outpost"}});
+  assert.equal(conflict.data.reason, "unknown_operation");
+  assert.deepEqual(conflict.data.choices.find(x => x.op === "systems"), {method: "space", op: "systems"});
+
+  let reply = await call({...session, inspect: [{method: "get_star_systems"}, {...detailQuery, track: true}, {method: "fleet", op: "list", params: {role: "science"}}]});
+  assert.equal(reply.status, "ok", JSON.stringify(reply.data).slice(0,700));
+  assert.equal(reply.data.replies[0].rows[0].system_id, 0);
+  const summary = reply.data.replies[1];
+  assert.equal(summary.rows[0].system_id, 249);
+  assert.equal(summary.rows[0].survey_check.native_valid, true);
+  assert.equal(summary.rows[0].native_route.estimated_days_raw, 0);
+  assert.ok(summary.rows[0].menu.some(x => x.tool === "ai_player_navigate" && x.op === "survey" && x.params.fleet_id === 0));
+  assert.equal(summary.view_token, undefined);
+  const firstToken = reply.data.next_inspect;
+  const wrong = await call({...firstToken, player_id: "observer-sp-other"});
+  assert.equal(wrong.data.reason, "inspect_snapshot_unavailable_restart");
+
+  const fragments = [...summary.fragments];
+  const pageBytes = [Buffer.byteLength(JSON.stringify(reply))];
+  let viewToken;
+  let count = 0;
+  while (reply.data.next_inspect && count++ < 30) {
+    const input = reply.data.next_inspect;
+    reply = await call(input);
+    if (count === 1) {
+      const replay = await call(input);
+      assert.deepEqual(reply.data.replies, replay.data.replies);
+    }
+    assert.equal(reply.status, "ok");
+    pageBytes.push(Buffer.byteLength(JSON.stringify(reply)));
+    const item = reply.data.replies[0];
+    if (item.fragmented) {
+      assert.equal(item.fragment_offset, fragments.length);
+      assert.ok(item.fragments.length > 0);
+      fragments.push(...item.fragments);
+      if (item.detail_complete) {
+        viewToken = item.view_token;
+        assert.equal(item.next_page, null);
+      } else assert.equal(item.view_token, undefined);
+    } else {
+      assert.equal(item.method, "get_fleets");
+      assert.equal(item.rows[0].fleet_id, 0);
+    }
+  }
+  assert.equal(reply.data.next_index, null);
+  assert.equal(exactReads, 1);
+  assert.ok(viewToken);
+  assert.ok(Math.max(...pageBytes) < 24 * 1024);
+  const restored = restore(fragments).rows[0];
+  const {menu, ...observed} = restored;
+  assert.deepEqual(observed, sample);
+  assert.ok(menu.length > 90);
+
+  const unchanged = await call({...session, inspect: [{...detailQuery, since_view: viewToken}]});
+  assert.deepEqual(unchanged.data.replies[0].changes, []);
+  const difference = await call({...session, inspect: [{...detailQuery, since_view: viewToken, fields: ["name"]}]});
+  assert.equal(difference.data.replies[0].view_reset, "scope_query_or_cache_changed");
+  generation = "2";
+  const reloaded = await call(firstToken);
+  assert.equal(reloaded.data.reason, "inspect_scope_changed_restart");
+  console.log(JSON.stringify({routes: routes.length, originalDetailBytes: Buffer.byteLength(JSON.stringify(sample)),
+    pages: pageBytes.length, firstPageBytes: pageBytes[0], largestPageBytes: Math.max(...pageBytes), statusReads,
+    menuActions: menu.length, nestedValuesPreserved: true}));
+} finally {
+  await Promise.all([client.close(), server.close()]);
+}

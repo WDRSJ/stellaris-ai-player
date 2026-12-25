@@ -2714,7 +2714,7 @@ bool expectsYard(Ptr cmd) noexcept{
         return r&&r->kind==Yard&&payload(cmd,*r,true);
     }catch(...){return false;}
 }
-bool yardResult(const J& e,const J& charge){
+bool yardResult(const J& e,const J& paid){
     std::lock_guard lock(guard);
     auto record=[&](Record& r){
         if(r.kind!=Yard||r.stage!=2||r.source!=num(e,"source")||r.serial!=num(e,"serial")||
@@ -2730,18 +2730,21 @@ bool yardResult(const J& e,const J& charge){
         Before b;b.state=world();
         if(!clockAt(b)||!colonizer_build::WatchPaired(base,*order))return false;
         const auto reserved=starbase::Reserved(base,Resolve(base,sdk::db::CConstructionQueueItem,8,order->item));
-        const auto& pre=e.at("before").at("balances");
-        const auto& post=e.at("after").at("balances");
-        bool charged=reserved.is_object()&&pre.is_object()&&!pre.empty()&&post.is_object()&&pre.size()==post.size()&&
-            (reserved.empty()?charge.is_null():charge==reserved);
-        if(charged)for(const auto& [key,value]:pre.items()){
-            if(!post.contains(key)||(!reserved.contains(key)&&post.at(key)!=value)){charged=false;break;}
-        }
+        const auto funds=[&](const J& snapshot)->charge::Snapshot{
+            if(num(snapshot,"balance_hours")!=b.hours)return {};
+            return {b.hours,r.country,snapshot.at("balances"),snapshot.at("research_mirror")};
+        };
+        // Keep the measured delta even if it disagrees with the queue.
+        // A reservation alone never proves a debit.
+        const auto debit=charge::Compare(funds(e.at("before")),funds(e.at("after")),reserved,true,true);
+        const auto& delta=debit.at("stockpile_delta_raw");
+        const bool charged=debit.at("charge_matches_quote")==true && delta==reserved &&
+            (reserved.empty()?paid.is_null():paid==delta);
         r.effect={{"observed",true},{"step",b.step},{"hours",b.hours},{"completed",false},{"delivery_confirmed",false},
             {"starbase_id",order->starbase},{"design_id",order->design},{"queue_item_confirmed",true},
             {"queue_id",order->queue},{"queue_item_id",order->item},{"reserved_resources_raw",reserved},
-            {"charge_raw",charged?reserved:J(nullptr)},{"charge_confirmed",charged},
-            {"stockpile_delta_raw",charged?reserved:J(nullptr)},{"charge_count",charged?J(reserved.empty()?0:1):J(nullptr)}};
+            {"charge_raw",charged?delta:J(nullptr)},{"charge_confirmed",charged},
+            {"stockpile_delta_raw",delta},{"charge_count",charged?J(delta.empty()?0:1):J(nullptr)}};
         if(order->military)r.effect["ship_role"]=colonizer_build::OrdinaryRole(order->ordinaryClass);
         else r.effect["species_id"]=order->species;
         r.ship=std::move(order);r.identity=0;r.stage=4;

@@ -3,8 +3,8 @@ $savedCompileOptions=$env:CL
 Push-Location (Split-Path $PSScriptRoot)
 try {
 $ErrorActionPreference='Stop'
-$manifest=Get-Content plugin/stl-plugin.template.json -Raw | ConvertFrom-Json
-if($manifest.name -notmatch ' M5\.6-(p0-\d{8}\.\d+)$'){throw "Invalid build identifier"}
+$manifest=Get-Content version.json -Raw | ConvertFrom-Json
+if($manifest.build -notmatch '^M5\.6-(p0-\d{8}\.\d+)$'){throw "Invalid build identifier"}
 $buildFolder=Join-Path build $Matches[1]
 New-Item -Path $buildFolder -ItemType Directory -Force | Out-Null
 $env:CL=if ($env:STL_AI_COMPILE_JOBS -match '^[1-6]$') { '/MP'+$env:STL_AI_COMPILE_JOBS } else { '/MP2' }

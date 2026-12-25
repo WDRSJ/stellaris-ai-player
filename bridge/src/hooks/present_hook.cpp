@@ -103,16 +103,15 @@ void* FindPresentTarget() {
 
 }
 
-bool StartEngineHooks(std::uintptr_t image, FrameCallback frame, FrameCallback session_changed) {
+bool StartEngineHooks(std::uintptr_t image, FrameCallback frame, FrameCallback session_changed, bool& picker_ready) {
     const auto research = PrepareResearchPickerHook(image, &CurrentResearchSerial);
-    if (!research.target) return false;
+    picker_ready = false;
     const std::array hooks{
         EngineHook{FindPresentTarget(), reinterpret_cast<void*>(&OnPresent), reinterpret_cast<void**>(&original_present)},
         EngineHook{reinterpret_cast<void*>(image + sdk::fn::CGameState_OnNewGameStarted),
              reinterpret_cast<void*>(&OnNewGame), reinterpret_cast<void**>(&original_new_game)},
         EngineHook{reinterpret_cast<void*>(image + sdk::fn::CGameState_OnSavedGameStarted),
-             reinterpret_cast<void*>(&OnSavedGame), reinterpret_cast<void**>(&original_saved_game)},
-        research
+             reinterpret_cast<void*>(&OnSavedGame), reinterpret_cast<void**>(&original_saved_game)}
     };
     if (!hooks.front().target || MH_Initialize() != MH_OK) return false;
     for (const auto& hook : hooks) {
@@ -127,6 +126,11 @@ bool StartEngineHooks(std::uintptr_t image, FrameCallback frame, FrameCallback s
         for (const auto& hook : hooks) MH_DisableHook(hook.target);
         return false;
     }
+    // Research picking is optional. A changed picker must not break frame
+    // dispatch, observation, or unrelated operations on a reviewed image.
+    picker_ready = research.target &&
+        MH_CreateHook(research.target, research.detour, research.original) == MH_OK &&
+        MH_EnableHook(research.target) == MH_OK;
     session_callback.store(session_changed);
     frame_callback.store(frame);
     return true;

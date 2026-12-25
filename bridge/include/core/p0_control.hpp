@@ -1,5 +1,6 @@
 #pragma once
 #include "core/operations.hpp"
+#include "core/game_profile.hpp"
 #include "core/army_wire.hpp"
 #include "core/p0_business.hpp"
 #ifdef M56_PRODUCTION
@@ -809,7 +810,7 @@ struct Round {
         if(pulses.size()>64)pulses.pop_front();
         J history=J::array();
         for(size_t i=0;i<turns.size()&&i<HistoryOnWire;i++)history.push_back(turns[turns.size()-1-i]);
-        return {{"build",Build},{"profile","4.6.2-6B12A621"},{"run",frame.at("run")},{"host",host()},
+        return {{"build",Build},{"profile",game_profile::kProfile},{"run",frame.at("run")},{"host",host()},
             {"members",frame.at("members")},{"ids",frame.at("ids")},{"epoch",frame.at("epoch")},{"turns",history},
             {"boot",boot},{"beat",beat},{"echo",peerBoot},{"echo_beat",remoteBeat},{"hooks",hooks},{"adapters",adapters},
              {"version",version},{"mask",mask},{"hold",holdOp},{"release",releaseOp},{"seal",sealed},{"site_choices",siteChoices},{"action_profiles",profiles.words},
@@ -824,9 +825,9 @@ struct Round {
         if(frame.is_null()||failed||!present||!other.is_object()||other.empty())return;
         if(!peerBoot.empty()&&(!equalField(other,frame,"members")||!equalField(other,frame,"ids")||
            other.at("host")!=!host()||!equalField(other,frame,"run")||other.at("build")!=Build||
-           other.at("profile")!="4.6.2-6B12A621")){invalidate();return;}
+           other.at("profile")!=game_profile::kProfile)){invalidate();return;}
         if(other.value("build","")!=Build||
-           other.value("profile","")!="4.6.2-6B12A621"||!other.contains("host")||other.at("host")!=!host()||
+           other.value("profile","")!=game_profile::kProfile||!other.contains("host")||other.at("host")!=!host()||
            !equalField(other,frame,"run")||!equalField(other,frame,"members")||!equalField(other,frame,"ids")||
            !other.contains("boot")||!token(other.at("boot"))||!other.at("beat").is_number_unsigned()||
            !other.at("epoch").is_number_unsigned()||!other.at("turns").is_array()||other.at("turns").size()>12||
@@ -1049,7 +1050,7 @@ struct Round {
             (commonMask(now)&b)!=b?"common_hold_unconfirmed":
             (blocked&b)?"query_original_operation":nullptr;
         J result={{"implemented",impl},{"experiment_eligible",!why},{"runtime_verified",false},
-            {"production_supported",false},{"native_profile_ready",impl},{"method",method},{"build_id",Build},{"profile","4.6.2-6B12A621"},
+            {"production_supported",false},{"native_profile_ready",impl},{"method",method},{"build_id",Build},{"profile",game_profile::kProfile},
             {"reason",why?why:"eligible"}};
         const auto bothProfiles=profiles.common(remote);
         if(b==7&&!release)result["available_granted_methods"]=availableGrants();

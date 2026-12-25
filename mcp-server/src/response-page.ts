@@ -731,7 +731,7 @@ export function bounded(value:Row):Row {
       is_multiplayer,mp_supported,goal_next,operation,operation_id,operation_phase,experiment,
        operation_count,more_operations,inspected_action,reason,hint,site_selection_next,site_selection_lookup,spy_selection_next,spy_selection_lookup}=d;
     const concise={...safe,data:{next_wait,auto_pair,pairing_check,p0_stop,p0_operation_ids,p0_resume_pair,paired_read,build_id,
-      reconcile_ids:d.reconcile_ids,reconcile_before:d.reconcile_before,paired_experiment:d.paired_experiment,
+      reconcile_ids:d.reconcile_ids,reconcile_before:d.reconcile_before,prior_pair_operation_ids:d.prior_pair_operation_ids,paired_experiment:d.paired_experiment,
       lifecycle_state:d.lifecycle_state,requires_confirmation:d.requires_confirmation,resync_required:d.resync_required,
       session_generation,mode,is_multiplayer,mp_supported,goal_next,decision_input,operation,operation_id,operation_phase,
        operation_count,more_operations,inspected_action,experiment,reason,hint,p0:control,site_selection_next,site_selection_lookup,spy_selection_next,spy_selection_lookup,

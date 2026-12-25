@@ -1,4 +1,6 @@
 #include "core/steam_pair.hpp"
+#include "core/native_steam_connection.hpp"
+#include "core/game_profile.hpp"
 #include "core/p0_action_profiles.hpp"
 #include "core/paired_archive.hpp"
 #include "core/sp_strategy.hpp"
@@ -51,7 +53,7 @@ struct MessageHead {const char* data;int bytes;unsigned connection;Identity send
 static_assert(offsetof(MessageHead,sender)==16);
 struct Api {
     Handle (*user)(),(*match)(),(*net)(),(*utils)();
-    Handle (*friends)(),(*server)();
+    Handle (*friends)(),(*server)(),(*serverNet)();
     int (*serverUser)(),(*clientUser)();
     bool (*playing)(Handle,U,GameInfo*),(*online)(Handle);
     U (*serverId)(Handle);
@@ -82,6 +84,7 @@ struct Api {
         playing=reinterpret_cast<decltype(playing)>(GetProcAddress(lib,"SteamAPI_ISteamFriends_GetFriendGamePlayed"));
         serverUser=reinterpret_cast<decltype(serverUser)>(GetProcAddress(lib,"SteamGameServer_GetHSteamUser"));
         server=reinterpret_cast<decltype(server)>(GetProcAddress(lib,"SteamAPI_SteamGameServer_v014"));
+        serverNet=reinterpret_cast<decltype(serverNet)>(GetProcAddress(lib,"SteamAPI_SteamGameServerNetworkingMessages_SteamAPI_v002"));
         serverId=reinterpret_cast<decltype(serverId)>(GetProcAddress(lib,"SteamAPI_ISteamGameServer_GetSteamID"));
         if(!utils()||!user()||!match()){issue="steam_interfaces_unavailable";return false;}
         if(app(utils())!=281990){issue="steam_app_mismatch";return false;}
@@ -94,7 +97,9 @@ bool registered{},buildHook{},techHook{},bound{};
 session::Frame frame;
 Id selected=UINT32_MAX;
 U lobby{},remote{},due{},sent{},received{},lastSend{},lastSave{},lastMark{},retryApi{};
-bool peerEcho{};
+bool peerEcho{},nativeRoute{};
+U routeServer{};
+const char* routeName(){return nativeRoute?"native_steam_server":lobby?"steam_lobby":"none";}
 U localUser{},lastHello{},helloSent{},helloReceived{},transportEpoch{};
 std::string transportBoot;
 bool helloFresh(U now){
@@ -134,6 +139,7 @@ std::atomic<U> firstSignal{},watchStart{},firstReport{};
 std::atomic_bool watchFailed{};
 std::filesystem::path oosFolder;
 bool oosStored{},suspended{};
+J firstLocalRandomDelta;
 U timeOf(FILETIME t){return (static_cast<U>(t.dwHighDateTime)<<32)|t.dwLowDateTime;}
 U utcNow(){FILETIME t{};GetSystemTimeAsFileTime(&t);return timeOf(t);}
 void markSignal(unsigned bit) noexcept{
@@ -272,7 +278,7 @@ std::optional<std::array<Id,3>> rosterFor(std::uintptr_t base,Id c,const session
 J view(){
     const auto now=GetTickCount64();
     const bool matched=bound?lastDistinctBeat&&now-lastDistinctBeat<p0::transport_lease_ms():helloFresh(now);
-    return {{"enabled",running.load()},{"transport","SteamNetworkingMessages002"},{"steam_ready",registered},
+    return {{"enabled",running.load()},{"pairing_route",routeName()},{"transport","SteamNetworkingMessages002"},{"steam_ready",registered},
         {"state",reason},{"role",frame.identified()?frame.host?"Host":"Peer":"unidentified"},
         {"local_host_verified",localHost.first!=0},
         {"lobby_observed",visibleLobby!=0},{"local_discovery",discoveryState},
@@ -690,6 +696,7 @@ void saveEvidence(bool ended=false){
     s["target_disqualified"]=lostQualification!=nullptr;
     if(lostQualification)s["target_reason"]=lostQualification;
     s["session_ended"]=ended;s["synchronization"]=syncStatus();s["link"]=telemetry();
+    if(!firstLocalRandomDelta.is_null())s["synchronization"]["first_local_random_delta"]=firstLocalRandomDelta;
     const bool tailReady=yes(s,"tail_confirmed")&&pairedProof(s);
     const bool complete=v>recorded&&(tailReady||pairedProof(s));
     J proof,archive;
@@ -838,8 +845,9 @@ void reset(const session::Frame& next,bool leaving=false){
         try{saveEvidence(true);}catch(...){++failures;}
         p0::invalidate();deactivate();
     }
+    if(leaving)firstLocalRandomDelta=nullptr;
     lostQualification=nullptr;
-    bound=false;frame=next;selected=UINT32_MAX;recorded=0;remote=lobby=0;
+    bound=false;frame=next;selected=UINT32_MAX;recorded=0;remote=lobby=routeServer=0;nativeRoute=false;
     {
         std::lock_guard l(disk);receipts.clear();nextReceipt=nextStream=0;
         evictedPending=lastEvicted=0;
@@ -856,7 +864,7 @@ void reset(const session::Frame& next,bool leaving=false){
     peerEcho=false;checkpointDue=false;
     reason="awaiting_native_session";
 }
-bool membership(const session::Frame& f){
+bool lobbyMembership(const session::Frame& f){
     auto room=visibleLobby;
     if(!room){reason="steam_lobby_enter_not_observed";return false;}
     auto mm=api.match(),u=api.user();
@@ -901,6 +909,78 @@ bool membership(const session::Frame& f){
     partner=peer;run="s"+(f.host?nonce:partner);
     return true;
 }
+// In 4.6.2 a hot join can resolve the game server and then leave
+// matchmaking (0x1e5c623..0x1e5c68c). The two real players remain in
+// CSession. Use the *existing* Steam server on Host and client on Peer.
+// Never accept arbitrary incoming sessions or guess a contact from friends.
+Handle connection(std::uintptr_t base,std::uintptr_t self,const session::Frame& f){
+    const auto steam=api.user();
+    if(!steam||!api.online(steam)){reason="steam_client_disconnected";return nullptr;}
+    const auto mm=api.match();
+    const int count=visibleLobby&&mm?api.count(mm,visibleLobby):0;
+    if(count>2){reason="unsupported_member_count";return nullptr;}
+    if(!nativeRoute&&(count==2||bound)){
+        if(!lobbyMembership(f))return nullptr;
+        auto net=api.net();
+        if(!net)reason="steam_messaging_unavailable";
+        return net;
+    }
+    const auto game=backend(base);
+    const auto me=api.id(steam);
+    if(std::string_view(game.name)!="Steam"||!me||game.user!=me){
+        reason="steam_native_identity_unverified";return nullptr;
+    }
+    const auto other=nativeSteamRemote(base,self,f);
+    if(!other||other==me){reason="awaiting_native_steam_connection";return nullptr;}
+    U server=other;
+    Handle net=nullptr;
+    if(f.host){
+        if(!game.hosting||game.starting||!api.serverUser||api.serverUser()<=0||
+           !api.server||!api.serverId||!api.serverNet){
+            reason="steam_game_server_not_ready";return nullptr;
+        }
+        auto instance=api.server();
+        server=instance?api.serverId(instance):0;
+        const auto type=(server>>52)&15u;
+        if((type!=3&&type!=4)||(game.server&&game.server!=server)){
+            reason="steam_server_identity_unverified";return nullptr;
+        }
+        net=api.serverNet();
+    }else{
+        net=api.net();
+    }
+    if(!net){reason="steam_native_messages_unavailable";return nullptr;}
+    if(nativeRoute&&(localUser!=me||remote!=other||routeServer!=server)){
+        reason="native_endpoint_changed";return nullptr;
+    }
+    if(!nativeRoute){
+        // No partner or proof from a transient pre-game lobby can carry
+        // over to the native server channel. A bound route never migrates.
+        lobby=0;localUser=me;remote=other;routeServer=server;nativeRoute=true;
+        nonce.clear();partner.clear();run.clear();peerEcho=false;lastSend=lastHello=0;
+    }
+    if(nonce.empty())nonce=fresh();
+    if(nonce.empty()){reason="no_round_identifier";return nullptr;}
+    return net;
+}
+
+// Without a shared lobby the first HELLO carries a challenge only. Only a
+// response addressed to this generation can prove a return path. The checked
+// Steam sender, role and native machine roster precede any nonce exchange.
+bool handshake(const J& body,const session::Frame& f,U now){
+    if(body.size()!=5||body.at("hello")!=Build||body.at("members")!=f.members||
+       body.at("host")!=!f.host||!body.at("from").is_string())return false;
+    const auto& peer=body.at("from").get_ref<const std::string&>();
+    if(peer.size()!=32||peer==nonce||peer.find_first_not_of("0123456789abcdef")!=std::string::npos)return false;
+    const bool echo=body.at("to")==nonce;
+    if(!echo&&(!nativeRoute||body.at("to")!=""))return false;
+    if(peer!=partner){
+        if(!nativeRoute||bound||(!echo&&helloFresh(now)))return false;
+        partner=peer;run="s"+(f.host?nonce:partner);peerEcho=false;lastSend=lastHello=0;
+    }
+    if(echo){++helloReceived;lastHello=now;peerEcho=true;}
+    return true;
+}
 bool bindRound(std::uintptr_t base,const std::array<Id,3>& ids){
     if(bound)return boundActors==ids&&session::current()==frame;
     if(!independentAI(base,ids[2]))return false;
@@ -908,7 +988,7 @@ bool bindRound(std::uintptr_t base,const std::array<Id,3>& ids){
         {"world_generation",run},{"protocol",1},{"build",Build},{"a",ids[0]},{"b",ids[1]},{"c",ids[2]}};
     if(session::current()!=frame)return false;
     configure(cfg,frame);m51::observer::rearm();
-    p0::install(base,frame.host,buildHook,techHook);
+    p0::install(base,frame.host,buildHook,techHook,localUser,remote);
     selected=ids[2];boundActors=ids;bound=true;return true;
 }
 // Reject malformed transport data before advancing the monotonic heartbeat.
@@ -929,7 +1009,7 @@ bool controlShape(const J& packet,const std::array<Id,3>& actors){
     if(!packet.is_object()||packet.at("run")!=run||packet.at("host")!=!frame.host||
        packet.at("members")!=byRole||packet.at("ids")!=actors||
        !tuple(packet.at("members"),2)||!tuple(packet.at("ids"),3)||
-       packet.at("build")!=Build||packet.at("profile")!="4.6.2-6B12A621"||
+       packet.at("build")!=Build||packet.at("profile")!=game_profile::kProfile||
        !packet.at("turns").is_array()||packet.at("turns").size()>12||
        !packet.at("events").is_array()||packet.at("events").size()>32||
        !packet.at("site_choices").is_boolean()||!missions::ActionProfiles::valid(packet)||
@@ -973,7 +1053,7 @@ void resumeTransfers(){
     nextArchive=0;
 }
 bool accept(std::uintptr_t base,const J& envelope){
-    if(!envelope.is_object()||envelope.size()!=10||!envelope.at("oos_alert").is_boolean()||
+    if(partner.empty()||run.empty()||!envelope.is_object()||envelope.size()!=10||!envelope.at("oos_alert").is_boolean()||
         !envelope.at("receipts").is_array()||envelope.at("receipts").size()>4||envelope.value("build","")!=Build||
         envelope.at("from")!=partner||envelope.at("to")!=nonce||envelope.at("host")!=!frame.host||
         envelope.at("members")!=frame.members||!envelope.at("c").is_number_unsigned()||
@@ -1229,6 +1309,9 @@ void sampleDiscovery(U now,const J& native,const session::Frame& active,const Ba
         if(identity!=lastVisibleIdentity){lastVisibleIdentity=identity;++discoverySerial;}
         info["room_generation"]=discoverySerial;
         info["identity_source"]=room?via:server?"ISteamGameServer_GetSteamID":"none";
+        info["pairing_route"]=routeName();
+        info["peer_echo"]=peerEcho&&!gapSince&&(bound?lastDistinctBeat&&now>=lastDistinctBeat&&
+            now-lastDistinctBeat<p0::transport_lease_ms():helloFresh(now));
         info["steam_lobby_member"]=member;
         info["requires_remote_witness"]=true;
         info["diagnostic_chunk_bytes"]=archive::Chunk;
@@ -1244,6 +1327,10 @@ void sampleDiscovery(U now,const J& native,const session::Frame& active,const Ba
             !room?server?"server_without_matchmaking_lobby":"no_local_steam_lobby":
             n==1?"awaiting_second_member":n!=2?"unsupported_member_count":
             !active.identified()?"awaiting_native_world":active.host!=owner?"owner_mismatch":"roster_observed";
+        if(active.identified()&&nativeRoute){
+            info["lobby_reason"]=info.at("reason");
+            info["reason"]=reason;
+        }
         bool changed=info!=discoveryState;
         if(!changed&&now-lastStatus<10000)return;
         discoveryState=info;
@@ -1273,6 +1360,15 @@ void discovery() noexcept {
     }catch(...){++failures;}
 }
 bool writeBlocked() noexcept{return syncSignals.load()!=0;}
+void noteLocalRandomDelta(const J& sample) noexcept{
+    // Local diagnostic only. A counter change is not a native OOS signal.
+    try{
+        std::lock_guard lock(mutex);
+        if(!watchStart.load()||!firstLocalRandomDelta.is_null())return;
+        firstLocalRandomDelta=sample;
+        checkpointDue=true;
+    }catch(...){}
+}
 void observeCommand(std::uintptr_t image,std::uintptr_t command) noexcept{
     // Current factory 0x693790 loads this exact vtable at 0x6937C0.
     // Do not inspect the native payload, alter the command or invoke Steam.
@@ -1365,7 +1461,7 @@ J prepare(std::uintptr_t base,Id c){
     }
     selected=c;return view();
 }
-void poll(std::uintptr_t base) noexcept{
+void poll(std::uintptr_t base,std::uintptr_t nativeSession) noexcept{
     if(!running&&!(legacyWatch&&writeBlocked()))return;
     std::lock_guard lock(mutex);
     try{
@@ -1404,8 +1500,8 @@ void poll(std::uintptr_t base) noexcept{
             try{saveEvidence();}catch(...){++failures;}
         }
         if(!registered||api.clientUser()<=0){interrupted("steam_client_profile_unavailable");return;}
-        if(!membership(f)){interrupted(reason);return;}
-        auto net=api.net();if(!net){interrupted("steam_messaging_unavailable");return;}
+        auto net=connection(base,nativeSession,f);
+        if(!net){interrupted(reason);return;}
         Identity recipient{};api.set(&recipient,remote);
         if(!bound&&!helloFresh(now))peerEcho=false;
         // Both ends open the same authenticated channel. No wildcard
@@ -1426,9 +1522,9 @@ void poll(std::uintptr_t base) noexcept{
             try{
                 auto body=J::parse(msg->data,msg->data+msg->bytes,[](int depth,J::parse_event_t,J&){if(depth>32)throw 1;return true;},false);
                 if(body.is_discarded()||!body.is_object()){++badEnvelopes;continue;}
-                if(body.size()==5&&body.contains("hello")&&body.at("hello")==Build&&body.at("from")==partner&&
-                   body.at("to")==nonce&&body.at("members")==f.members&&body.at("host")==!f.host){
-                    ++helloReceived;lastHello=now;peerEcho=true;continue;
+                if(body.contains("hello")){
+                    if(!handshake(body,f,now))++badEnvelopes;
+                    continue;
                 }
                 if(accept(base,body))receivedPacket();else ++badEnvelopes;
             }catch(...){++badEnvelopes;}

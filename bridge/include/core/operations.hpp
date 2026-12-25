@@ -20,7 +20,7 @@
 
 namespace ai_player::m56 {
 using J=nlohmann::json;
-inline constexpr char Build[]="M5.6-p0-20261221.10";
+inline constexpr char Build[]="M5.6-p0-20261225.3";
 inline bool token(const J& id) {
     if (!id.is_string()) return false;
     const auto& s=id.get_ref<const std::string&>();
@@ -702,6 +702,24 @@ class Operations {
     std::deque<std::string> colonyFollow;
     std::deque<std::string> fleetFollow;
     std::deque<std::string> longFollow;
+    // Session-local hotjoin index. No command, grant, or active control
+    // version is transferred from an earlier pairing.
+    std::map<std::string,J> pairActors;
+    std::string pairWorld;
+    J priorIds=J::array();
+    bool linkedPair{};
+    const std::string* priorWorld(const Entry& entry) const {
+        if(pairWorld.empty()||!yes(entry.arguments,"p0"))return nullptr;
+        const auto it=entry.arguments.find("expected_world_id");
+        if(it==entry.arguments.end()||!it->is_string()||*it==pairWorld)return nullptr;
+        return it->get_ptr<const std::string*>();
+    }
+    bool visiblePair(const Entry& entry) const {
+        const auto old=priorWorld(entry);
+        if(!old)return true;
+        const auto a=pairActors.find(*old),b=pairActors.find(pairWorld);
+        return linkedPair&&a!=pairActors.end()&&b!=pairActors.end()&&a->second==b->second;
+    }
     static bool observingDiplomacy(const J& r){
         if(!yes(r,"execution_verified")||!yes(r,"proposal_exact")||!r.contains("proposal_id"))return false;
         if(!r.contains("proposal_state"))return yes(r,"federation_vote")&&r.value("federation_vote_state","")=="pending";
@@ -717,8 +735,10 @@ class Operations {
     static bool owns(const Entry& entry,const std::string& actor,std::uint64_t scope) {
         return scope && entry.scope ? entry.scope==scope : entry.player==actor;
     }
-    static J receiptFor(const Entry& entry,const std::string& actor,bool fullManifest=false) {
+    J receiptFor(const Entry& entry,const std::string& actor,bool fullManifest=false) const {
         J receipt=entry.receipt;
+        if(const auto old=priorWorld(entry))
+            receipt.update({{"prior_pair",true},{"origin_world_id",*old},{"do_not_retry",true}});
         if(!fullManifest&&entry.method=="order_army_action")army_receipts::summary(receipt);
         if(entry.player!=actor) {
             receipt["original_player_id"]=entry.player;
@@ -967,7 +987,31 @@ class Operations {
 public:
     void bind(const std::string& session) {
         std::lock_guard guard(lock);
-        if(world!=session){world=session;entries.clear();ids.clear();colonyFollow.clear();fleetFollow.clear();longFollow.clear();}
+        if(world!=session){
+            world=session;entries.clear();ids.clear();colonyFollow.clear();fleetFollow.clear();longFollow.clear();
+            pairActors.clear();pairWorld.clear();priorIds.clear();linkedPair=false;
+        }
+    }
+    void pairContext(const std::string& session,const std::string& run,std::uint64_t hostUser,
+                     std::uint64_t peerUser,const J& frame,bool linked){
+        std::lock_guard guard(lock);
+        if(world!=session||session.empty())return;
+        linkedPair=linked;
+        if(pairWorld!=run){pairWorld=run;priorIds.clear();}
+        if(!linked||pairActors.contains(run))return;
+        J actors=J::array({hostUser,peerUser,frame.at("ids")});
+        for(unsigned i=4;i<10;++i)actors.push_back(frame.at("turn").at(i));
+        pairActors.emplace(run,std::move(actors));
+        for(const auto& id:ids){
+            const auto& entry=entries.at(id);
+            if(priorWorld(entry)&&visiblePair(entry)&&yes(entry.receipt,"execution_verified"))
+                priorIds.push_back(id);
+            if(priorIds.size()==16)break;
+        }
+    }
+    void priorPairIds(J& data){
+        std::lock_guard guard(lock);
+        if(linkedPair&&!priorIds.empty())data["prior_pair_operation_ids"]=priorIds;
     }
     // Recover the original operation without advancing delivery or accepting
     // a new option. The live site roster, never the journal, defines visibility.
@@ -1077,7 +1121,7 @@ public:
             siteArchive->hours=archive.at(choice.archiveHours).get<unsigned>();
             siteArchive->definition=archive.at("event_definition").get<unsigned>();
         }
-        for(auto& [other,e]:entries) if(owns(e,actor,scope)){
+        for(auto& [other,e]:entries) if(owns(e,actor,scope)&&visiblePair(e)){
             if(selectSite&&e.method==method&&e.arguments.value(choice.stage,"")=="select"&&
                same(e.arguments,args,"archive_operation_id")&&!definitelyUnposted(e.receipt)){
                 auto r=receiptFor(e,actor);
@@ -1969,7 +2013,7 @@ public:
             const auto found=entries.find(id);
             if(found==entries.end()||terminal(found->second.receipt))continue;
             const auto& r=found->second.receipt;
-            if(found->second.player==owner&&r.contains("country_id")&&r.at("country_id")==country)rows.push_back(r);
+            if(found->second.player==owner&&r.contains("country_id")&&r.at("country_id")==country&&visiblePair(found->second))rows.push_back(r);
             fleetFollow.push_back(std::move(id));
         }
         return rows;
@@ -2210,7 +2254,7 @@ public:
         if(!id.empty()){
             J out=J::array();
             const auto entry=entries.find(id);
-            if(entry!=entries.end()&&owns(entry->second,actor,scope)){
+            if(entry!=entries.end()&&owns(entry->second,actor,scope)&&visiblePair(entry->second)){
                 auto r=receiptFor(entry->second,actor,true);
                 const auto army=entry->second.method=="order_army_action";
                 if((armyOffset&&!army)||(army&&!beforeArmyFollow&&!army_receipts::page(r,armyOffset)))
@@ -2240,7 +2284,7 @@ public:
         J out=J::array();size_t count=0;
         for(auto& key:ids){
             const auto& e=entries.at(key);
-            if(!owns(e,actor,scope))continue;
+            if(!owns(e,actor,scope)||!visiblePair(e))continue;
             ++count;if(out.size()<8){
                 auto r=receiptFor(e,actor);
                 diplomatic_pages::summary(r);

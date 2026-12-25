@@ -3,6 +3,7 @@
 #include "domains/colony_resolver.hpp"
 #ifdef M56_PRODUCTION
 #include "domains/starbase.hpp"
+#include "domains/charge_readback.hpp"
 #endif
 #include "sdk/access.hpp"
 
@@ -201,6 +202,20 @@ Json capture_snapshot(Address base, Id country, Id colony, Id queue,bool army,Id
         return reject("payer_unverified");
     if (!membership(base, state, p, result)) return reject("controller_roster_unverified");
     if(auto why=queue_items(base,p,result["items"],army,station))return reject(why);
+#ifdef M56_PRODUCTION
+    // A ship purchase can refresh the three stale research mirrors even
+    // when it only spends alloys. Capture the effective banks on both sides
+    // of Execute, just like solo shipbuilding and template reinforcement.
+    if (station!=InvalidId && result.at("humans")==0 && result.at("roster_humans")==0) {
+        auto funds=ai_player::charge::Read(base,state,country);
+        if (funds.balances.is_object()) {
+            result["balances"]=std::move(funds.balances);
+            result["balance_hours"]=funds.hours;
+            result["research_mirror"]=std::move(funds.research_mirror);
+        }
+        // Missing funds evidence must not discard an observed queue insertion.
+    } else
+#endif
     if (!inventory(base, p, result["balances"])) return reject("inventory_unverified");
     result["rng"] = random_state(base, p);
     if (Pointer(base + sdk::glob::g_CurrentGameState) != state) return reject("game_state_changed");

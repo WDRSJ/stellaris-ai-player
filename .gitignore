@@ -30,3 +30,19 @@ local-m56/
 .sap-pending/
 .sap-init-*/
 .sap-complete-*/
+
+# Private adaptation samples and reproducible outputs
+/.local/
+/artifacts/
+/Testing/
+CMakeFiles/
+CMakeCache.txt
+*.ilk
+*.idb
+*.user
+*.sav.bak
+*.core
+*.pyz
+*.zip
+*.exe
+*.dll

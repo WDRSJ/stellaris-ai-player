@@ -47,7 +47,7 @@ function permission(){
 function assemble(){
   const manifest=json(join(root,'stl-plugin.json')),meta=json(join(root,'unified.json'));
   const node=pathCheck(join(root,'runtime','node.exe')),entry=pathCheck(join(root,'mcp-server','dist','index.js'));
-  check(manifest.id===id&&manifest.name.includes(meta.build_id)&&manifest.dll==='stellaris_ai_player.dll'&&
+  check(manifest.id===id&&manifest.description?.startsWith(meta.build_id+'.')&&manifest.dll==='stellaris_ai_player.dll'&&
     lstatSync(pathCheck(join(root,manifest.dll))).size===meta.dll_bytes,'incomplete_install');
   const packageInfo={name:pkg,version:manifest.version,private:true,
     description:'Stellaris AI Player 的本地 MCP 服务连接。仅含配置，由已安装的 DSH MCP Manager 运行。',
@@ -135,27 +135,79 @@ export function refreshDesktopStatus(row,closed=false){
     return true;
   }finally{release();}
 }
+// A manually registered global Node can survive an in-place upgrade even
+// though its old stdio server still checks the previous DLL build ID.
+// Only the automatic host bootstrap can request a refresh. Desktop manages
+// the replacement process itself, retaining the profile and the conversation.
+export function idlePreviousBuild(row,build,scope){
+  return !!scope&&['host','sp'].includes(scope.role)&&row.client_identifies_dsh===true&&
+    row.probe===false&&row.isolated_goal===false&&row.game_pipe_open===false&&
+    row.build!==build&&/^M5\.6-p0-\d{8}\.\d+$/u.test(row.build)&&
+    (row.game_pid===null||validPid(row.game_pid)&&row.game_pid!==scope.pid);
+}
+function refreshPreviousBuild(row,scope,build){
+  if(!activeRole(scope,build)||!idlePreviousBuild(row,build,scope))return false;
+  // A heartbeat is not authority to stop a PID. Pin the process handle
+  // before inspecting its parent, start time and exact single script
+  // argument. No shell interpolation of paths, names or file contents.
+  const script=String.raw`
+$ErrorActionPreference='Stop'
+$proc=Get-Process -Id ([int]$env:SAP_NODE_PID)
+$null=$proc.Handle
+$start=([DateTimeOffset]$proc.StartTime).ToUnixTimeMilliseconds()
+$child=Get-CimInstance Win32_Process -Filter ('ProcessId='+$proc.Id)
+if($child.Name -ne 'node.exe' -or $child.ParentProcessId -ne [int]$env:SAP_DESKTOP_PID -or
+   (Get-Process -Id $child.ParentProcessId).ProcessName -ne 'DeepSeek Harness' -or
+   !$child.ExecutablePath -or $start -gt [long]$env:SAP_INITIALIZED -or
+   $start -lt ([long]$env:SAP_INITIALIZED - 120000)){exit 1}
+$command=$child.CommandLine.Trim()
+$entry=$env:SAP_ENTRY
+$exact=$false
+foreach($exe in @($child.ExecutablePath,'node','node.exe')){
+  foreach($arg in @(('"'+$entry+'"'),$entry)){
+    if($command -eq ('"'+$exe+'" '+$arg) -or $command -eq ($exe+' '+$arg)){$exact=$true}
+  }
+}
+if(!$exact){exit 1}
+$link=Get-Content -LiteralPath $env:SAP_LINK -Raw -Encoding UTF8 | ConvertFrom-Json
+if($link.pid -ne $proc.Id -or $link.initialized_ms -ne [long]$env:SAP_INITIALIZED -or
+   $link.game_pipe_open -ne $false -or $link.build -ne $env:SAP_OLD_BUILD -or
+   $link.client_identifies_dsh -ne $true -or $link.probe -ne $false -or $link.isolated_goal -ne $false -or
+   ($link.game_pid -and (Get-Process -Id $link.game_pid -ErrorAction SilentlyContinue)) -or
+   $proc.HasExited){exit 1}
+$proc.Kill()
+`;
+  const ep=pathCheck(join(root,'mcp-server','dist','index.js'));
+  const ps=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  const result=spawnSync(ps,['-NoProfile','-NonInteractive','-Command',script],{
+    shell:false,windowsHide:true,timeout:8000,stdio:'ignore',env:{...process.env,
+      SAP_NODE_PID:String(row.pid),SAP_DESKTOP_PID:String(row.parent_pid),SAP_ENTRY:ep,
+      SAP_LINK:join(logs,'DSH-connections',row.link+'.json'),SAP_OLD_BUILD:row.build,
+      SAP_INITIALIZED:String(row.initialized_ms)}});
+  return result.status===0;
+}
 // A registration can be present while Desktop is offline, loading a stale
 // build or using another Node path. Treat a client name alone as a hint.
-function observedConnection(build,scope){
+function observedConnection(build,scope,auto){
   const out={live_verified:false,desktop_verified:false,game_verified:false,mcp_initialized:false,
     game_process_confirmed:false,game_pipe_open:false,game_reply_ms:null};
   try{
     const folder=join(logs,'DSH-connections');
     if(!existsSync(folder))return out;
     directory(folder);
-    const now=Date.now(),observations=[];
+    const now=Date.now(),observations=[],stale=[];
     for(const name of readdirSync(folder)){
       if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/u.test(name))continue;
       try{
         const file=join(folder,name),stat=lstatSync(file);
         if(!stat.isFile()||stat.size>1024||now-stat.mtimeMs>45000)continue;
         const row=json(file);
-        if(row.schema!==1||row.build!==build||row.link+'.json'!==name||
+        if(row.schema!==1||row.link+'.json'!==name||
            !validPid(row.pid)||!validPid(row.parent_pid)||row.probe!==false||row.isolated_goal!==false||
            !Number.isSafeInteger(row.sampled_ms)||!Number.isSafeInteger(row.initialized_ms)||
            row.initialized_ms>row.sampled_ms||row.sampled_ms>now||now-row.sampled_ms>45000)continue;
-        observations.push(row);
+        if(row.build===build)observations.push(row);
+        else if(auto&&idlePreviousBuild(row,build,scope))stale.push(row);
       }catch{/* A closing transport may remove its own observation. */}
     }
     const rank=r=>(r.client_identifies_dsh===true?4:0)+(matchesGame(r,scope)?2:0)+(r.game_pipe_open===true?1:0);
@@ -166,6 +218,8 @@ function observedConnection(build,scope){
       Object.assign(out,connectionFields(row,scope,desktop));
       if(desktop)break;
     }
+    if(!out.live_verified&&stale.length===1)
+      out.previous_mcp_refresh_requested=refreshPreviousBuild(stale[0],scope,build);
   }catch{/* Connection diagnostics cannot confer write authority. */}
   return out;
 }
@@ -291,7 +345,9 @@ export function prepare(mode='--prepare',desktop=join(process.env.LOCALAPPDATA,'
   function done(state,extra={}){
     Object.assign(result,{state,checked_ms:Date.now()},extra);
     if(scope)Object.assign(result,{game_pid:scope.pid,role:scope.role,generation:scope.generation});
-    if(result.build)Object.assign(result,observedConnection(result.build,scope));
+    if(result.build)Object.assign(result,observedConnection(result.build,scope,
+      mode==='--auto'&&['existing_entry_reconnect','live_entry_present','already_registered',
+        'registration_reconciled','existing_unmanaged_bundle'].includes(state)));
     // A finished helper from another game must not overwrite this game's state.
     if(scope&&result.build&&(state==='registration_scope_changed'||!currentRole(scope,result.build)))
       return {...result,state:'registration_scope_changed',game_verified:false,game_pipe_open:false,

@@ -1,0 +1,12 @@
+[
+  "mcp-server/test/component-edit.mjs",
+  "mcp-server/test/desktop-reconnect.mjs",
+  "mcp-server/test/inspect-pages.mjs",
+  "mcp-server/test/paired-delivery.mjs",
+  "mcp-server/test/solo-goal.mjs",
+  "mcp-server/test/universal-control.mjs",
+  "scripts/test_m56_fleet_reobserve.cpp",
+  "scripts/test_m56_tradition_quote.cpp",
+  "maintenance/native/CMakeLists.txt",
+  "m56/exchange/TestExchange.cs"
+]

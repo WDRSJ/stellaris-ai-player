@@ -21,6 +21,8 @@ namespace ai_player::m56::p0 {
 namespace {
 std::mutex lock;
 Round round;
+// Internal identity only. Steam IDs never enter public receipts or packets.
+std::uint64_t hostUser{},peerUser{};
 J inbound=nullptr,outbound=nullptr;
 std::atomic_bool active{};
 std::atomic<Ptr> base{};
@@ -145,13 +147,15 @@ bool scope(Ptr image,const std::string& session){
     return !round.failed&&round.host()&&round.frame.at("session")==session&&matches(image,round.frame);
 }
 }
-void install(Ptr image,bool host,bool construction,bool research) noexcept {
+void install(Ptr image,bool host,bool construction,bool research,
+             std::uint64_t localUser,std::uint64_t remoteUser) noexcept {
     try{
         if(!p0Round())return;
         std::lock_guard guard(lock);
         active=false;permit=enabled=0;faultReason=nullptr;blockReported=false;
         hitBuild=hitTech=hitStrategy=0;nextObservation=nextIO=0;
         round=Round{};outbound=inbound=nullptr;
+        hostUser=host?localUser:0;peerUser=host?remoteUser:0;
 #ifdef M56_PRODUCTION
         auto mask=base.load()?submission::switchRole(host):submission::install(image,host);
 #else
@@ -329,13 +333,15 @@ void dispatch(Ptr image) noexcept {
             round.accept(packet,now);
 #ifdef M56_PRODUCTION
             if(released!=round.releaseOK||tail!=round.tailConfirmed)automatic::requestCheckpoint();
-            if(round.host()&&round.live(now)&&round.remote.is_object()&&round.remote.at("beat")==packet.at("beat"))
+            if(round.live(now)&&round.remote.is_object()&&round.remote.at("beat")==packet.at("beat"))
             {
-                effects::receiveFollow(round.remote.at("events"));
-                missions::receiveLandings(image,round.country(),round.remote.at("events"));
-                missions::receiveStations(image,round.country(),round.remote.at("events"));
-                missions::receiveMoves(image,round.country(),round.remote.at("events"));
-                submission::followBuild(round.remote.at("events"));
+                if(round.host()){
+                    effects::receiveFollow(round.remote.at("events"));
+                    missions::receiveLandings(image,round.country(),round.remote.at("events"));
+                    missions::receiveStations(image,round.country(),round.remote.at("events"));
+                    missions::receiveMoves(image,round.country(),round.remote.at("events"));
+                }
+                if(round.host()||fleet_native::FrameReady(image))submission::followBuild(round.remote.at("events"));
             }
 #endif
         }
@@ -497,6 +503,10 @@ J request(Ptr image,const std::string& session,const J& req,Operations& ledger,c
         if(!round.sealed&&!round.expired)round.suspend(now,why);
     }
 #ifdef M56_PRODUCTION
+    // A returning Steam user can have a new machine number. Use the
+    // authenticated users and the same three role-bound native actors.
+    if(hostUser&&peerUser)
+        ledger.pairContext(session,round.world,hostUser,peerUser,round.frame,round.linked(now));
     const auto finishProject=[&](J& op){
         if(!yes(op,"dual_project_observed")||yes(op,"completion_confirmed")||yes(op,"failure_confirmed"))return;
         const auto originalPhase=op.value("operation_phase","");
@@ -629,6 +639,8 @@ J request(Ptr image,const std::string& session,const J& req,Operations& ledger,c
 #endif
     auto data=round.route(ledger,req,now,counts(),[writer]{return authority::Live(writer);},true);
 #ifdef M56_PRODUCTION
+    if(method=="get_control_state"&&round.linked(now)&&hostUser&&peerUser)
+        ledger.priorPairIds(data);
     if(releasedBeforeRequest&&!round.releaseOK)automatic::requestCheckpoint();
     if(method=="get_control_state"&&data.contains("operation")&&data.at("operation").is_object()&&
        data.at("operation").value("operation_phase","")!="cancelled"&&fleet_native::FrameReady(image)){
@@ -704,7 +716,14 @@ J request(Ptr image,const std::string& session,const J& req,Operations& ledger,c
             ledger.finishPairedMegastructure(session,round.owner,op);
             data["operation_phase"]=op.at("operation_phase");
         }
-        if(data.contains("operations")&&data["operations"].size()==1)data["operations"][0]=data["operation"];
+        if(data.contains("operations")&&data["operations"].size()==1){
+            // Some follow-up readers replace the operation with the terminal
+            // ledger row. Its pairing label is a view, not an execution fact.
+            const auto& original=data.at("operations").at(0);
+            if(yes(original,"prior_pair"))
+                op.update({{"prior_pair",true},{"origin_world_id",original.at("origin_world_id")},{"do_not_retry",true}});
+            data["operations"][0]=op;
+        }
     }
 #endif
     // The transport and landing watchers require the entire original

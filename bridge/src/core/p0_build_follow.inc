@@ -12,7 +12,7 @@ struct BuildWatch {
     Id districtRef{InvalidId};
     std::optional<construction::ZoneSite> priorSite;
     std::optional<construction::DistrictSource> origin;
-    J sample=nullptr,peer=nullptr,dual=nullptr;
+    J sample=nullptr,peer=nullptr,dual=nullptr,resume=nullptr;
     bool same(const J& row) const{
         return number(row,"source")==source&&number(row,"sequence")==serial&&
             number(row,"queue_id")==queue&&number(row,"queue_item_id")==item&&
@@ -150,7 +150,7 @@ struct BuildWatch {
 };
 std::deque<BuildWatch> constructionWatches;
 std::size_t nextBuild{};
-void trackConstruction(const Witness& w){
+void trackConstruction(const Witness& w,bool rejoining=false){
     auto& e=w.data;
     BuildWatch watch;
     watch.source=w.source;watch.serial=w.sequence;watch.owner=w.country;
@@ -170,6 +170,39 @@ void trackConstruction(const Witness& w){
     }
     if(watch.type=="zone"){watch.zone=number(e,"zone_slot_id");watch.districtRef=number(e,"district_id");}
     watch.observe();
+    if(rejoining){
+        // Seed a new observation only from the exact paid item still present
+        // locally. A missing queue after a gap is not evidence of delivery.
+        if(!watch.primed||watch.terminal||!watch.same(e))return;
+        if(isHost)watch.resume=e;
+        if(constructionWatches.size()>=64){
+            const auto done=std::ranges::find_if(constructionWatches,[](const auto& x){
+                return x.terminal&&(!isHost||!x.dual.is_null());
+            });
+            if(done==constructionWatches.end())return;
+            constructionWatches.erase(done);
+        }
+    }
     if(constructionWatches.size()>=64)constructionWatches.pop_front();
     constructionWatches.push_back(std::move(watch));
+}
+// Read-only observation ticket; contains neither an executable command
+// nor a claimed result. Both clients revalidate the colony and native item.
+void resumeConstruction(const J& row){
+    if(!row.is_object()||number(row,"country_id")!=targetCountry())return;
+    for(auto key:{"source","sequence","queue_id","queue_item_id","colony_id","carrier_id","country_id"})
+        if(number(row,key)==InvalidId)return;
+    for(auto key:{"construction_type","construction_key"})
+        if(!row.contains(key)||!row.at(key).is_string())return;
+    if(row.contains("previous_district_key")&&!row.at("previous_district_key").is_string())return;
+    if(std::ranges::any_of(constructionWatches,[&](const auto& w){return w.same(row);}))return;
+    Witness w;
+    w.country=number(row,"country_id");w.source=number(row,"source");w.sequence=number(row,"sequence");
+    w.data=J::object();
+    for(auto key:{"country_id","source","sequence","queue_id","queue_item_id","colony_id","carrier_id",
+                  "construction_type","construction_key","ship_id","zone_id","building_id","deposit_id",
+                  "source_district_id","previous_district_key","zone_slot_id","district_id"})
+        if(row.contains(key))w.data[key]=row.at(key);
+    w.data["item_id"]=row.at("queue_item_id");
+    trackConstruction(w,true);
 }

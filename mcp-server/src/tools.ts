@@ -397,7 +397,7 @@ const nativeTools: readonly ToolDefinition[] = [
   },
   { method: "get_identity", input: contextInput, description: "Read the identity of the current observation context." },
   { method: "get_control_state", input: contextInput.extend({operation_id:buildToken,army_receipt_offset:z.number().int().min(0).max(4096).optional(),diplomatic_receipt_offset:z.number().int().min(0).max(262144).optional(),
-      detail_receipt_offset:z.number().int().min(0).max(1048576).optional(),detail_version:z.string().regex(/^[0-9]{1,20}$/).optional(),inspect_method:z.string().regex(/^[a-z_]{1,64}$/).optional()}), description: "Read binding, holds and original receipts. For embark_all, page with army_receipt.next_offset as army_receipt_offset and the same operation_id. For long deals or agreements copy diplomatic_receipt.next_offset to diplomatic_receipt_offset with the same operation_id. For other long orders use next_receipt or copy detail_receipt.next_offset and version to detail_receipt_offset and detail_version. If restarted, discard older pages. Paths use exact keys and zero-based indices. Join string_fragment values by byte_offset. In P0 use p0=true and the paired country_id. inspect_method checks readiness only. Full strategy requires strategy_ready. After release verify p0.tail_confirmed and p0.tail_turn." },
+      detail_receipt_offset:z.number().int().min(0).max(1048576).optional(),detail_version:z.string().regex(/^[0-9]{1,20}$/).optional(),inspect_method:z.string().regex(/^[a-z_]{1,64}$/).optional()}), description: "Read binding, holds and original receipts. For embark_all, page with army_receipt.next_offset as army_receipt_offset and the same operation_id. For long deals or agreements copy diplomatic_receipt.next_offset to diplomatic_receipt_offset with the same operation_id. For other long orders use next_receipt or copy detail_receipt.next_offset and version to detail_receipt_offset and detail_version. If restarted, discard older pages. Paths use exact keys and zero-based indices. Join string_fragment values by byte_offset. In P0 use p0=true and the paired country_id. After a hot join, read prior_pair_operation_ids using the current pair. Never replay old orders or infer control from them. inspect_method checks readiness only. Full strategy requires strategy_ready. After release verify p0.tail_confirmed and p0.tail_turn." },
   {
     method: "set_research", input: researchInput, changesState: true,
     description: "Choose an active card by area and tech_key. SP replace_current=false queues a preference for a busy area without cancellation. A replacement can include expected_current_tech_key from that area. To cancel only, use action=cancel, area, expected_current_tech_key and operation_id under research Hold. Omit tech_key, force and replacement flags. Read the original receipt for point conservation. For P0 replacement require research Hold, replacement_eligible, replace_current=true and cancel_confirm=true. One operation_id covers cancellation and selection. Query that ID until both stages are confirmed. Never resubmit after an unknown result."
@@ -431,7 +431,7 @@ const nativeTools: readonly ToolDefinition[] = [
       force: z.boolean().default(true),
       zone_id: objectId.optional().describe("Required for building: the full zone_id from that building's get_planet_build_options row. Omit for district.")
     }).strict(),
-    description: "Queue construction on a planet or ship colony. For clear_deposit_blocker supply deposit_id and planet_id from the quoted option. A construction key alone cannot identify a deposit. An order still requested can be cancelled by releasing control before submission. For replace_district supply district_id, target construction_key, commit=true. One level is removed from the source. For zone use zone_slot_id, construction_key and commit=true. Replacing a zone can displace buildings. A district requires its district key. A building requires both its building key and the zone_id from get_planet_build_options. Save order_id and status. The receipt includes accepted_date, earliest_execution_date and planned_execution_track (next_day). submitted_date stays null until actual submission. SP retries return the in-flight order. For another copy of an ordinary district or building use queue_another=true and a fresh operation_id. Reuse that operation_id on retry."
+    description: "Queue construction on a planet or ship colony. For clear_deposit_blocker supply deposit_id and planet_id from the quoted option. A construction key alone cannot identify a deposit. An order still requested can be cancelled by releasing control before submission. For replace_district supply district_id, target construction_key, commit=true. One level is removed from the source. For zone use zone_slot_id, construction_key and commit=true. Replacing a zone can displace buildings. For ordinary district and building omit commit and building_id. In P0 include confirm=true and operation_id. A district requires its district key. A building requires both its building key and the zone_id from get_planet_build_options. Save order_id and status. The receipt includes accepted_date, earliest_execution_date and planned_execution_track (next_day). submitted_date stays null until actual submission. SP retries return the in-flight order. For another copy of an ordinary district or building use queue_another=true and a fresh operation_id. Reuse that operation_id on retry."
   },
   {
     method: "set_construction_mode", changesState: true,
@@ -598,7 +598,7 @@ function toolResult(value: Record<string, unknown>, isError = false): CallToolRe
     }
     const head=["next_wait","operation_id","operation_phase","next_receipt","site_selection_next","site_selection_lookup","spy_selection_next","spy_selection_lookup","reason","submitted","release_readback","goal_next",
       "pending_stage","next_action","resume_tool","stop_requested","decision_input","resume_pair","unacknowledged_pair",
-      "p0_stop","p0_resume_pair","reconcile_ids","reconcile_before","p0_operation_ids","inspected_action",
+      "p0_stop","p0_resume_pair","reconcile_ids","reconcile_before","prior_pair_operation_ids","p0_operation_ids","inspected_action",
       "build_id","session_generation","event_cursor","continue_from_cursor","has_more_events","wake_reason","resync_required"];
     value={...value,data:{...Object.fromEntries(head.filter(k=>Object.hasOwn(d,k)).map(k=>[k,d[k]])),...d}};
   }
@@ -961,7 +961,9 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
         const preflight=()=>bridge.request("get_session",{signal:args.signal,parameters:{},changesState:false,
           beforeSend:()=>lite.assertCurrent(epoch)});
         const session=await preflight();
-        lite.authorize(session,method,args,epoch);
+        // Continuity.accept(get_session) compares the live writer's session,
+        // generation, observer and empire with the existing binding.
+        lite.authorize(session,method,args,epoch,clear&&ledger?.ready===true);
         if(method==="observe_empire"&&ledger&&generation===ledger.stopGeneration&&
            ledger.refreshForObservation(session,args.parameters?.country_id)){
           generation=ledger.stopGeneration;
@@ -1088,10 +1090,12 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
          args.session_id?.startsWith("sp-")&&typeof args.operation_id==="string"){
         args={...args};delete args.confirm;
       }
-      // The upgrade-only literal true conveys no extra authority for an
-      // ordinary SP queue command. Never relax the P0 or upgrade fields.
-      if(tool.method==="queue_construction"&&args.p0!==true&&args.commit===true&&args.building_id===undefined&&
-         (args.construction_type==="district"||args.construction_type==="building"||args.construction_type==="clear_deposit_blocker")){
+      // Both routes send ordinary construction without the edit-only flag.
+      // Normalize before P0 validation and order identity checks. P0 still
+      // requires its own confirm and operation_id.
+      if(tool.method==="queue_construction"&&args.commit===true&&args.building_id===undefined&&
+         (args.construction_type==="district"||args.construction_type==="building"||
+          (args.p0!==true&&args.construction_type==="clear_deposit_blocker"))){
         args={...args};delete args.commit;
       }
       if(tool.method==="order_survey"&&(args.action==="research_anomaly"||args.action==="auto_survey")||
@@ -1368,7 +1372,9 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       }
       const invalid=designEditError(tool.method,args)??p0Invalid(tool.method,args);
       if(invalid)return toolResult({status:"invalid_request",data:{reason:invalid,submitted:false,
-        ...(invalid==="p0_cursor_requires_scope"?{hint:"单人 changes 只传 session_id、player_id、after_revision，不传 event_cursor。L0 确认游标仍用 wait_for_update。"}:
+        ...(invalid==="upgrade_building_fields_mismatch"?
+          {hint:"普通 district 或 building 省略 building_id 和 commit。仅建筑需要 zone_id。升级、替换或修理建筑须带 building_id、zone_id、operation_id 和 commit=true。联机另需 confirm=true 和 operation_id。已受理或状态未知时只查原单。"}:
+          invalid==="p0_cursor_requires_scope"?{hint:"单人 changes 只传 session_id、player_id、after_revision，不传 event_cursor。L0 确认游标仍用 wait_for_update。"}:
           invalid==="p0_scope_required"&&!tool.changesState&&args.player_id?.startsWith("observer-")?
           {scope:"singleplayer_observer",check_identity:true,hint:"先查 ai_player_control(op=identity) 核实本局和目标。单人只读沿用现有 session_id、player_id，省略 p0 和 country_id。若国家不一致，停止查询，不得自动重绑。"}:
           args.player_id?.startsWith("observer-")&&invalid.startsWith("p0_")?
