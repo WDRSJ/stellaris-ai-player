@@ -943,6 +943,9 @@ partial class TestExchange {
     }
     static int Main(string[] args){
         try{
+            // .NET Framework uses Console.InputEncoding for Process.StandardInput.
+            // On UTF-8 consoles its BOM would prefix the first prompt answer.
+            if(Console.InputEncoding.CodePage==U.CodePage)Console.InputEncoding=U;
             Console.WriteLine("Lab "+Lab);
             Prepare("Host");Prepare("Peer");
             if(args.Length==1&&args[0]=="--files"){
