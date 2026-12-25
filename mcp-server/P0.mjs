@@ -2,7 +2,7 @@
 // Runtime Lite and the normal pipe. No direct IPC, player mutation or retry.
 import {readFile} from "node:fs/promises";
 import {setTimeout as wait} from "node:timers/promises";
-const build="M5.6-p0-20261225.3";
+const build="M5.6-p0-20261225.4";
 const id=x=>Number.isSafeInteger(x)&&x>=0&&x<0xffffffff;
 const areas=["physics","society","engineering"];
 const channels=["construction","research"];

@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<title>Stellaris AI Player 1.6.0 ｜ 中文玩家手册</title>
+<title>Stellaris AI Player 1.6.1 ｜ 中文玩家手册</title>
 <style>
 @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;background:#dde7e8;color:#17364b;font:11pt/1.7 "Microsoft YaHei","Microsoft YaHei UI",sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 section{position:relative;width:210mm;height:296.7mm;background:white;margin:auto;break-before:page;padding:0 18mm}section:first-child{break-before:auto}
@@ -12,7 +12,7 @@ small{font-size:10pt;color:#41586d}.row{display:grid;grid-template-columns:39mm 
 @media screen{section{margin:6mm auto}}
 </style>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.6.0</b><h1>第一次让 AI 加入战局</h1>中文玩家手册　｜　Windows x64　·　Stellaris 4.6.2</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.6.1</b><h1>第一次让 AI 加入战局</h1>中文玩家手册　｜　Windows x64　·　Stellaris 4.6.2</header>
 <p>你和朋友各自扮演一个帝国。模型通过插件接管第三个独立 AI 帝国，读取它能看到的信息并决定下一步行动。你也可以在单人游戏里使用。</p>
 <h2>谁需要安装什么？</h2>
 <div class="row"><b>单人玩家 / 房主</b><div>安装插件，连接 DeepSeek Harness（DSH）或其他支持本地 MCP 和工具调用的客户端。由你发出接管与交还指令。</div></div>
@@ -20,14 +20,14 @@ small{font-size:10pt;color:#41586d}.row{display:grid;grid-template-columns:39mm 
 <h2>安装并启用插件</h2>
 <ol>
 <li>准备好游戏、<a href="https://github.com/Yidhar/stellaris-launcher/releases/tag/v0.1.15">社区启动器 stl 0.1.15</a> 和 .NET Framework 4.7.2 或更高版本。先退出游戏。升级用户先看第 4 页。</li>
-<li>打开<a href="https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.6.0">发行页</a>，展开 <b>Assets</b>。推荐下载文件名以 <b>Setup.exe</b> 结尾的安装器，双击运行，记下窗口显示的“插件位置”。</li>
+<li>打开<a href="https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.6.1">发行页</a>，展开 <b>Assets</b>。推荐下载文件名以 <b>Setup.exe</b> 结尾的安装器，双击运行，记下窗口显示的“插件位置”。</li>
 <li>也可选 <b>Launcher.zip</b>，解压后在社区启动器的本地安装入口选择直接含 <code>stl-plugin.json</code> 的 <code>stellaris-ai-player</code> 文件夹。两种安装方式选一种。</li>
 <li>重新打开社区启动器，在设置中允许加载 DLL 插件。选择本次播放集，勾选 <b>Stellaris AI Player</b>，从该启动器启动游戏。联机双方使用一致的游戏版本、插件构建和 MOD 播放集。</li>
 </ol>
 <aside><b>在哪里找插件？</b><br>默认从 Windows 的“文档”依次进入下列目录。自定义安装时以安装器显示的位置为准。<br><code>Paradox Interactive\Stellaris\plugins\stellaris-ai-player</code></aside>
 <footer>WDRSJ　 /　 Stellaris AI Player　 ·　 中文玩家手册<b>01　/　04</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.6.0</b><h1>把模型接到游戏里</h1>单人玩家和房主操作　｜　以下两种方式任选一种</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.6.1</b><h1>把模型接到游戏里</h1>单人玩家和房主操作　｜　以下两种方式任选一种</header>
 <p>MCP 是模型客户端调用插件的接口。先确认模型可以正常对话并支持工具调用。插件已包含 Node.js，模型服务由你在客户端中选择。</p>
 <h2>方式 A　使用 DeepSeek Harness</h2>
 <ol>
@@ -45,11 +45,11 @@ small{font-size:10pt;color:#41586d}.row{display:grid;grid-template-columns:39mm 
 <p><small>客户端会启动服务，无需填写网址或开放端口。使用 JSON 配置的客户端可下载同一发行页的 MCP-Quickstart.md，其中有可复制的示例。模型请求按客户端设置发送。</small></p>
 <footer>连接模型　 /　 本地 MCP<b>02　/　04</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.6.0</b><h1>从第一次查询到交还</h1>可复制下方三段话　｜　先查名单，再填帝国全名</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.6.1</b><h1>从第一次查询到交还</h1>可复制下方三段话　｜　先查名单，再填帝国全名</header>
 <p>建议首次使用存档副本。联机时双方各运行一个游戏客户端，进入同一 Steam 战局并选择不同的真人帝国。另留一个独立 AI 帝国给模型，等双方都已入局再接管。</p>
 <h2>01　确认模型读到了这一局</h2>
 <aside>只用 stellaris-ai-player 的 MCP 查询本局构建号、游戏日期、单人或联机模式和可选独立 AI 帝国名称。只读，不接管。</aside>
-<p>确认日期、模式与游戏相符，且返回了真实帝国名单。1.6.0 的构建号为 <code>M5.6-p0-20261225.3</code>。只看到工具列表时请先看第 4 页。</p>
+<p>确认日期、模式与游戏相符，且返回了真实帝国名单。1.6.1 的构建号为 <code>M5.6-p0-20261225.4</code>。只看到工具列表时请先看第 4 页。</p>
 <h2>02　让模型持续经营</h2>
 <p>将“帝国全名”换成名单中的唯一名称。DSH 可使用以下目标。其他客户端请使用自己的持续任务功能，普通单次对话可能在一轮操作后结束。</p>
 <aside>/目标 仅在本局完整接管独立 AI 帝国「帝国全名」，使用本局支持的全部正常玩家操作自主经营，直到我叫停。保护真人帝国。联机时使用双方共同支持的完整权限。根据局势自主决策，跟进原单，结果不明时不要重发。</aside>
@@ -59,7 +59,7 @@ small{font-size:10pt;color:#41586d}.row{display:grid;grid-template-columns:39mm 
 <p>联机双方保持在线，让游戏继续走时，等模型确认双方已交还后再退出。仅关闭聊天、暂停目标或断开连接都不能代替交还。</p>
 <footer>实战　 /　 模型指令<b>03　/　04</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.6.0</b><h1>遇到问题时怎么做</h1>恢复连接　｜　订单续查　｜　升级和回退</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.6.1</b><h1>遇到问题时怎么做</h1>恢复连接　｜　订单续查　｜　升级和回退</header>
 <div class="row"><b>找不到插件</b><div>确认当前播放集已勾选插件、DLL 加载已开启。插件文件夹内应直接有 <code>stl-plugin.json</code>，不要多套一层解压目录。</div></div>
 <div class="row"><b>有工具，没名单</b><div>进入战局后重连这一项 MCP，再发第 3 页的只读查询。DSH 用户可双击 <code>Host-Status.cmd</code>，查看 <code>game_pipe_open</code> 和 <code>game_process_confirmed</code> 是否为 true。</div></div>
 <div class="row"><b>朋友重进</b><div>等朋友选回原帝国，先核对双方配对、当前控制权和原订单，再按需重新授权。已付费项目请查原单，队列消失本身无法证明完工。</div></div>
@@ -69,7 +69,7 @@ small{font-size:10pt;color:#41586d}.row{display:grid;grid-template-columns:39mm 
 <li>确认已交还，退出游戏、关闭插件连接和 Exchange。保留旧版安装包与存档副本。已有统一版时，双击新版安装器，按提示输入 <b>U</b> 升级，记下恢复编号。双方升级后重新核对版本并启用插件。</li>
 <li>在安装器所在文件夹打开 PowerShell。以下命令使用发行包的原始文件名。第一行升级，第二行列出安装器备份，按需要单独执行。</li>
 </ol>
-<aside><code>.\Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe --upgrade<br>.\Stellaris-AI-Player-v1.6.0-Stellaris-4.6.2-Setup.exe --list-backups</code></aside>
+<aside><code>.\Stellaris-AI-Player-v1.6.1-Stellaris-4.6.2-Setup.exe --upgrade<br>.\Stellaris-AI-Player-v1.6.1-Stellaris-4.6.2-Setup.exe --list-backups</code></aside>
 <p>如需回退，找到目标版本，将上面第一行的 <code>--upgrade</code> 替换成该备份对应的 <code>--restore</code>、空格及完整 32 位编号，再执行。恢复后重新检查插件与模型连接。</p>
-<p><small>更多说明见安装目录的 README.zh-CN.md。实测范围见<a href="https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.6.0">本版发行说明</a>，其中区分了单机和双机验证版本。</small></p>
+<p><small>更多说明见安装目录的 README.zh-CN.md。实测范围见<a href="https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.6.1">本版发行说明</a>，其中区分了单机和双机验证版本。</small></p>
 <footer>故障处理　 /　 github.com/WDRSJ/stellaris-ai-player<b>04　/　04</b></footer></section></html>

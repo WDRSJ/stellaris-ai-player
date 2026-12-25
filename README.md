@@ -25,11 +25,11 @@ DeepSeek models and DeepSeek Harness (DSH) contributed to code changes, progress
 
 ## 玩家安装
 
-**第一次使用** · [下载 1.6.0 中文玩家手册（PDF）](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.0/Stellaris-AI-Player-v1.6.0-Guide-zh-CN.pdf) · [在线阅读安装与连接说明](m56/unified/README.zh-CN.md)
+**第一次使用** · [下载 1.6.1 中文玩家手册（PDF）](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.1/Stellaris-AI-Player-v1.6.1-Guide-zh-CN.pdf) · [在线阅读安装与连接说明](m56/unified/README.zh-CN.md)
 
 可使用 DSH 或其他支持本地 MCP（stdio）和工具调用的客户端。单人由自己连接模型，联机时只需房主连接，朋友安装并启用同版插件即可。
 
-**New players** · [Download the English player guide (PDF)](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.0/Stellaris-AI-Player-v1.6.0-Guide-EN.pdf) · [MCP setup and sample configuration](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.0/MCP-Quickstart-EN.md)
+**New players** · [Download the English player guide (PDF)](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.1/Stellaris-AI-Player-v1.6.1-Guide-EN.pdf) · [MCP setup and sample configuration](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.1/MCP-Quickstart-EN.md)
 
 Use DSH or another client that supports local MCP (stdio) and tool calls. In multiplayer, both players enable the same plugin build. Only the host needs to connect a model.
 

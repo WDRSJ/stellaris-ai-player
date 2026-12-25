@@ -4,8 +4,8 @@
   "name": "Stellaris AI Player",
   "homepage": "https://github.com/WDRSJ/stellaris-ai-player",
   "update": {"github": "WDRSJ/stellaris-ai-player", "asset": "Stellaris-AI-Player-v*-Launcher.zip"},
-  "version": "1.6.0",
-  "description": "M5.6-p0-20261225.3. DSH 经营授权 AI 帝国。联机通过 Steam 在两位玩家间配对、同步指令和回传诊断。模型请求由 DSH 发送至所选服务。多人验证中。",
+  "version": "1.6.1",
+  "description": "Let an agent take over an AI empire via MCP. Steam handles pairing, orders and diagnostics. Your MCP client contacts your model provider. Build M5.6-p0-20261225.4",
   "dll": "stellaris_ai_player.dll",
   "game": {
     "exe_timestamps": ["0x6B12A621"]

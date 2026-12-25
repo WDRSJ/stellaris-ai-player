@@ -47,7 +47,11 @@ function permission(){
 function assemble(){
   const manifest=json(join(root,'stl-plugin.json')),meta=json(join(root,'unified.json'));
   const node=pathCheck(join(root,'runtime','node.exe')),entry=pathCheck(join(root,'mcp-server','dist','index.js'));
-  check(manifest.id===id&&manifest.description?.startsWith(meta.build_id+'.')&&manifest.dll==='stellaris_ai_player.dll'&&
+  // Older launcher manifests put the build before the player-facing text.
+  const description=manifest.description;
+  const sameBuild=typeof description==='string'&&
+    (description.endsWith(' Build '+meta.build_id)||description.startsWith(meta.build_id+'. '));
+  check(manifest.id===id&&sameBuild&&manifest.dll==='stellaris_ai_player.dll'&&
     lstatSync(pathCheck(join(root,manifest.dll))).size===meta.dll_bytes,'incomplete_install');
   const packageInfo={name:pkg,version:manifest.version,private:true,
     description:'Stellaris AI Player 的本地 MCP 服务连接。仅含配置，由已安装的 DSH MCP Manager 运行。',

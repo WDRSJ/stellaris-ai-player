@@ -20,7 +20,7 @@
 
 namespace ai_player::m56 {
 using J=nlohmann::json;
-inline constexpr char Build[]="M5.6-p0-20261225.3";
+inline constexpr char Build[]="M5.6-p0-20261225.4";
 inline bool token(const J& id) {
     if (!id.is_string()) return false;
     const auto& s=id.get_ref<const std::string&>();

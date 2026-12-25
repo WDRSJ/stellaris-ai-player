@@ -51,7 +51,7 @@ def rules(v):
     # expected source shape changed. Leave historical versions in prose alone.
     yield "plugin/stl-plugin.template.json", [
         (rf'"version": "{TRIPLE}"', f'"version": "{version}"'),
-        (rf'"description": "{BUILD}\.', f'"description": "{build}.'),
+        (rf' Build {BUILD}"', f' Build {build}"'),
         (rf'"exe_timestamps": \["{PE}"\]', f'"exe_timestamps": ["{stamp}"]'),
     ]
     yield "bridge/include/core/operations.hpp", [(rf'Build\[\]="{BUILD}"', f'Build[]="{build}"')]
