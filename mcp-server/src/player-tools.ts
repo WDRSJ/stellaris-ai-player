@@ -67,15 +67,28 @@ const related:Record<string,string[]>={
   order_colonization:["get_colonization_options","get_fleets","get_colonies"],
   resolve_event:["get_pending_events","get_event_details","get_diplomacy"],recruit_army:["get_army_recruit_options","get_armies"],
   embark_army:["get_armies","get_fleets"],order_army_action:["get_armies","get_invasion_options"],
-  order_military_action:["get_military_action","get_fleets"],claim:["get_claim","get_star_systems"],
+  order_military_action:["get_military_action","get_fleets","get_military_ship_build_options"],claim:["get_claim","get_star_systems"],
   propose_diplomatic_action:["get_diplomatic_actions","get_diplomacy"],respond_diplomatic_offer:["get_diplomatic_offers","get_diplomacy"],
   declare_war:["get_war_options","get_wars"],offer_peace:["get_war_options","get_wars"],
   build_military_ship:["get_military_ship_build_options","get_fleets"],build_colony_ship:["get_colony_ship_build_options","get_fleets"],
   create_ship_design:["get_ship_designs","get_ship_design_options","validate_ship_design"],
   update_ship_design:["get_ship_designs","get_ship_design_options","validate_ship_design","get_military_ship_build_options"],
-  set_domain_control:["get_military_ship_build_options","get_planets","get_economy","get_government","get_traditions","get_leaders","get_planet_build_options","get_situations","get_diplomacy","get_armies","get_colonies"]
+  set_domain_control:["get_military_ship_build_options","get_planets","get_economy","get_government","get_traditions","get_leaders","get_planet_build_options","get_situations","get_diplomacy","get_armies","get_colonies","get_star_systems","get_research"]
 };
+// Each queue has its own source of identities. A queue item ID is never an
+// entitlement. The native command rechecks the queue, payer and full order.
+const queueSources=[
+  {method:"get_planets",params:{management:true,section:"queue"},needs:["colony_id"]},
+  {method:"get_army_recruit_options",fields:"recruitment_queue.items",needs:["planet_id"]},
+  {method:"get_military_ship_build_options",params:{starbase_management:true,category:"build_queue"},needs:["starbase_id"]},
+  {method:"get_military_ship_build_options",params:{starbase_management:true,category:"shipyard_queue"},needs:["starbase_id"]},
+  {method:"get_fleets",params:{composition:true,queued_items:true},needs:["fleet_id"]}
+];
+const queueReads=[...new Set(["get_planet_build_options",...queueSources.map(v=>v.method)])];
 const readsByAction:Record<string,string[]>={
+  auto_research:["get_research"],
+  set_system_restriction:["get_star_systems"],
+  auto_ship_design:["get_ship_designs"],
   retrofit_fleet_template:["get_fleets","get_ship_designs"],
   ...Object.fromEntries(Object.keys(galacticActions).map(action=>[action,["get_diplomacy"]])),
   starbase_upgrade_platforms:["get_military_ship_build_options"],
@@ -93,8 +106,8 @@ const readsByAction:Record<string,string[]>={
   unassign_fleet_leader:["get_leaders","get_fleets"],assign_envoy:["get_leaders","get_diplomacy"],recall_envoy:["get_leaders"],change_envoy_task:["get_leaders"],set_autopick_leader_traits:["get_leaders"],situation:["get_situations"],
   cast_vote:["get_diplomacy"],assign_council:["get_government","get_leaders"],assign_governor:["get_colonies","get_leaders"],
   unassign_governor:["get_colonies","get_leaders"],unassign_council:["get_government","get_leaders"],unassign_general:["get_armies","get_leaders"],
-  assign_general:["get_armies","get_leaders"],cancel_queue:["get_planet_build_options","get_construction_control_state"],
-  raise_queue:["get_planet_build_options"],lower_queue:["get_planet_build_options"]
+  assign_general:["get_armies","get_leaders"],cancel_queue:[...queueReads,"get_construction_control_state"],
+  raise_queue:queueReads,lower_queue:queueReads
 };
 const specialFields={
   build:{required:["session_id","player_id","fleet_id","target_system_id","type"],exactly_one:["planet_id","toward_system_id"],
@@ -221,7 +234,7 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
       "native_asset_limit","transport_asset_limit","stored_asset_count","auto_accept_explicit","spy_target_type","spy_target_found","cursor_scope",
       "total_networks","network_array_stable","unresolved_network_ref_count","unresolved_network_refs",
       "unresolved_network_refs_truncated","omitted"]):{}),
-    ...(q.method==="get_army_recruit_options"?pick(d,["planet_id","residents_only","resident_species_ids","resident_species_count","resident_species_ids_truncated","species_readback_complete",
+    ...(q.method==="get_army_recruit_options"?pick(d,["planet_id","army_queue_id","residents_only","resident_species_ids","resident_species_count","resident_species_ids_truncated","species_readback_complete",
       "native_probe_supported","quote_only","submission_wired","submission_supported","recruit_supported","recruit_readiness","submission_method"]):{}),
     ...(q.method==="get_planet_build_options"?pick(d,["requires_slot_filter","slot_page","catalog_hint","source_removable","source_reason","previous_district_key","planet_id","colony_id","queue_page",
       "queue_length","queue_preview_complete","queue_next_page","zone_slots_next_page","zone_slot_count",
@@ -252,7 +265,7 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
        }))}:{}),
     ...(q.method==="get_war_options"?pick(d,["query","war_id","proxy_war","action","target_country_id",
       "attacker_country_id","max_attackers","readback_complete","currently_available"]):{}),
-    ...(q.method==="get_diplomatic_actions"?pick(d,["trade_clause","trade_side","trade_clause_views","clause_fields",
+    ...(q.method==="get_diplomatic_actions"?pick(d,["trade_clause","trade_side","own_specimen_auto_buy","trade_clause_views","clause_fields",
       "favor_picker_available","available_favors","favors","favors_spent_on_acceptance","acceptance_favors",
       "stacks","minimum_stacks","maximum_stacks","stack_possible","stack_explanation",
       "terms_paged","terms_fields","terms_page","next_terms_page","terms_inline",
@@ -275,8 +288,9 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
       pick(d,["exact_filter","match_count","owned_colony_found","count_scope","colonies_readable"]):{}),
     ...(q.method==="get_research"&&q.params?.research_view?pick(d,["research_view","point_scale","area_reserves_raw","unreadable_entries"]):{}),
     ...(q.method==="get_research"&&record(d.areas)?{
-      slots:Object.fromEntries(Object.entries(d.areas).filter(([,slot])=>record(slot)).map(([area,slot])=>[area,
-        pick(slot as Row,["current","stored_raw","point_scale","queued_items","slot_state","candidate_readback_complete","page"])])),
+      slots:Object.fromEntries(Object.entries(d.areas).filter(([,slot])=>record(slot)).map(([area,slot])=>[area,{
+        ...pick(slot as Row,["current","stored_raw","point_scale","queued_items","slot_state","auto_research_enabled","candidate_readback_complete","page"]),
+        ...(q.menu?{menu:menu(`areas.${area}`,slot as Row)}:{})}])),
       cancellations:Object.fromEntries(Object.entries(d.areas)
       .filter(([,v])=>record(v)&&record(v.cancellation)).map(([area,v])=>{
         const cancel=(v as Row).cancellation as Row;
@@ -366,6 +380,10 @@ function enrich(method:string,args:Row,res:CallToolResult,full:boolean){
     ...(method==="order_fleet_move"&&Array.isArray(d.fleet_ids)?{move_fleet_ids:d.fleet_ids}:{})}:undefined;
   if(!lookup&&!denied)return res;
   const follow={lookup,
+    ...(method==="order_military_action"&&args.action==="set_home_base"?
+      {inspect:[{method:"get_fleets",params:{fleet_id:args.fleet_id,detail:true},menu:true}]}:{}),
+    ...(native&&(args.action==="auto_research"||args.action==="set_system_restriction")?
+      {inspect:[native.refresh(args)]}:{}),
     ...(method==="set_domain_control"&&args.action==="cancel_queue"&&typeof op==="string"&&lookupId!==op?
       {cancellation_lookup:{...route("get_control_state",full),operation_id:op}}:{}),
     ...(!denied&&d.colony_id!=null&&d.queue_item_id!=null&&
@@ -508,8 +526,9 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
         ...(appointment?{transfer_pair:["previous_location_type","previous_location_id"]}:{}),
         ...(exact?{matching_only:["resource_key","trade_side","currency_key"]}:{}),
         ...(selector==="starbase_construction"?{slot_index_required_for:["building","module"]}:{}),
+        ...(["cancel_queue","raise_queue","lower_queue"].includes(selector)?{queue_sources:queueSources}:{}),
         parameters:Object.fromEntries(fields.filter(k=>schema[k]).map(k=>[k,fieldInfo(schema[k])])),
-        reads:readsByAction[selector]??related[method]}],scope:"registered_route_check_current_grant_and_native_conditions"}});
+        reads:readsByAction[selector]??reads(method,params)}],scope:"registered_route_check_current_grant_and_native_conditions"}});
     }
     if(method==="set_empire_control_mode"&&selector&&["full_control","hybrid","native"].includes(selector)){
       const mode=selector;

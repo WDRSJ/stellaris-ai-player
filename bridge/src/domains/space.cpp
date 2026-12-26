@@ -1,5 +1,7 @@
 #include "domains/space.hpp"
 #include "domains/map_window.hpp"
+#include "domains/system_restrictions.hpp"
+#include "domains/empire_settings.hpp"
 #include "domains/diplomacy_read.hpp"
 #include "domains/claims.hpp"
 #include "domains/navigation.hpp"
@@ -583,6 +585,9 @@ json FleetRow(Address base, const FleetSnapshot& f) {
         {"survey_progress", survey && current ? Fixed(current + CSurveyDepositHolderFleetOrder::progress) : json(nullptr)},
         {"requirements", {{"survey_role", f.science}, {"scientist", f.leader_readable ? json(f.scientist) : json(nullptr)},
             {"target_checked", false}}}, {"availability", f.controlled && f.readable && f.spatial_readable && f.orders_readable}};
+    if (f.owned && f.controlled) {
+        row["home_starbase_id"] = Ref(empire_settings::HomeStarbase(base, f.country_id, f.fleet_id, template_id));
+    }
     if (f.science) {
         row["leader_identity"]=f.identity_evidence;
         row["first_ship_id"]=Ref(f.ship_id);
@@ -1438,6 +1443,7 @@ json QuerySystems(Address base, Id country_id, bool only_unsurveyed, std::option
     Id count=0;
     std::size_t bytes=0;
     bool full=false;
+    const SystemRestrictions restrictions(country, country_id);
     const Id start=only==InvalidId?0:static_cast<Id>(only & rt::TPdxRef_index_mask);
     const auto last=only==InvalidId?table.capacity:(std::min)(start+1,table.capacity);
     for (Id index=start; index<last; ++index) {
@@ -1455,6 +1461,7 @@ json QuerySystems(Address base, Id country_id, bool only_unsurveyed, std::option
         ++count;
         if (!materialize) continue;
         auto row = SystemRow(graph, context, s, v, bodies);
+        restrictions.describe(row, country_id, id, v.known);
 #ifdef M56_PRODUCTION
         if(detail){
             ChartFeatures(base,country_id,system,id,v,row);

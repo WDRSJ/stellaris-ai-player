@@ -36,7 +36,7 @@ struct ActionProfiles {
         "research_system_anomalies",
         "start_spy_operation","cancel_spy_operation","set_spy_operation_auto_accept","spy_event_archive","cancel_move"
         });
-        std::array<std::string_view,original.size()+galactic_orders::Actions.size()+2> all{};
+        std::array<std::string_view,original.size()+galactic_orders::Actions.size()+5> all{};
         std::size_t i=0;
         for(auto name:original)all[i++]=name;
         constexpr std::size_t initialCommunity=12;
@@ -45,6 +45,9 @@ struct ActionProfiles {
         all[i++]="retrofit_fleet_template";
         for(std::size_t k=initialCommunity;k<galactic_orders::Actions.size();++k)all[i++]=galactic_orders::Actions[k];
         all[i++]="create_ship_design_from_hull";
+        all[i++]="set_home_base";
+        all[i++]="set_system_restriction";
+        all[i++]="auto_research";
         return all;
     }();
     static constexpr std::size_t wordCount=(keys.size()+31)/32;

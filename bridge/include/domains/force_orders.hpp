@@ -3,6 +3,7 @@
 #include "domains/armies.hpp"
 #include "domains/invasion.hpp"
 #include "domains/military.hpp"
+#include "domains/home_base.hpp"
 #include "domains/designs.hpp"
 #include "domains/design_template.hpp"
 #ifdef M56_PRODUCTION
@@ -68,6 +69,9 @@ struct Order {
     Json templateWitness;
     std::optional<design_cancellation::Plan> templateRemoval;
 #endif
+    home_base::Link homeBefore;
+    Id priorHome=InvalidId;
+    Json homeOrders;
 };
 #ifdef M56_PRODUCTION
 inline void BindAttack(Ptr b,Order& o,Json& receipt) {
@@ -303,7 +307,10 @@ inline bool ObserveUpgrade(Ptr b,Order& o,Json* receipt=nullptr){
 #endif
     return true;
 }
-inline bool UpgradeEffect(Ptr b,const Order& o,const Ships& now,bool finished,Json& edge) {
+// Separate stable game reads from full-roster and upgrade-stage accounting.
+template<class HullReader,class Successor>
+inline bool UpgradeRoster(const Order& o,const Ships& now,bool finished,Json& edge,
+                          HullReader hull,Successor successor) {
     if(o.conflicting_upgrade_rows){edge["reason"]="native_upgrade_targets_changed";return false;}
     if (o.upgrades.size()!=now.size() || o.ships.size()!=now.size()) return false;
     edge["upgrade_order_observed"]=o.accepted;
@@ -314,12 +321,9 @@ inline bool UpgradeEffect(Ptr b,const Order& o,const Ships& now,bool finished,Js
     Json sample=Json::array();
     for (auto [id,installed]:now) {
         Id stage{};
-        const auto ship=Resolve(b,sdk::db::CShip,sdk::rt::CShip_id,id);
-        if (!ship || !o.upgrades.contains(id) || !o.original_stages.contains(id) || !o.ships.contains(id) ||
-            !Same(ship+CShip::fleet,o.fleet) ||
-            !Read(ship+CShip::ship_design_implementation+0x52c,stage) ||
-            !Same(ship+CShip::ship_design_implementation+sdk::rt::CShipDesignImplementation_design,installed) ||
-            (finished && !Resolve(b,sdk::db::CShipDesign,sdk::rt::CShipDesign_id,installed))) return false;
+        Id pending=InvalidId;
+        if(!o.upgrades.contains(id)||!o.original_stages.contains(id)||!o.ships.contains(id)||
+           !hull(id,installed,stage,pending))return false;
         const auto [target,expected]=o.upgrades.at(id);
         const auto before=o.ships.at(id),original=o.original_stages.at(id);
         const bool skipped=o.untargeted.contains(id);
@@ -334,7 +338,7 @@ inline bool UpgradeEffect(Ptr b,const Order& o,const Ships& now,bool finished,Js
         // from the exact requested loadout and report both full IDs.
         if(finished&&!exact&&expected==stage&&target!=installed&&before!=installed&&
            o.native_upgrade_rows&&o.upgrade_queue_items.contains(id))
-            replaced=ai_player::designs::AutomaticSuccessor(b,o.country,o.replacementCursor,target,installed);
+            replaced=successor(target,installed);
 #endif
         const bool matches=exact||replaced;
         successors+=replaced;
@@ -342,10 +346,8 @@ inline bool UpgradeEffect(Ptr b,const Order& o,const Ships& now,bool finished,Js
         designs+=before!=installed;
         stages+=original!=stage;
         changed+=matches && (before!=installed || original!=stage);
-        Id pending=InvalidId;
-        const bool known=Read(ship+CShip::ship_design_implementation+0x534,pending);
         if (sample.size()<12) sample.push_back({{"ship_id",id},
-            {"pending_design_id",known&&pending!=InvalidId?Json(pending):Json(nullptr)},{"base_design_id",before},{"base_stage_index",original},
+            {"pending_design_id",pending!=InvalidId?Json(pending):Json(nullptr)},{"base_design_id",before},{"base_stage_index",original},
             {"target_design_id",target},{"target_stage_index",expected},{"installed_design_id",installed},
             {"installed_stage_index",stage},{"target_installed",exact},{"automatic_successor_installed",replaced},
             {"witnessed_queue_item_id",o.upgrade_queue_items.contains(id)?Json(o.upgrade_queue_items.at(id)):Json(nullptr)}});
@@ -361,6 +363,25 @@ inline bool UpgradeEffect(Ptr b,const Order& o,const Ships& now,bool finished,Js
     if (done) edge["completion_basis"]=successors?"native_order_closed_full_roster_automatic_successor_verified":
         "native_order_closed_full_roster_design_and_stage_verified";
     return done;
+}
+inline bool UpgradeEffect(Ptr b,const Order& o,const Ships& now,bool finished,Json& edge) {
+    auto hull=[&](Id id,Id installed,Id& stage,Id& pending){
+        const auto ship=Resolve(b,sdk::db::CShip,sdk::rt::CShip_id,id);
+        if (!ship || !Same(ship+CShip::fleet,o.fleet) ||
+            !Read(ship+CShip::ship_design_implementation+0x52c,stage) ||
+            !Same(ship+CShip::ship_design_implementation+sdk::rt::CShipDesignImplementation_design,installed) ||
+            (finished && !Resolve(b,sdk::db::CShipDesign,sdk::rt::CShipDesign_id,installed))) return false;
+        Id value{};
+        if(Read(ship+CShip::ship_design_implementation+0x534,value))pending=value;
+        return true;
+    };
+    return UpgradeRoster(o,now,finished,edge,hull,[&](Id target,Id installed){
+#ifdef M56_PRODUCTION
+        return ai_player::designs::AutomaticSuccessor(b,o.country,o.replacementCursor,target,installed);
+#else
+        return false;
+#endif
+    });
 }
 inline bool PriorFleetIds(Ptr b,Id c,Fleets& ids){
     const auto actor=Resolve(b,sdk::db::CCountry,sdk::rt::CCountry_id,c);
@@ -404,6 +425,14 @@ inline std::optional<Order> Military(Ptr b,Id c,Id f,const std::string& action,I
     Order o{op,action,c,f,arg};
     auto fleet=Fleet(b,c,f);
     if (!fleet) return {};
+    if(action=="set_home_base"){
+        if(!home_base::Inspect(b,c,f,arg,o.homeBefore)||home_base::Selected(o.homeBefore,arg))return {};
+        o.model=o.homeBefore.model;
+        o.priorHome=empire_settings::HomeStarbase(b,c,f,o.model);
+        o.homeOrders=home_base::Pending(b,c,f,o.model);
+        if(o.homeOrders.is_null())return {};
+        return o;
+    }
     if(action=="follow_fleet")return o;
     if(action=="direct_attack"){
         if(auto contacts=fleet_contact::Local(b,c,f))o.attack_preexisting_contact=contacts->contains(arg);
@@ -496,11 +525,12 @@ inline std::optional<Order> Military(Ptr b,Id c,Id f,const std::string& action,I
 }
 // Split/merge require the complete pre-command hull roster, partitioned into
 // exactly two (one for merge) current owned fleets, including the original.
-inline bool Regroup(Ptr b,const Order& o,Json& edge) {
+template<class Location,class OwnedRoster,class Composition>
+inline bool RegroupRoster(const Order& o,Json& edge,Location location,OwnedRoster rosterFor,Composition capture) {
     Fleets ids;
     for(auto [id,_]:o.ships) {
-        auto s=Resolve(b,sdk::db::CShip,sdk::rt::CShip_id,id);Id f{};
-        if (!s || !Read(s+CShip::fleet,f)) return false;
+        Id f{};
+        if(!location(id,f))return false;
         ids.insert(f);
     }
     const bool split=o.action=="split_template"||o.action=="split_ship";
@@ -511,7 +541,7 @@ inline bool Regroup(Ptr b,const Order& o,Json& edge) {
     Json memberships=Json::array(),composition=Json::array();
     for(Id f:ids) {
         if (split && f!=o.fleet && o.prior.contains(f)) return false;
-        auto roster=Roster(b,o.country,f);
+        auto roster=rosterFor(f);
         if (!roster || roster->empty()) return false;
         if (split&&f!=o.fleet){
             if (o.action=="split_ship"&&(roster->size()!=1||!roster->contains(o.arg)))return false;
@@ -519,7 +549,7 @@ inline bool Regroup(Ptr b,const Order& o,Json& edge) {
         }
         memberships.push_back({{"fleet_id",f},{"count",roster->size()},{"first_ship",roster->begin()->first}});
         fleet_composition::Frame frame;
-        if(!fleet_composition::Capture(b,o.country,f,frame)||frame.hulls.size()!=roster->size())return false;
+        if(!capture(f,frame)||frame.hulls.size()!=roster->size())return false;
         for(const auto& hull:frame.hulls)
             if(!roster->contains(hull.id)||roster->at(hull.id)!=hull.design)return false;
         composition.push_back(fleet_composition::Summary(frame,f));
@@ -541,6 +571,15 @@ inline bool Regroup(Ptr b,const Order& o,Json& edge) {
     edge["changed_design_count"]=changed;
     edge["result_fleet_ids"]=ids;edge["verified_ship_count"]=after.size();
     return true;
+}
+inline bool Regroup(Ptr b,const Order& o,Json& edge) {
+    auto location=[&](Id id,Id& fleet){
+        auto s=Resolve(b,sdk::db::CShip,sdk::rt::CShip_id,id);
+        return s&&Read(s+CShip::fleet,fleet);
+    };
+    return RegroupRoster(o,edge,location,
+        [&](Id f){return Roster(b,o.country,f);},
+        [&](Id f,fleet_composition::Frame& frame){return fleet_composition::Capture(b,o.country,f,frame);});
 }
 // B5C375 skips native sorting when the country has no human controllers.
 // B5C3E0..B5C47C clears each secondary queue then inserts a typed order
@@ -816,7 +855,47 @@ inline const char* Army(Ptr b,Order& o,Json& edge,const Json& events) {
     }
     return "outcome_unknown";
 }
+inline const char* AttackResult(const Order& o,Json& edge,bool actual,bool ordersKnown,bool present,bool visible){
+    edge["active_order_contact_observed"]=o.attack_contact_after_order;
+    edge["engagement_observed"]=o.in_combat;
+    // Merely observing a contact while the attack waited behind a
+    // different order cannot satisfy this order.
+    if(o.accepted&&o.attack_contact_after_order&&actual&&ordersKnown&&!present){
+        edge["completion_basis"]="observed_exact_engagement_and_order_ended";
+        edge["engagement_state"]="ended";
+        edge["readback_confirmed"]=true;
+        return "completed";
+    }
+    if(present){
+        edge["engagement_state"]=visible?"approaching":"target_position_unavailable";
+        return "executing";
+    }
+    if(ordersKnown&&o.accepted)edge["attack_native_ended"]=true;
+    edge["reason"]=visible?"attack_order_ended_without_combat_readback":"target_no_longer_confirmed_in_current_view";
+    return "outcome_unknown";
+}
+inline const char* ObserveHome(Ptr b,const Order& o,Json& edge,bool synchronous) {
+    edge.update({{"action",o.action},{"country_id",o.country},{"fleet_id",o.fleet},{"template_id",o.model},
+        {"starbase_id",o.arg},{"previous_home_starbase_id",fleet_composition::ref(o.priorHome)},
+        {"manual_template_before",o.homeBefore.manual!=0},{"readback_confirmed",false}});
+    // A later identical selection could have come from another command.
+    // Only the synchronous comparison belongs to this operation.
+    if(!synchronous||o.homeOrders.is_null()||o.model!=o.homeBefore.model||
+       !home_base::Applied(b,o.country,o.fleet,o.arg,o.homeBefore)||
+       home_base::Pending(b,o.country,o.fleet,o.model)!=o.homeOrders){
+        edge["reason"]="home_base_same_frame_readback_unconfirmed";
+        edge["home_starbase_id"]=nullptr;
+        return "outcome_unknown";
+    }
+    edge.update({{"home_starbase_id",o.arg},{"home_station_ship_id",o.homeBefore.stationShip},
+        {"manual_template",o.homeBefore.manual!=0},{"manual_template_unchanged",true},
+        {"template_quantities_unchanged",true},{"queued_items_unchanged",true},
+        {"desired_ship_count",o.homeOrders.at("desired")},{"paid_queue_count",o.homeOrders.at("paid").size()},
+        {"completion_basis","same_template_home_starbase"},{"readback_confirmed",true},{"same_frame_readback",true}});
+    return "completed";
+}
 inline const char* Navy(Ptr b,Order& o,Json& edge,const Json& events,bool synchronous=false) {
+    if(o.action=="set_home_base")return ObserveHome(b,o,edge,synchronous);
     if(design_template::Action(o.action)){
         const auto& prior=o.templateBefore;
         edge.update({{"template_id",o.model},{"fleet_id",o.fleet},{"design_id",o.arg},{"template_stage_index",prior.stage},
@@ -950,23 +1029,7 @@ inline const char* Navy(Ptr b,Order& o,Json& edge,const Json& events,bool synchr
             edge["engagement_state"]="in_combat";
             return "executing";
         }
-        edge["active_order_contact_observed"]=o.attack_contact_after_order;
-        edge["engagement_observed"]=o.in_combat;
-        // Merely observing a contact while the attack waited behind a
-        // different order cannot satisfy this order.
-        if(o.accepted&&o.attack_contact_after_order&&actual&&ordersKnown&&!present){
-            edge["completion_basis"]="observed_exact_engagement_and_order_ended";
-            edge["engagement_state"]="ended";
-            edge["readback_confirmed"]=true;
-            return "completed";
-        }
-        if(present){
-            edge["engagement_state"]=visible?"approaching":"target_position_unavailable";
-            return "executing";
-        }
-        if(ordersKnown&&o.accepted)edge["attack_native_ended"]=true;
-        edge["reason"]=visible?"attack_order_ended_without_combat_readback":"target_no_longer_confirmed_in_current_view";
-        return "outcome_unknown";
+        return AttackResult(o,edge,bool(actual),ordersKnown,present,visible);
     }
 #ifdef M56_PRODUCTION
     if(!f&&o.action=="reinforce"&&o.supply.batch)
@@ -1182,7 +1245,7 @@ public:
             if(fleet==InvalidId||(fleet!=o.fleet&&fleet!=o.rechecked_fleet&&
                 !(o.action=="merge"&&o.mergeSequences.contains(fleet))))continue;
             if(o.army!=InvalidId)return true;
-            if(o.action=="reinforce"||o.action=="stance"||design_template::Action(o.action))continue;
+            if(o.action=="reinforce"||o.action=="stance"||o.action=="set_home_base"||design_template::Action(o.action))continue;
             // Only the secondary fleets receive native merge orders.
             if(o.action=="merge"&&fleet==o.fleet&&o.regroupBound)continue;
             if(o.action=="repair"||o.action=="return_to_base"||o.action=="upgrade"||
@@ -1211,7 +1274,7 @@ public:
             if(o.action=="reinforce"&&status=="failed"&&edge.value("all_items_cancelled",false)&&
                edge.value("reinforcement_accounting_complete",false))status="cancelled";
             if(o.action=="reinforce"||design_template::Action(o.action))edge["readback_confirmed"]=status=="completed";
-            const bool done=status=="completed",terminal=done||status=="failed"||status=="cancelled"||edge.value("attack_native_ended",false)||
+            const bool done=status=="completed",terminal=done||o.action=="set_home_base"||status=="failed"||status=="cancelled"||edge.value("attack_native_ended",false)||
                 edge.value("regroup_observation_ended",false)||edge.value("reinforcement_observation_ended",false)||
                 (o.action=="follow_fleet"&&edge.value("reason","")=="follow_order_no_longer_observable");
             std::string recovery;

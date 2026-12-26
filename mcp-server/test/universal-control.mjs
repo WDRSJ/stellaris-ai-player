@@ -1,9 +1,11 @@
+import {test} from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerTools } from "../dist/tools.js";
 
+test("preserve legacy aliases and single-writer preflight", async () => {
 const server = new McpServer({ name: "bridge-fixture", version: "1" });
 const calls = [];
 let preflights = 0;
@@ -76,3 +78,4 @@ try {
 } finally {
   await Promise.all([client.close(), server.close()]);
 }
+});

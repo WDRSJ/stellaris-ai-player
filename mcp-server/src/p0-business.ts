@@ -50,13 +50,19 @@ export function draftError(method:string,p:Record<string,unknown>):string|undefi
       return "agreement_id_or_preset_mismatch";
   }
 }
+export function isEmpireSetting(method:string,action:unknown){
+  return method==="order_military_action"&&action==="set_home_base"||
+    method==="set_domain_control"&&(action==="set_system_restriction"||action==="auto_research");
+}
 // Advertised lists describe observer intersection, never strategic consent.
-// Missing lists come from older peers, for which the DLL remains authoritative.
+// Older peers may omit lists for legacy commands. The new settings require
+// a positive action grant from a current full-strategy pair.
 export function unsupportedVariant(method:string,p:Record<string,unknown>,readiness:Record<string,unknown>){
   if(method==="resolve_event"&&(p.spy_stage!==undefined&&readiness.spy_choices===false||
      p.site_stage!==undefined&&readiness.site_choices===false))return true;
   const actions=readiness.granted_actions??readiness.supported_actions,variants=readiness.supported_variants;
   const mode=p.action??({order_fleet_move:"move",order_survey:"survey",order_build_special_expansion:"build"} as Record<string,string>)[method];
+  if(isEmpireSetting(method,mode)&&!Array.isArray(readiness.granted_actions))return true;
   if(Array.isArray(actions)&&mode!==undefined&&!actions.includes(mode))return true;
   if(method==="order_survey"&&mode==="research_anomaly"){
     const targets=readiness.research_anomaly_targets;
@@ -93,6 +99,10 @@ export function fleetGroupFieldsValid(p:Record<string,unknown>){
      Object.keys(p).some(k=>!["fleet_id","fleet_ids","action","mia_type"].includes(k)))return false;
   return p.fleet_ids===undefined||(Array.isArray(p.fleet_ids)&&p.fleet_ids.length>=1&&p.fleet_ids.length<=32&&
     p.fleet_ids[0]===p.fleet_id&&new Set(p.fleet_ids).size===p.fleet_ids.length);
+}
+export function homeBaseFieldsValid(p:Record<string,unknown>){
+  return p.action==="set_home_base"&&p.fleet_id!=null&&p.starbase_id!=null&&
+    Object.keys(p).every(k=>["action","fleet_id","starbase_id"].includes(k));
 }
 export function upgradeFieldsValid(p:Record<string,unknown>,read=false){
   if(p.action!=="upgrade"||p.fleet_id==null||p.append_queue===true&&p.replace_current===true)return false;
@@ -159,6 +169,10 @@ export function missionError(method:string,p:Record<string,unknown>){
   if(method==="declare_war")return p.target_country_id!==undefined&&!!p.war_goal&&!!p.casus_belli?undefined:"exact_war_goal_required";
   if(method==="offer_peace")return p.target_country_id!==undefined&&p.war_id!==undefined&&!!p.peace_status?undefined:"exact_peace_terms_required";
   if(method==="order_military_action"){
+    if(p.action==="set_home_base"||p.starbase_id!==undefined){
+      const {p0,country_id,session_id,player_id,confirm,operation_id,expected_world_id,expected_control_version,...selection}=p;
+      return homeBaseFieldsValid(selection)?undefined:"home_base_fields_mismatch";
+    }
     if(p.action==="upgrade"){
       const {p0,country_id,session_id,player_id,confirm,operation_id,expected_world_id,expected_control_version,...selection}=p;
       return upgradeFieldsValid(selection)?undefined:"upgrade_requires_shipyard_queue";

@@ -1,8 +1,15 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#ifndef M56_PRODUCTION
+#define M56_PRODUCTION
+#endif
 #include "core/operations.hpp"
+#include "core/p0_business.hpp"
+#include "domains/force_orders.hpp"
 #include <cassert>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 using namespace ai_player::m56;
 // Replay the receipt fields relevant to the 1.5.56 hot-join failure.
@@ -45,7 +52,137 @@ static void hotJoinConstruction(){
     ops.bind("reloaded");
     assert(ops.list(owner,id).at("operations").empty());
 }
+// Only reinforcement payloads are valid in the synthetic fixture.
+namespace ai_player::colonizer_build {
+bool OrdinaryPayload(Address,Address,std::uint8_t) noexcept {std::abort();}
+}
+// Production field checks and dual receipts against private synthetic
+// objects. No engine callback or Invoke is executed by this fixture.
+namespace {
+using Id=std::uint32_t;
+using Ptr=std::uintptr_t;
+struct Data {
+    std::vector<std::uint64_t> values;
+    explicit Data(std::size_t bytes):values((bytes+7)/8){}
+    Ptr address() const {return reinterpret_cast<Ptr>(values.data());}
+    template<class T> void put(std::size_t at,T value) {
+        assert(at+sizeof(T)<=values.size()*8);
+        std::memcpy(reinterpret_cast<void*>(address()+at),&value,sizeof(T));
+    }
+};
+void homeBase(){
+    namespace home=ai_player::home_base;
+    namespace forces=ai_player::force_orders;
+    using Byte=std::uint8_t;
+    constexpr Id model=0x2000000,port=0x1000000;
+    constexpr Ptr first=0x2599190;
+    Data tables(0x335b000-first),owner(0x3620),fleet(0x12a0),parent(0x450),entry(0xa0),station(0x898),ship(0x1000),row(0x560);
+    const Ptr b=tables.address()-first;
+    Data actors(0x48),fleets(0x48),templates(0x48),starbases(0x48),hulls(0x48);
+    auto link=[&](Ptr at,Data& db,const Data& object){
+        tables.put(at-first,db.address());
+        db.put(0x18,db.address()+0x28);db.put(0x20,2u);db.put(0x30,object.address());
+    };
+    link(sdk::db::CCountry,actors,owner);link(sdk::db::CFleet,fleets,fleet);
+    link(sdk::db::CFleetTemplate,templates,entry);link(sdk::db::CStarbase,starbases,station);
+    link(sdk::db::CShip,hulls,ship);
+    fleets.put(0x40,parent.address());
+    owner.put(0x2a50,owner.address()+0x80);owner.put(0x2a5c,1u);owner.put(0x80,model);
+    fleet.put(0x3d0,model);parent.put(0x30,1u);parent.put(0x320,parent.address()+0x400);parent.put(0x32c,1u);
+    entry.put(8,model);entry.put(0x70,UINT32_MAX);entry.put(0x28,row.address());entry.put(0x34,1u);
+    row.put(0x550,32u);row.put(0x558,3u);
+    station.put(8,port);station.put(0x890,station.address());ship.put(sdk::ent::CShip::fleet,1u);
+    // One reinforcement reserved 75 alloys with no refund in progress.
+    Data items(0x48),item(0x80),payload(0x580),resources(0x90),alloys(0x50),reserved(0x30),back(0x30);
+    link(sdk::db::CConstructionQueueItem,items,item);
+    tables.put(0x20,b+0xc1e450);
+    tables.put(sdk::glob::TGameDatabase_CStrategicResourceDatabase_pInstance-first,resources.address());
+    resources.put(0x58,resources.address()+0x70);resources.put(0x64,1u);resources.put(0x70,alloys.address());
+    ai_player::engine::PdxString key{};
+    std::memcpy(key.inline_text,"alloys",6);key.size=6;key.capacity=15;alloys.put(0x20,key);
+    for(auto holder:{&reserved,&back}){
+        holder->put(0,holder->address()+0x18);holder->put(12,1u);
+    }
+    reserved.put(0x18,std::int64_t{7500000});
+    row.put(0x10,row.address()+0x100);row.put(0x1c,1u);
+    item.put(0x18,payload.address());item.put(0x20,19u);item.put(0x30,std::int64_t{1000});
+    item.put(0x38,reserved.address());item.put(0x58,back.address());
+    payload.put(0,b+first);payload.put(8,b+sdk::vt::CShipDesignImplementation);
+    payload.put(0x538,32u);payload.put(0x53c,UINT32_MAX);payload.put(0x540,port);
+    payload.put(0x544,Byte(2));payload.put(0x560,model);
+    for(Byte manual:{Byte(0),Byte(1)}){
+        entry.put(0x70,UINT32_MAX);entry.put(0x74,Byte(0));entry.put(0x98,manual);
+        forces::Order order{"op","set_home_base",0u,0u,port};
+        auto& before=order.homeBefore;
+        assert(home::Inspect(b,0,0,port,before)&&before.model==model&&before.manual==manual);
+        order.model=model;order.homeOrders=home::Pending(b,0,0,model);
+        assert(order.homeOrders.at("desired")==3u);
+        assert(order.homeOrders.at("paid").at(0).at("resources_raw").at("alloys")=="7500000");
+        Data command(0x48);
+        command.put(0,b+sdk::cmd::set_home_base_command::kVtableRva);
+        for(auto offset:{0x20,0x24,0x28})command.put(offset,UINT32_MAX);
+        assert(home::Fill(b,command.address(),0,port,before));
+        assert(!home::Fill(b,command.address(),0,port,before));
+        auto matches=[&]{return home::Match(b,command.address(),0,port,before);};
+        assert(matches());
+        for(auto offset:{0x20,0x24,0x28,0x2c,0x30,0x40}){
+            auto& byte=*reinterpret_cast<Byte*>(command.address()+offset);
+            byte^=1;assert(!matches());byte^=1;
+        }
+        auto readback=[&](bool sync=true){
+            J out=J::object();
+            out["naval_stage"]=forces::ObserveHome(b,order,out,sync);
+            return out;
+        };
+        assert(!yes(readback(),"readback_confirmed"));
+        entry.put(0x70,port);entry.put(0x74,Byte(2));
+        auto effect=readback();
+        assert(yes(effect,"readback_confirmed")&&effect["home_starbase_id"]==port);
+        assert(effect.at("manual_template")==bool(manual)&&yes(effect,"queued_items_unchanged"));
+        assert(!yes(readback(false),"readback_confirmed"));
+        row.put(0x558,4u);assert(!yes(readback(),"readback_confirmed"));row.put(0x558,3u);
+        row.put(0x1c,0u);assert(!yes(readback(),"readback_confirmed"));row.put(0x1c,1u);
+        reserved.put(0x18,1u);assert(!yes(readback(),"readback_confirmed"));reserved.put(0x18,7500000u);
+        item.put(0x28,1u);assert(!yes(readback(),"readback_confirmed"));item.put(0x28,0u);
+        item.put(0x24,1u);assert(!yes(readback(),"readback_confirmed"));item.put(0x24,0u);
+        item.put(0x20,20u);assert(!yes(readback(),"readback_confirmed"));item.put(0x20,19u);
+        entry.put(0x98,Byte(!manual));assert(!yes(readback(),"readback_confirmed"));entry.put(0x98,manual);
+        parent.put(0x448,1u);assert(!yes(readback(),"readback_confirmed"));parent.put(0x448,0u);
+        owner.put(0x361c,1u);assert(!yes(readback(),"readback_confirmed"));owner.put(0x361c,0u);
+        station.put(8,0u);assert(!yes(readback(),"readback_confirmed"));station.put(8,port);
+        effect.update({{"observed",true},{"completed",true},{"step",5u},{"hours",71280000u}});
+        const J request={{"action","set_home_base"},{"fleet_id",0u},{"starbase_id",port}};
+        J native=request;native.update({{"template_id",model},{"manual_template",bool(manual)}});
+        J host={{"country_id",0u},{"method","order_military_action"},{"paired_action",native},{"effect",effect}};
+        J peer=J::parse(host.dump()),receipt=J::object();
+        assert(missions::effectReceipt(host,peer,request,receipt));
+        assert(yes(receipt,"completion_confirmed")&&receipt.at("home_starbase_id")==port);
+        assert(receipt.at("paid_queue_count")==1u&&receipt.at("manual_template")==bool(manual));
+        Operations ops;
+        const std::string session="sp-1-2-1",actor="observer-"+session+"-0-1";
+        ops.bind(session);
+        assert(!ops.begin("home",actor,"order_military_action",request));
+        receipt["submitted"]=true;
+        ops.finish("home","ok",receipt);
+        assert(ops.begin("home",actor,"order_military_action",request).has_value());
+        auto changed=request;changed["starbase_id"]=42u;
+        assert(ops.begin("home",actor,"order_military_action",changed).has_value());
+        assert(ops.list(actor,"home").at("operations").at(0).at("home_starbase_id")==port);
+        for(auto key:{"template_id","fleet_id","starbase_id","manual_template"}){
+            auto mismatch=peer;mismatch["paired_action"][key]=11u;
+            assert(!missions::effectReceipt(host,mismatch,request,receipt));
+            assert(!missions::effectReceipt(mismatch,mismatch,request,receipt));
+        }
+        for(auto key:{"home_starbase_id","same_frame_readback","queued_items_unchanged","template_quantities_unchanged"}){
+            auto mismatch=peer;mismatch["effect"][key]=false;
+            assert(!missions::effectReceipt(mismatch,mismatch,request,receipt));
+        }
+    }
+}
+}
 int main(){
+    homeBase();
+    std::cout<<"PASS home base, native payload, manual flag, reservations and dual receipt checks\n";
     hotJoinConstruction();
     const std::string world="sp-100-123456789012345678-4";
     const auto owner="observer-"+world+"-2-21",next="observer-"+world+"-2-34";

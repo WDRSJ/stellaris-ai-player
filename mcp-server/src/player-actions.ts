@@ -61,6 +61,14 @@ export const galacticActions = {
 
 export const actions = {
   ...galacticActions,
+  auto_research:{
+    method:"set_domain_control",required:["area","enabled"],soloCommit:true,
+    refresh:a=>read("get_research",{area:a.area})
+  },
+  set_system_restriction:{
+    method:"set_domain_control",required:["system_id","restricted"],soloCommit:true,
+    refresh:a=>read("get_star_systems",{system_id:a.system_id,detail:true})
+  },
   retrofit_fleet_template:{
     method:"set_domain_control",required:["template_id","design_id","target_design_id"],soloCommit:true,
     refresh:a=>read("get_fleets",{retrofit_options:true,...params(a,["template_id","design_id","target_design_id"])})

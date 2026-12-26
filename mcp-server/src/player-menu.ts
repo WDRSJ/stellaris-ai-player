@@ -11,14 +11,15 @@ const fields=(keys:string[],r:Row)=>Object.fromEntries(keys.filter(k=>Object.has
 const items=(v:unknown)=>Array.isArray(v)?v.filter(record):[];
 import {isAgreementAction,isFederationDraft} from "./p0-business.js";
 export const combatArgs:Record<string,string>={direct_attack:"target_fleet_id",follow_fleet:"target_fleet_id",merge:"other_fleet_id",split_ship:"ship_id",
-  template_add_one:"design_id",template_remove_one:"design_id",stance:"stance",upgrade:"construction_queue_id"};
-const native=["quote_available","eligibility_checked","submission_reason","reserved_resources_raw","queue_item_id","position","progress_raw","progress_needed_raw","level","district_key","district_level_before","district_level_after","replacement","existing_key","current_key","can_submit","can_land","can_invade","native_land_armies_valid","current_zone_key","buildings_in_current_zone","zone_slot_index","native_valid","native_slot_valid","submission_supported","slot_enabled","selected","available","active_designation_key","automatic","native_append_valid","selectable","owned","adoption_met","currently_available","allowed","can_build","option_allowed","approach_locked",
+  template_add_one:"design_id",template_remove_one:"design_id",stance:"stance",upgrade:"construction_queue_id",set_home_base:"starbase_id"};
+const native=["outpost_probe_fleet_id","outpost_native_valid","outpost_resource_deficit","restricted_by_empire","quote_available","eligibility_checked","submission_reason","reserved_resources_raw","queue_item_id","position","progress_raw","progress_needed_raw","level","district_key","district_level_before","district_level_after","replacement","existing_key","current_key","can_submit","can_land","can_invade","native_land_armies_valid","current_zone_key","buildings_in_current_zone","zone_slot_index","native_valid","native_slot_valid","submission_supported","slot_enabled","selected","available","active_designation_key","automatic","native_append_valid","native_replace_valid","selectable","owned","adoption_met","currently_available","allowed","can_build","option_allowed","approach_locked",
+  "auto_research_enabled","manual_template_before","manual_template_if_applied","home_starbase_id",
   "prerequisite_met","option_potential","group_potential","reason","unavailable_reason","native_explanation","cost","effective_cost","estimated_days","estimate_excludes_queue_wait","deficit_raw","stockpile_raw","quote",
   "native_settlement_eligible_now","current_budget_total","amount_raw","total_raw","cost_raw","price_condition","meets_price_now","current_total_raw","selection_available","dialog_step",
   "empire_applicable","availability_state","assigned","current_task","current_target_country_id","acceptance_mode","acceptance_reason","auto_accepted",
   "acceptance","acceptance_scope","acceptance_is_decision","acceptance_favors","native_acceptance_threshold_met","trade_willingness_raw","trade_willingness_percent",
   "assignment_cooldown","incumbent_can_leave","selection_kind","blocked_reason","closes_event","deadline","expires_at","replacement_eligible","replacement_preflight_eligible","effective_cost_raw","saved_raw","remaining_raw","can_cover_price",
-  "can_start","can_cancel","append_reason","append_native_explanation","can_activate","project_mode","research_area","cooldown_until","cost_raw","cost_complete"];
+  "can_start","can_cancel","append_reason","append_native_explanation","can_activate","project_mode","research_area","cooldown_until","cost_complete"];
 // Only the selected source row and its own explicit read filters can supply
 // arguments. No order ID, grant, confirmation or replacement is generated.
 export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,schema:Schema,paired=false,stopped=false,policy?:Row){
@@ -26,8 +27,13 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
   function add(name:string,seed:Row,gate:Row={},extra:string[]=[],read=false){
     const shape=schema(name);
     if(!shape)return;
+    // Check the offered queue mode and preserve all original evidence.
+    // A valid append or replacement does not make an immediate start valid.
+    const probe=name==="order_survey"&&(seed.action==null||seed.action==="collect_data"||seed.action==="excavate_site");
+    const invalid=probe&&seed.append_queue===true?gate.native_append_valid!==true:
+      probe&&seed.replace_current===true?gate.native_replace_valid!==true:gate.native_valid===false;
     if(!read&&(stopped||gate.submission_supported===false||gate.can_submit===false||gate.allowed===false||
-        gate.selectable===false||gate.native_valid===false))return;
+        gate.selectable===false||invalid))return;
     if(!read&&paired){
       if(!policy||policy.release_operation_id||policy.business_ready===false||
          policy.hold_confirmed===false||policy.connection_verified===false||
@@ -35,7 +41,7 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
          businessGrantIssue(name,seed,policy.granted_methods))return;
       const actions=record(policy.actions)?policy.actions:undefined;
       const check=actions?.[name];
-      if(record(check)&&(check.experiment_eligible===false||unsupportedVariant(name,seed,check)))return;
+      if((record(check)&&check.experiment_eligible===false)||unsupportedVariant(name,seed,record(check)?check:{}))return;
     }
     const needed=Object.keys(shape).filter(k=>!["session_id","player_id","country_id","p0"].includes(k)&&!shape[k].isOptional());
     if(shape.fleet_name)needed.push("fleet_id");
@@ -189,11 +195,11 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
       if(row.collect_data_available===true&&row.project_id!=null){
         const gate=record(row.collect_data_check)?row.collect_data_check:{};
         const selection={project_id:row.project_id,fleet_id:p.science_fleet_id};
-        nativeAction("collect_data",selection,gate);
-        if(gate.native_append_valid===true)nativeAction("collect_data",{...selection,append_queue:true},
-          {...gate,native_valid:true});
-        if(gate.native_replace_valid===true)nativeAction("collect_data",{...selection,replace_current:true},
-          {...gate,native_valid:true});
+        if(p.science_fleet_id==null||gate.fleet_id===p.science_fleet_id){
+          if(p.science_fleet_id==null||gate.native_valid===true)nativeAction("collect_data",selection,gate);
+          if(gate.native_append_valid===true)nativeAction("collect_data",{...selection,append_queue:true},gate);
+          if(gate.native_replace_valid===true)nativeAction("collect_data",{...selection,replace_current:true},gate);
+        }
         if(p.science_fleet_id==null)nativeAction("collect_data",{target_system_id},gate);
       }
       if(row.debris_id!=null&&p.purpose==="projects")read("get_star_systems",{purpose:"debris",system_id,science_fleet_id:p.science_fleet_id});
@@ -205,6 +211,14 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
         add("order_fleet_move",{fleet_id:p.route_fleet_id,target_system_id},row,["operation_id"]);
       return cards;
     }
+    if(system_id!=null&&system_id===p.system_id&&typeof row.restricted_by_empire==="boolean"){
+      const check=row.restriction_check;
+      if(record(check)&&check.action==="set_system_restriction"&&
+          check.native_valid===true&&check.submission_supported===true&&record(check.arguments)&&
+          check.arguments.action===check.action&&check.arguments.system_id===system_id&&
+          check.arguments.restricted===!row.restricted_by_empire&&check.arguments.commit===true)
+        nativeAction("set_system_restriction",check.arguments,{...check,restricted_by_empire:row.restricted_by_empire});
+    }
     if(row.planet_id!=null&&p.purpose!=null)
       read("get_colonization_options",{planet_id:row.planet_id});
     if(row.body_details_truncated===true)read("get_star_systems",{purpose:"bodies",system_id});
@@ -212,21 +226,36 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
       if(record(row[key]))read("get_star_systems",{...row[key],science_fleet_id:p.science_fleet_id});
     const pathFleet=p.science_fleet_id??p.constructor_fleet_id;
     if(pathFleet!=null)read("get_star_systems",{system_id,route_fleet_id:pathFleet});
-    if(record(row.survey_check)){
-      const seed={fleet_id:row.survey_check.fleet_id??p.science_fleet_id,target_system_id};
-      add("order_survey",seed,row.survey_check,["target_system_id"]);
-      if(row.survey_check.native_append_valid===true)
-        add("order_survey",{...seed,append_queue:true},fields(["native_append_valid"],row.survey_check),["target_system_id"]);
-    }
+    const survey=(check:unknown,planet_id?:unknown)=>{
+      if(!record(check)||system_id==null||check.fleet_id==null||check.planet_id!==planet_id||
+         (p.science_fleet_id!=null&&check.fleet_id!==p.science_fleet_id))return;
+      const seed={fleet_id:check.fleet_id,target_system_id,...(planet_id==null?{}:{planet_id})};
+      if(check.native_valid===true&&check.can_start!==false)
+        add("order_survey",seed,check,["operation_id"]);
+      if(check.native_append_valid===true)
+        add("order_survey",{...seed,append_queue:true},check,["operation_id"]);
+    };
+    if(row.planet_id==null&&row.surveyed!==true)survey(row.survey_check);
     const surveyBodies=row.planet_id!=null?[row]:items(row.planets);
-    for(const planet of surveyBodies)if(planet.planet_id!=null&&planet.surveyed===false){
-      const check=record(planet.survey_check)?planet.survey_check:{};
-      const seed={fleet_id:check.fleet_id??p.science_fleet_id,target_system_id,planet_id:planet.planet_id};
-      add("order_survey",seed,check,["fleet_id","operation_id"]);
-      if(check.native_append_valid===true)add("order_survey",{...seed,append_queue:true},check,["operation_id"]);
+    for(const planet of surveyBodies)if(planet.planet_id!=null&&planet.surveyed===false)
+      survey(planet.survey_check,planet.planet_id);
+    if(system_id!=null&&row.surveyed===false&&!record(row.survey_check)){
+      if(p.science_fleet_id==null)read("get_fleets",{role:"science"});
+      add("get_star_systems",{system_id,science_fleet_id:p.science_fleet_id,detail:true},{},["science_fleet_id"],true);
     }
-    if(p.constructor_fleet_id!=null&&row.can_build_outpost!==false)add("order_build_outpost",{fleet_id:p.constructor_fleet_id,target_system_id},
-      {can_build:row.can_build_outpost,unavailable_reason:row.outpost_unavailable_reason,effective_cost:row.outpost_effective_cost});
+    if(system_id!=null&&p.constructor_fleet_id!=null){
+      // Only the requested constructor's exact native quote is useful here.
+      // A map row can legitimately omit large MOD cost tables. Fetch the
+      // exact system again instead of constructing a blank-price order.
+      const exact=row.outpost_probe_fleet_id===p.constructor_fleet_id&&
+        row.can_build_outpost===true&&row.outpost_native_valid===true&&
+        row.cost_complete===true&&record(row.cost_raw)&&row.detail_omitted!==true&&
+        record(row.outpost_resource_deficit)&&(!paired||!Object.keys(row.outpost_resource_deficit).length);
+      if(exact)add("order_build_outpost",{fleet_id:p.constructor_fleet_id,target_system_id},
+        {...row,can_build:true,effective_cost:row.outpost_effective_cost},["operation_id"]);
+      else if(row.can_build_outpost!==false)
+        read("get_star_systems",{system_id,constructor_fleet_id:p.constructor_fleet_id,detail:true});
+    }
     for(const check of items(row.research_system_checks))if(record(check.arguments)&&check.submission_supported!==false)
       add("order_survey",check.arguments,check,["commit","operation_id"]);
     for(const anomaly of items(row.anomalies))if(anomaly.planet_id!=null){
@@ -342,6 +371,8 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
     }
     if(row.is_colonizer===true)read("get_colonization_options",{});
     if(row.role==="military"){
+      if(p.fleet_id!=null&&row.controlled!==false&&row.owned!==false)
+        read("get_military_ship_build_options",{starbase_management:true});
       if(row.in_combat===true){
         add("get_military_action",{fleet_id,action:"retreat"},{},[],true);
         if(Array.isArray(row.combat_target_fleet_ids))for(const target_fleet_id of row.combat_target_fleet_ids)
@@ -731,10 +762,10 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
          add("resolve_event",{site_id:row.site_id,event_instance_id:event.event_instance_id,option_index:option.option_index,
            ...(event.site_stage==="archive"?{site_stage:"archive"}:{})},
           option,["commit","operation_id"]);
-    if(record(row.arguments)&&row.arguments.action==="excavate_site"){
-      nativeAction("excavate_site",row.arguments,row);
-      if(row.native_append_valid===true)nativeAction("excavate_site",{...row.arguments,append_queue:true},
-        fields(["native_append_valid","append_reason","append_native_explanation"],row));
+    if(record(row.arguments)&&row.arguments.action==="excavate_site"&&row.arguments.site_id===row.site_id&&
+       (p.science_fleet_id==null||row.arguments.fleet_id===p.science_fleet_id)){
+      if(row.arguments.fleet_id==null||row.native_valid===true)nativeAction("excavate_site",row.arguments,row);
+      if(row.native_append_valid===true)nativeAction("excavate_site",{...row.arguments,append_queue:true},row);
     }
     if(p.science_fleet_id==null)read("get_fleets",{role:"science"});
   }
@@ -756,6 +787,11 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
       options.find(o=>o.approach_key===key)??fields(["approach_locked"],row));
   }
   if(method==="get_leaders"&&list==="non_roster_candidates")business("hire_leader",{leader_id:row.leader_id},record(row.hire_check)?row.hire_check:row);
+  if(method==="get_research"&&/^areas\.(physics|society|engineering)$/u.test(list)&&typeof row.auto_research_enabled==="boolean"){
+    const area=list.split(".")[1];
+    if(p.area==null||p.area===area)
+      nativeAction("auto_research",{area,enabled:!row.auto_research_enabled},row);
+  }
   if(method==="get_research"&&/^areas\.(physics|society|engineering)\.candidates$/u.test(list)){
     const area=list.split(".")[1];
     for(const field of ["selection_arguments","preference_arguments","replacement_arguments"]){
@@ -794,6 +830,8 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
   }
   if(method==="get_military_ship_build_options"&&p.starbase_management===true&&p.category!=="shipyard_queue"&&p.category!=="build_queue"&&list==="rows"&&(row.starbase_id??p.starbase_id)!=null){
     const target={starbase_management:true,starbase_id:row.starbase_id??p.starbase_id};
+    if(row.starbase_id!=null&&(p.starbase_id==null||p.starbase_id===row.starbase_id)&&row.owned!==false&&row.controlled!==false)
+      add("get_military_action",{action:"set_home_base",starbase_id:row.starbase_id},{},["fleet_id"],true);
     function fromArgs(name:"starbase_construction"|"starbase_dismantle",args:unknown,source:Row){
       if(!record(args)||args.action!==name||args.starbase_id!==target.starbase_id||row.submission_supported!==true)return;
       const required=[...domainActions[name] as readonly string[],...((args.category==="upgrade"||args.category==="platform")?[]:["slot_index"])];
@@ -1071,6 +1109,17 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
      row.arguments.construction_queue_id===row.construction_queue_id)
     add("order_military_action",row.arguments,row,paired?["confirm","operation_id"]:["operation_id"]);
   if(method==="get_military_action"&&list==="data"&&row.upgrade_sites!==true){
+    if(p.action==="set_home_base"||record(row.arguments)&&row.arguments.action==="set_home_base"){
+      const a=row.arguments;
+      if(p.action==="set_home_base"&&row.action===p.action&&record(a)&&a.action===p.action&&
+         a.fleet_id!=null&&a.fleet_id===p.fleet_id&&a.fleet_id===row.fleet_id&&
+         a.starbase_id!=null&&a.starbase_id===p.starbase_id&&a.starbase_id===row.starbase_id&&
+         row.template_id!=null&&row.home_starbase_id!==undefined&&row.home_starbase_id!==a.starbase_id&&
+         typeof row.manual_template_before==="boolean"&&row.manual_template_before===row.manual_template_if_applied&&
+         row.currently_available===true&&row.native_valid===true)
+        add("order_military_action",fields(["fleet_id","action","starbase_id"],a),row,paired?["confirm","operation_id"]:["operation_id"]);
+      return cards;
+    }
     if(p.action==="reinforce"&&fleet_id!=null){
       read("get_fleets",{fleet_id,composition:true});
       if(record(row.reinforcement)&&Number(row.reinforcement.queued_count)>0)

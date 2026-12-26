@@ -1,9 +1,12 @@
+import {test} from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerTools } from "../dist/tools.js";
 import { LiteRuntime } from "../dist/lite.js";
+
+test("retain every detail of the original observation across pages", async () => {
 const lite=new LiteRuntime({toolMode:"full"});
 
 const session = {session_id: "sp-inspect", player_id: "observer-sp-inspect"};
@@ -147,3 +150,4 @@ try {
   lite.close();
   await Promise.all([client.close(), server.close()]);
 }
+});

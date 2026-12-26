@@ -161,6 +161,7 @@ json GalaxyChart(Address base,Id country_id,const json& params){
     }else{
         if(region)result.update({{"center_system_id",origin},{"jumps",radius},{"distance_unit","known_hyperlane_jumps"}});
         const ChartFleets ownedFleets(base,country,country_id);
+        const SystemRestrictions restrictions(country, country_id);
         const Threats threats(country);
         for(std::size_t i=start;i<count&&rows.size()<limit;++i){
             const auto [distance,id,owner]=order[i];
@@ -177,6 +178,7 @@ json GalaxyChart(Address base,Id country_id,const json& params){
                 {"owner_country_id",Ref(owner)},{"owner_name",owner==InvalidId?json(nullptr):knownName(owner)},
                 {"intel",v.intel},{"intel_name",ChartIntel[v.intel]},{"surveyed",s.survey_readable?json(s.surveyed):json(nullptr)},
                 {"hostile_threat",s.threat_readable?json(s.hostile):json(nullptr)}};
+            restrictions.describe(row, country_id, id, v.known);
             if(region)row["distance_from_center"]=distance;
             if(!s.survey_readable)complete=false;
             bool colony=false,anomaly=false,coloniesReadable=s.survey_readable&&(v.intel>=2||owner==country_id);

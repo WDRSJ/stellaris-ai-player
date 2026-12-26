@@ -17,6 +17,8 @@
 #include "domains/spy_orders.hpp"
 #include "domains/galactic_orders.hpp"
 #include "domains/template_retrofit.hpp"
+#include "domains/system_restriction_action.hpp"
+#include "domains/auto_research_action.hpp"
 #include "domains/spy_event.hpp"
 #include "core/frame_queue.hpp"
 #include "core/order_metrics.hpp"
@@ -522,6 +524,7 @@ public:
     std::atomic_flag sampling=ATOMIC_FLAG_INIT;
     void RegisterHostRuntime(std::chrono::steady_clock::time_point now,std::string_view role,std::uint64_t generation) {
         if(bootstrapRole!=role || bootstrapGeneration!=generation) {
+            if(settings.log_enabled)Log(settings,"AI Player role: "+std::string(role));
             bootstrapRole=role;
             bootstrapGeneration=generation;
             bootstrapDone=false;
@@ -564,7 +567,7 @@ public:
         }else Log(settings,"DSH registration helper unavailable");
     }
     void OnFrame() {
-        ++frames_entered;
+        if(++frames_entered==1&&settings.log_enabled)Log(settings,"First game frame observed");
         if(sampling.test_and_set()){++frames_reentrant;return;}
         struct Unlock {std::atomic_flag& flag;~Unlock(){flag.clear();}} unlock{sampling};
         // Smoothing Present can occur during an active simulation tick. Defer
@@ -852,7 +855,7 @@ private:
     }
     Json MilitaryCapabilities() const {
         Json r=Json::object();
-        for (auto name:{"stance","reinforce","retreat","split_template","split_ship","template_add_one","template_remove_one","merge","upgrade","repair","return_to_base"})
+        for (auto name:{"stance","reinforce","retreat","split_template","split_ship","template_add_one","template_remove_one","merge","upgrade","repair","return_to_base","set_home_base"})
             r[name]=supported && hooks_ready && fleet_native::Available() && military::Available(image,name);
         r["move"]=supported && hooks_ready && fleet_native::Available();
         r["direct_attack"]=supported && hooks_ready && fleet_native::Available() && fleet_attack::Profile(image);
@@ -1253,7 +1256,12 @@ private:
         const auto name = country + sdk::ent::CCountry::name;
         auto title = bound ? player->display_name : engine::PersistentName(image, name);
         if (title.empty()) title = engine::String(name + sdk::ent::CPersistentName::key);
-        return {{"country_id",id},{"empire_name",title},{"bound",bound},
+        // Same bound-country origin checked in p0::matches. Never project
+        // another country's origin from a fingerprint-only roster request.
+        std::uint32_t origin{};
+        const bool hasOrigin=bound&&engine::Read(country+sdk::ent::CCountry::starting_system,origin)
+            &&origin!=engine::InvalidId;
+        return {{"starting_system",hasOrigin?Json(origin):Json(nullptr)},{"country_id",id},{"empire_name",title},{"bound",bound},
             {"name_key",engine::String(name + sdk::ent::CPersistentName::key)},
             {"founder_species",species.contains("founder_species") ? species.at("founder_species") : Json(nullptr)},
             {"session_id",session->id},{"session_generation",std::to_string(session->generation)},
@@ -1476,7 +1484,7 @@ private:
                 const auto merge=action=="merge"?fleet_merge::Parse(params):std::nullopt;
                 const auto edit=design_template::ParseEdit(params);
                 const char* key=action=="split_ship"?"ship_id":design_template::Action(action)?"design_id":action=="upgrade"?"construction_queue_id":
-                                action=="stance"?"stance":nullptr;
+                                action=="set_home_base"?"starbase_id":action=="stance"?"stance":nullptr;
                 auto arg=key?Unsigned(params,key,action=="stance"?2:0xfffffffeU):std::optional<std::uint64_t>{};
                 if (!edit||(design_template::Action(action)?!arg:action=="merge"?(!merge||params.size()!=3+params.contains("cancel_orders")):
                     ((key && !arg) || params.size()!=(key?3u:2u)+(action=="upgrade"?params.contains("append_queue")+params.contains("replace_current"):0u) ||
@@ -1562,6 +1570,9 @@ private:
         }else if(method=="get_star_systems"&&MapRead(p)){
             data=QueryMap(image,*c,p,true,Actions()[3]?&outpost::Describe:nullptr,
                 m56::p0::hasExploration(image,scope.id,*c,"order_survey","collect_data"));
+            if(const auto system=Unsigned(p,"system_id",0xfffffffeu);system&&data.value("status","")=="ok")
+                system_restriction::Describe(image,*c,static_cast<std::uint32_t>(*system),data,
+                    m56::p0::hasDomainAction(image,scope.id,*c,system_restriction::Action));
         }else if(method=="get_star_systems"){
             for(const auto& [k,v]:p.items())
                 if(k!="limit"&&k!="offset"&&!((k=="detail"||k=="only_unsurveyed")&&v.is_boolean())&&
@@ -1574,6 +1585,8 @@ private:
                 static_cast<std::uint32_t>(Unsigned(p,"constructor_fleet_id",0xfffffffeu).value_or(engine::InvalidId)),
                 static_cast<std::uint32_t>(exact.value_or(engine::InvalidId)),detail,
                 false);
+            if(exact)system_restriction::Describe(image,*c,static_cast<std::uint32_t>(*exact),data,
+                m56::p0::hasDomainAction(image,scope.id,*c,system_restriction::Action));
             if(detail&&data.is_object()&&data.contains("systems")&&data.at("systems").is_array()){
                 Json choices=Json::array();
                 for(auto key:{"orbit_planet","use_bypass","explore_bypass"})
@@ -1746,6 +1759,45 @@ private:
         hostAdvance.Sample(image,current->generation,event_watch.WaitingForChoice(),interrupt,it->second.second);
     }
 
+    static std::uintptr_t OpeningPlayer(std::uintptr_t imageBase) noexcept {
+#if defined(M56_SESSION_FIXTURE) && !defined(M56_PRODUCTION)
+        return 0;
+#else
+        // The same local-player getter as PlayerManager::LocalObservedCountryId.
+        __try { return reinterpret_cast<std::uintptr_t(*)()>(imageBase+sdk::fn::GetPlayerCountry)(); }
+        __except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+#endif
+    }
+    std::optional<host_session::PausedOpening::Frame> PausedOpeningFrame(const Json& state) {
+        // Called only after the local in-game, readable clock/UI, lifecycle
+        // and date checks below. A generated directory alone is not proof.
+        if(!m56::yes(state,"is_paused")||state.value("pause_reason","")!="manual_or_native"||
+           state.at("clock_locked")!=false||state.at("paused_by_popup")!=false||
+           state.at("start_screen_shown")!=false||state.at("host_window_count")!=0||
+           !state.at("host_window_kind").is_null()||state.value("save_campaign_source","")!="native_generated_directory"||
+           state.value("save_campaign","").empty())return {};
+        host_session::PausedOpening::Frame f;
+        f.scope=state.at("host_scope").get<std::string>();
+        f.campaign=state.at("save_campaign").get<std::string>();
+        f.date=state.at("game_date").get<std::string>();
+        f.lifecycle=players.SampledLifecycle();
+        f.state=engine::Pointer(image+sdk::glob::g_CurrentGameState);
+        f.idler=engine::Pointer(image+sdk::glob::g_CurrentInGameIdler);
+        if(!f.state||!f.idler||f.lifecycle!=players.Lifecycle()||!fleet_native::FrameReady(image))return {};
+        f.actor=OpeningPlayer(image);
+        std::uint32_t humans{};
+        if(!f.actor||!engine::Read(f.actor+sdk::rt::CCountry_id,f.country)||f.country==engine::InvalidId||
+           players.ResolveCountry(f.country)!=f.actor||!engine::Read(f.actor+0x361C,humans)||humans!=1||
+           !engine::Read(f.actor+sdk::ent::CCountry::capital,f.capital)||f.capital==engine::InvalidId)return {};
+        const auto owned=construction::ResolveColony(image,f.country,f.capital);
+        if(!owned.reason.empty()||owned.target.country!=f.actor||!owned.target.colony||!owned.target.carrier||
+           players.Lifecycle()!=f.lifecycle||f.state!=engine::Pointer(image+sdk::glob::g_CurrentGameState)||
+           f.idler!=engine::Pointer(image+sdk::glob::g_CurrentInGameIdler))return {};
+        f.colony=owned.target.colony;
+        f.carrier=owned.target.carrier;
+        return f;
+    }
+
     Json HostRequest(const Json& request,const authority::Connection& writer) {
         const auto& id=request.at("request_id");
         const auto& params=request.at("parameters");
@@ -1776,24 +1828,61 @@ private:
             scope=hostMenuScope;
         }
         if(!scope.empty())state["host_scope"]=scope;
+        // A temporary in-game idler can already expose a date and session while
+        // the galaxy is being built. A missing view is not a dismissed intro.
+        const bool worldReady=session&&screen=="in_game"&&players.SampledLifecycle()==players.Lifecycle()&&
+            m56::yes(state,"local_session_controls")&&m56::yes(state,"clock_readable")&&
+            m56::yes(state,"host_windows_readable")&&state.contains("start_screen_shown")&&
+            state.at("game_date")==session->game_date&&
+            m56::yes(state,"start_screen_shown")==(state.at("host_window_kind")=="start_screen");
         if(!hostTransition.empty()){
             auto& [intent,receipt]=hostOperations.at(hostTransition);
             const auto expected=receipt.value("expected_screen","");
             const bool ready=screen=="main_menu"?m56::yes(state,"local_menu_controls"):m56::yes(state,"local_session_controls");
-            const bool preset=intent.value("action","")=="start_preset";
-            if(ready&&!scope.empty()&&scope!=receipt.value("submitted_scope","")&&expected==screen){
-                const bool isolated=intent.value("action","")!="load"||m56::yes(state,"isolated_save_destination");
+            const auto action=intent.value("action","");
+            const bool preset=action=="start_preset",launch=preset||action=="start_random";
+            const bool intro=m56::yes(state,"start_screen_shown");
+            // Some starts omit the introduction and remain manually paused.
+            // A visible intro always takes priority over either fallback.
+            const auto paused=launch&&worldReady&&!intro?PausedOpeningFrame(state):std::nullopt;
+            const bool initialized=hostOpening.Observe(paused,GetTickCount64());
+            bool advanced=false;
+            if(launch&&worldReady&&!intro&&state.contains("save_campaign")&&
+               !m56::yes(state,"is_paused")&&!m56::yes(state,"clock_locked")){
+                if(receipt.value("candidate_scope","")!=scope)
+                    receipt.update({{"candidate_scope",scope},{"candidate_day",players.GameDay()}});
+                else advanced=players.GameDay()>receipt.at("candidate_day").get<std::uint32_t>();
+            }else{
+                receipt.erase("candidate_scope");
+                receipt.erase("candidate_day");
+            }
+            const bool arrived=expected=="main_menu"||(worldReady&&
+                (launch?(intro||advanced||initialized):action=="load"&&m56::yes(state,"isolated_save_destination")));
+            if(ready&&arrived&&!scope.empty()&&scope!=receipt.value("submitted_scope","")&&expected==screen){
+                receipt.erase("candidate_scope");
+                receipt.erase("candidate_day");
                 const bool handed=!preset||host_session::FinishPresetHandoff(intent.value("key",""),receipt.value("source",""));
-                const bool confirmed=m56::yes(receipt,"submitted")&&isolated&&handed;
-                receipt.update({{"status",confirmed?"ok":"outcome_unknown"},{"completion_confirmed",confirmed},
-                                {"screen",screen},{"resulting_scope",scope}});
-                if(isolated&&intent.value("action","")=="load")receipt["isolated_save_destination"]=true;
+                const bool confirmed=m56::yes(receipt,"submitted")&&handed;
+                const bool closePending=confirmed&&(launch||(action=="load"&&intro));
+                receipt.update({{"status",!confirmed?"outcome_unknown":closePending?"pending":"ok"},
+                                {"completion_confirmed",confirmed&&!closePending},{"screen",screen},{"resulting_scope",scope}});
+                if(action=="load")receipt["isolated_save_destination"]=true;
+                if(confirmed&&expected=="in_game"){
+                    receipt["start_screen"]=intro?"shown":"not_shown";
+                    receipt["completion_basis"]=intro?"start_screen_observed":advanced?"simulation_advanced":
+                        initialized?"paused_world_initialized":"isolated_save_loaded";
+                    if(initialized)receipt.update({{"opening_date",paused->date},{"local_capital_verified",true},
+                        {"stable_samples",hostOpening.samples},{"stable_ms",hostOpening.last-hostOpening.first}});
+                    if(closePending)receipt["awaiting_start_screen_close"]=true;
+                }
                 if(preset)receipt["preset_handoff_confirmed"]=handed;
-                if(!confirmed)receipt["reason"]=!isolated?"isolated_save_destination_unconfirmed":
-                    !handed?"native_preset_handoff_unconfirmed":"host_transition_submission_unconfirmed";
+                if(!confirmed)receipt["reason"]=!handed?"native_preset_handoff_unconfirmed":"host_transition_submission_unconfirmed";
                 if(session)receipt["local_session_id"]=session->id;
                 hostTransition.clear();
             }else if(GetTickCount64()-receipt.value("submitted_ms",std::uint64_t{})>120000&&ready){
+                receipt.erase("candidate_scope");
+                receipt.erase("candidate_day");
+                hostOpening={};
                 if(preset)host_session::CancelPresetHandoff();
                 receipt.update({{"status","outcome_unknown"},{"reason","host_transition_not_observed"},{"do_not_retry",true}});
                 hostTransition.clear();
@@ -1851,14 +1940,20 @@ private:
         }
         Json nativeArgs=params;
         bool ownsQuickStart=false;
+        Json* awaitingIntro=nullptr;
         if(params.at("action")=="close_start_screen"&&params.contains("opening_operation_id")){
             if(params.size()!=2||!m56::token(params.at("opening_operation_id")))return Reply(id,"invalid_request");
             const auto opening=hostOperations.find(params.at("opening_operation_id").get_ref<const std::string&>());
-            if(opening==hostOperations.end()||!m56::yes(opening->second.second,"completion_confirmed")||
-                opening->second.second.value("local_session_id","")!=scope)
-                return Reply(id,"invalid_request",{{"reason","host_opening_scope_changed"}});
+            if(opening==hostOperations.end()||!worldReady||opening->second.second.value("local_session_id","")!=scope||
+               (!m56::yes(opening->second.second,"completion_confirmed")&&!m56::yes(opening->second.second,"awaiting_start_screen_close")))
+                return Reply(id,"invalid_request",{{"reason","host_opening_scope_changed"},{"submitted",false}});
             const auto start=opening->second.first.value("action","");
             ownsQuickStart=start=="start_random"||start=="start_preset";
+            if(!ownsQuickStart&&start!="load")return Reply(id,"invalid_request");
+            if(opening->second.second.value("completion_basis","")=="paused_world_initialized"&&
+               (!hostOpening.candidate||PausedOpeningFrame(state)!=hostOpening.candidate))
+                return Reply(id,"not_bound",{{"reason","paused_opening_changed"},{"submitted",false}});
+            if(m56::yes(opening->second.second,"awaiting_start_screen_close"))awaitingIntro=&opening->second.second;
             nativeArgs.erase("opening_operation_id");
         }
         if(hostOperations.size()>=4096)return Reply(id,"server_busy",{{"reason","host_operation_capacity"},{"submitted",false}});
@@ -1871,13 +1966,26 @@ private:
             if(hostAdvance.armed&&params.at("action")=="pause"&&m56::yes(receipt,"is_paused"))
                 ObserveHostAdvance(false);
         }
-        if(ownsQuickStart&&authority::Live(writer))receipt["quick_start_cleared"]=host_session::FinishRandomStart(image);
+        if(ownsQuickStart&&m56::yes(receipt,"completion_confirmed")&&authority::Live(writer))
+            receipt["quick_start_cleared"]=host_session::FinishRandomStart(image);
+        if(awaitingIntro){
+            auto& opening=*awaitingIntro;
+            const bool closed=m56::yes(receipt,"completion_confirmed")&&(!ownsQuickStart||m56::yes(receipt,"quick_start_cleared"))&&
+                players.SampledLifecycle()==players.Lifecycle();
+            opening.erase("awaiting_start_screen_close");
+            opening.update({{"status",closed?"ok":"outcome_unknown"},{"completion_confirmed",closed},{"intro_operation_id",op}});
+            if(closed){
+                if(m56::yes(receipt,"submitted"))opening["start_screen"]="closed";
+                else if(opening.at("start_screen")=="shown")opening["start_screen"]="already_closed";
+            }else opening.update({{"reason","host_intro_close_unconfirmed"},{"do_not_retry",true}});
+        }
         receipt["operation_id"]=op;
         receipt["action"]=params.at("action");
         receipt["host_process"]=state.at("host_process");
         receipt["submitted_scope"]=scope;
         if(params.contains("isolated_file"))receipt["isolated_file"]=params.at("isolated_file");
         if(receipt.contains("expected_screen")){
+            hostOpening={};
             receipt["submitted_ms"]=GetTickCount64();
             hostTransition=op;
         }
@@ -2305,6 +2413,8 @@ private:
             return StateReply(id,status,std::move(data));
         }
         if(method=="set_domain_control"&&(params.value("action","")==template_retrofit::Action||
+           params.value("action","")==system_restriction::Action||
+           params.value("action","")==auto_research::Action||
            galactic_orders::Kind(params.value("action",""))||
            spy_orders::Kind(params.value("action",""))||leader_orders::Kind(params.value("action",""))||
            leader_orders::FleetAction(params.value("action",""))||leader_orders::EnvoyAction(params.value("action","")))){
@@ -2321,7 +2431,9 @@ private:
             auto args=params;
             args.erase("confirm");
             Json data=Json::object();
-            const auto status=args.value("action","")==template_retrofit::Action?
+            const auto status=args.value("action","")==auto_research::Action?
+                auto_research::Execute(image,c,args,data,live):args.value("action","")==system_restriction::Action?
+                system_restriction::Execute(image,c,args,data,live):args.value("action","")==template_retrofit::Action?
                 template_retrofit::Execute(image,c,args,data,live):galactic_orders::Kind(args.value("action",""))?
                 galactic_orders::Execute(image,c,args,data,live):spy_orders::Kind(args.value("action",""))?
                 spy_orders::Execute(image,c,args,data,live):leader_orders::Execute(image,c,args,data,live);
@@ -2658,7 +2770,7 @@ private:
             const auto merge=action=="merge"?fleet_merge::Parse(params):std::nullopt;
             const auto edit=design_template::ParseEdit(params);
             const char* key=action=="split_ship"?"ship_id":design_template::Action(action)?"design_id":action=="upgrade"?"construction_queue_id":
-                            action=="stance"?"stance":nullptr;
+                            action=="set_home_base"?"starbase_id":action=="stance"?"stance":nullptr;
             auto arg=key?Unsigned(params,key,action=="stance"?2:0xfffffffeU):std::optional<std::uint64_t>{};
             if (!edit||(design_template::Action(action)?!arg:action=="merge"?(!merge||params.size()!=3+params.contains("cancel_orders")):
                 ((key && !arg) || params.size()!=(key?3u:2u)+(action=="upgrade"?params.contains("append_queue")+params.contains("replace_current"):0u) ||
@@ -2671,7 +2783,7 @@ private:
             const bool locked=supply?force_watch.UnboundReinforcement(image,c,f):
                 !merge&&!design_template::Action(action)&&
                 !(action=="upgrade"&&(m56::yes(params,"append_queue")||m56::yes(params,"replace_current")))&&
-                action!="retreat"&&action!="stance"&&(fleet_orders.Locked(c,f)||force_watch.Busy(image,c,f));
+                action!="retreat"&&action!="stance"&&action!="set_home_base"&&(fleet_orders.Locked(c,f)||force_watch.Busy(image,c,f));
             Json diagnostic=Json::object();
             const auto legal=ok && !locked ? (merge?military::LegalMerge(image,state,c,*merge,&diagnostic):
                 military::Legal(image,state,c,f,action,a,&diagnostic,*edit)) : std::optional<bool>{};
@@ -2696,7 +2808,7 @@ private:
             using enum fleet_native::Result;
             receipt["submitted"]=outcome==Submitted?Json(true):outcome==OutcomeUnknown?Json(nullptr):Json(false);
             receipt["completion_confirmed"]=outcome==Submitted && action=="stance";
-            if(outcome==Submitted&&design_template::Action(action)&&players.Authorizes(writer)&&
+            if(outcome==Submitted&&(design_template::Action(action)||action=="set_home_base")&&players.Authorizes(writer)&&
                std::string_view(force_orders::Navy(image,*tracked,receipt,Json::array(),true))=="completed")
                 receipt.update({{"completion_confirmed",true},{"readback_confirmed",true},{"same_frame_readback",true}});
             if ((outcome==Submitted || outcome==OutcomeUnknown) && !receipt.at("completion_confirmed").get<bool>()) {
@@ -3308,6 +3420,9 @@ private:
             if(!player||!session||request.at("session_id")!=session->id||request.at("player_id")!=player->player_id||
                !players.BoundActorLive())return StateReply(id,"not_bound");
             data=QueryMap(image,player->country_id,params,false,Actions()[3]?&outpost::Describe:nullptr);
+            if(const auto system=Unsigned(params,"system_id",0xfffffffeu);system&&data.value("status","")=="ok")
+                system_restriction::Describe(image,player->country_id,static_cast<std::uint32_t>(*system),data,
+                    m56::solo::held(player->country_id)&&!m56::solo::fault());
             if(!players.BoundActorLive()||players.SampledLifecycle()!=players.Lifecycle())return StateReply(id,"session_changed");
             const auto status=data.value("status","unavailable_action");
             data["event_cursor"]=updates.Cursor();
@@ -3354,6 +3469,8 @@ private:
                     Actions()[3] ? &outpost::Describe : nullptr,
                     static_cast<std::uint32_t>(constructor_id.value_or(engine::InvalidId)),static_cast<std::uint32_t>(only.value_or(engine::InvalidId)),detail,
                     detail&&navigation::Profile(image));
+                if(only)system_restriction::Describe(image,player->country_id,static_cast<std::uint32_t>(*only),data,
+                    m56::solo::held(player->country_id)&&!m56::solo::fault());
                 if(science_id)fleet_native::SurveyChecks(image,player->country_id,
                     static_cast<std::uint32_t>(*science_id),data,only.has_value()&&detail);
                 if(science_id&&detail)m56::effects::anomalyChecks(image,player->country_id,
@@ -3692,6 +3809,7 @@ private:
     std::uintptr_t hostMenuAddress{};
     std::uint64_t hostMenuLifecycle{},hostMenuSequence{};
     std::string hostMenuScope,hostTransition;
+    host_session::PausedOpening hostOpening;
     host_session::Advance hostAdvance;
     std::map<std::string,std::pair<Json,Json>> hostOperations;
     std::atomic_bool multiplayer_seen{false};
@@ -3715,6 +3833,8 @@ void OnFrame() noexcept {
         try {
             runtime->OnFrame();
         } catch (const std::exception& error) {
+            static std::atomic_flag reported=ATOMIC_FLAG_INIT;
+            if(runtime->settings.log_enabled&&!reported.test_and_set())Log(runtime->settings,error.what());
             OutputDebugStringA(error.what());
         }
     }

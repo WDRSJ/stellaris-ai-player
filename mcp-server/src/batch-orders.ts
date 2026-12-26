@@ -188,7 +188,7 @@ export class BatchOrders{
       const {method,params}=call,entry=this.entries.get(method);
       base.method=method;
       if(!entry||entry.spec.annotations.readOnlyHint||!allowed.has(method)||
-         method==="set_domain_control"&&(!params.action||params.domain!==undefined||params.enabled!==undefined)||
+         method==="set_domain_control"&&(!params.action||params.domain!==undefined||params.enabled!==undefined&&params.action!=="auto_research")||
          params.p0_accept!==undefined||params.scope!==undefined||params.granted_methods!==undefined){
         refuse("business_order_required");continue;
       }

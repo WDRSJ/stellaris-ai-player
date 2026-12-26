@@ -8,6 +8,30 @@
 
 namespace ai_player::reinforcement {
 
+// A complete template snapshot uses full ship and queue IDs, design and
+// growth stage. Pending upgrades count for quota, never for physical delivery.
+struct TemplateSnapshot {
+    using Id=std::uint32_t;
+    using Design=std::pair<Id,Id>;
+    using Members=std::map<Id,Design>;
+    using Counts=std::map<Design,Id>;
+    Id model{};
+    Counts goals;
+    Members ships, queued, pendingUpgrades;
+    Id incoming{};
+};
+inline bool MatchesQuota(const TemplateSnapshot& now,bool countQueue) {
+    TemplateSnapshot::Counts counts;
+    // F3FF75 and C15319 count the pending design for template
+    // membership. Keep actual hulls in ships for separate verification.
+    for (const auto& [sid,key]:now.ships){
+        auto target=now.pendingUpgrades.find(sid);
+        ++counts[target!=now.pendingUpgrades.end()?target->second:key];
+    }
+    if (countQueue) for (const auto& [ref,key]:now.queued) ++counts[key];
+    return counts==now.goals;
+}
+
 // Observation only. Evidence is template fulfillment, never an assertion
 // that an individual construction order produced a particular hull.
 class Tracker {
@@ -18,12 +42,7 @@ class Tracker {
     using Counts = std::map<Design,Id>;
     using FleetIds = std::vector<Id>;
     using Json = nlohmann::json;
-    struct State {
-        Id model{};
-        Counts goals;
-        Members ships, queued, pendingUpgrades;
-        Id incoming{};
-    };
+    using State=TemplateSnapshot;
     struct Watch {
         State start;
         std::shared_ptr<const std::set<Id>> prior;
@@ -111,18 +130,6 @@ class Tracker {
             matches(model+CFleetTemplate::fleet,id) && matches(fleet+CFleet::fleet_template,out.model);
     }
 
-    static bool fulfills(const State& now, bool countQueue) {
-        Counts counts;
-        // F3FF75 and C15319 count the pending design for template
-        // membership. Keep actual hulls in ships for separate verification.
-        for (const auto& [sid,key]:now.ships){
-            auto target=now.pendingUpgrades.find(sid);
-            ++counts[target!=now.pendingUpgrades.end()?target->second:key];
-        }
-        if (countQueue) for (const auto& [ref,key]:now.queued) ++counts[key];
-        return counts==now.goals;
-    }
-
     static bool subset(const Members& small, const Members& large) {
         for (const auto& [id,key]:small) {
             auto it=large.find(id);
@@ -148,6 +155,16 @@ public:
             if (targets(base,fleet,id,country,now) && owned(base,country,id)==fleet)
                 observed.emplace(id,std::move(now));
         }
+        Observe(country,std::move(observed),std::move(all),events);
+    }
+
+    // The census must cover all owned fleets, including those without a
+    // readable template. An existing ship reassigned here is never a delivery.
+    void Observe(Id country,std::map<Id,TemplateSnapshot> observed,
+                 std::shared_ptr<const std::set<Id>> all,Json& events) {
+        if(!all)return Reset();
+        if(owner_!=country)Reset();
+        owner_=country;
         std::map<Id,Watch> next;
         for (auto& [id,now]:observed) {
             const auto candidate=pending_.find(id);
@@ -162,7 +179,7 @@ public:
                     }
                     // Empty queue without target fulfillment ends this watch.
                     // Never reuse it for an unrelated future merge.
-                    if (!fulfills(now,false)) continue;
+                    if (!MatchesQuota(now,false)) continue;
                     FleetIds added;
                     for (const auto& [sid,key]:now.ships)
                         if (!watch.prior->contains(sid)) added.push_back(sid);
@@ -180,7 +197,7 @@ public:
             }
             // Each missing design and stage must be accounted for by an
             // own-country item before a watch can be armed.
-            if (!now.queued.empty() && !now.incoming && fulfills(now,true))
+            if (!now.queued.empty() && !now.incoming && MatchesQuota(now,true))
                 next.emplace(id,Watch{std::move(now),all});
         }
         pending_.swap(next);

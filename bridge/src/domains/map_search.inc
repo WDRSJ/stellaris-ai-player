@@ -69,6 +69,7 @@ json FindSystems(Address base,Id country_id,const json& params,OutpostInspector 
         if(speciesEligible==true)selection=std::vector<Id>{species};
     }
     const Threats threats(country);
+    const SystemRestrictions restrictions(country, country_id);
     auto rows=json::array();
     std::size_t bytes{};
     Id scanned{},bodyCount{},features{},unreadable{};
@@ -115,6 +116,7 @@ json FindSystems(Address base,Id country_id,const json& params,OutpostInspector 
                 {"jumps",Ref(distance)},{"owner_country_id",Ref(v.owner)},{"intel",v.intel},
                 {"hostile_threat",threats.readable?json(s.hostile):json(nullptr)},
                 {"surveyed",!explored?json(false):s.survey_readable?json(s.surveyed):json(nullptr)}};
+            restrictions.describe(row, country_id, id, v.known);
             return row;
         };
         if(!perBody){

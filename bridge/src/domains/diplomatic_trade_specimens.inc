@@ -62,6 +62,8 @@ const char* ChooseSpecimens(const Pair& p,Address at,Id giver,const json& draft)
 json SpecimenRows(const Pair& p,Id giver,Id recipient,Id offset,Id limit,bool onlyAvailable,json page) {
     SpecimenList list;
     if(!list.Open(p,giver)){page["reason"]="native_trade_archive_menu_unavailable";return page;}
+    std::optional<empire_settings::ArchiveIndex> own;
+    if (giver == p.country) own.emplace(p.base, p.actor, p.country, list.inventory);
     auto rows=json::array();
     const auto count=static_cast<Id>(list.entries.size());
     const auto end=offset<count?offset+(std::min)(limit,count-offset):offset;
@@ -79,6 +81,11 @@ json SpecimenRows(const Pair& p,Id giver,Id recipient,Id offset,Id limit,bool on
             {"trade_clause","specimens"},{"clause_field","specimen_keys"},{"specimen_key",key},
             {"giver_country_id",giver},{"recipient_country_id",recipient},{"menu_index",i},
             {"native_valid",tradable&&!duplicate},{"currently_available",tradable&&!duplicate},{"quote_required",true}};
+        if (own) {
+            const auto exhibit = own->find(type);
+            row["own_exhibit"] = exhibit ? json{{"exhibit_id",exhibit->id},
+                {"location",exhibit->stored ? "storage" : "display"},{"activated",exhibit->activated}} : json(nullptr);
+        }
         if(duplicate)row["reason"]="recipient_already_has_specimen";
         else if(!tradable)row["reason"]="specimen_not_tradable";
         auto name=engine::Localize(p.base,key);
@@ -86,6 +93,10 @@ json SpecimenRows(const Pair& p,Id giver,Id recipient,Id offset,Id limit,bool on
         rows.push_back(std::move(row));
     }
     if(!list.Stable(p)){page["reason"]="trade_archive_or_pair_changed";return page;}
+    if (own) {
+        const auto enabled = own->automaticPurchases();
+        page["own_specimen_auto_buy"] = enabled ? json(*enabled) : json(nullptr);
+    }
     page.update({{"available",true},{"actions",std::move(rows)},{"readback_complete",complete},
         {"cursor_basis","native_trade_specimen_definition"},{"total_count",count},{"has_more",end<count},
         {"next_offset",end<count?json(end):json(nullptr)}});

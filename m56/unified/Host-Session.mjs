@@ -317,6 +317,27 @@ async function followRun(client,id,outcome,host,parameters) {
   return {...outcome,data:{...outcome.data,do_not_retry:true,lookup:"operation"}};
 }
 
+function pausedOpening(world,receipt) {
+  return (receipt.action==="start_random"||receipt.action==="start_preset")&&
+    receipt.expected_screen==="in_game"&&receipt.resulting_scope!==receipt.submitted_scope&&
+    receipt.start_screen==="not_shown"&&receipt.local_capital_verified===true&&
+    Number.isSafeInteger(receipt.stable_samples)&&receipt.stable_samples>=3&&
+    Number.isSafeInteger(receipt.stable_ms)&&receipt.stable_ms>=2000&&
+    world.is_paused===true&&world.pause_reason==="manual_or_native"&&world.paused_by_popup===false&&
+    world.clock_locked===false&&world.start_screen_shown===false&&world.host_window_count===0&&world.host_window_kind===null&&
+    typeof world.game_date==="string"&&world.game_date.length>0&&world.game_date===receipt.opening_date&&
+    world.save_campaign_source==="native_generated_directory"&&typeof world.save_campaign==="string"&&world.save_campaign.length>0;
+}
+
+function openingFrame(world,receipt) {
+  return world?.host_process===receipt.host_process&&world.screen==="in_game"&&
+    world.local_session_controls===true&&world.host_scope===receipt.resulting_scope&&
+    world.local_session_id===receipt.local_session_id&&receipt.local_session_id===receipt.resulting_scope&&
+    world.clock_readable===true&&world.host_windows_readable===true&&typeof world.start_screen_shown==="boolean"&&
+    world.start_screen_shown===(world.host_window_kind==="start_screen")&&
+    (receipt.completion_basis!=="paused_world_initialized"||pausedOpening(world,receipt));
+}
+
 async function followTransition(client,operationId,outcome,host,parameters) {
   if(parameters.action==="run_until"){
     const result=await followRun(client,operationId,outcome,host,parameters);
@@ -335,6 +356,10 @@ async function followTransition(client,operationId,outcome,host,parameters) {
       if(read.data.operation_matches!==true||!verified(observed,host,parameters,operationId))
         return unknown(operationId,"host_operation_identity_changed");
       outcome={status:observed.status,data:observed};
+      if(observed.awaiting_start_screen_close===true||observed.completion_confirmed&&observed.expected_screen==="in_game"){
+        if(!openingFrame(read.data,observed))return unknown(operationId,"opening_session_changed");
+        return outcome;
+      }
       if(observed.completion_confirmed||observed.submitted===false||observed.do_not_retry||!observed.expected_screen)
         return outcome;
     } catch (error) { if(!reconnecting.has(error.status))throw error; }
@@ -458,21 +483,48 @@ async function ordinary(client,host,parameters,id,journal){
       native_resubmitted:false,phase:journal.record?.phase??"journal_unconfirmed",lookup:"operation"};
   }
   let result=await transition(client,host,parameters,id);
-  if(action==="start_random"||action==="start_preset")result=await openPlayableWorld(client,result,id);
+  if(action==="start_random"||action==="start_preset")result=await openPlayableWorld(client,result,id,parameters);
   return ordinaryResult(client,host,journal,result);
 }
 
-async function openPlayableWorld(client,result,operationId) {
-  const sessionId=result.data?.local_session_id;
-  if(result.status!=="ok"||!sessionId||result.data.operation_id!==operationId||result.data.deduplicated||
-      result.data.completion_confirmed!==true||result.data.resulting_scope!==sessionId)return result;
+async function openPlayableWorld(client,result,operationId,parameters) {
+  const opening=result.data,sessionId=opening?.local_session_id;
+  const paused=opening?.completion_basis==="paused_world_initialized";
+  if(opening?.deduplicated||opening?.original_lookup_only)return result;
+  // A load without an introduction is already complete. New games require
+  // the original session's intro handoff, including clearing quick start.
+  if(result.status==="ok"&&parameters.action==="load"&&opening?.isolated_save_destination===true&&
+      opening.completion_confirmed===true&&opening.start_screen==="not_shown")return result;
+  if(result.status!=="ok"&&opening?.awaiting_start_screen_close!==true)return result;
+  const failed=reason=>({...result,status:"outcome_unknown",data:{...opening,status:"outcome_unknown",reason,
+    completion_confirmed:false,do_not_retry:true,lookup:"operation"}});
+  if(result.status!=="pending"||!sessionId||opening.resulting_scope!==sessionId||opening.operation_id!==operationId||
+      opening.action!==parameters.action||opening.submitted!==true||opening.completion_confirmed!==false||
+      opening.action==="start_preset"&&opening.preset_handoff_confirmed!==true||
+      opening.action==="load"&&opening.isolated_save_destination!==true||
+      !(opening.start_screen==="shown"&&opening.completion_basis==="start_screen_observed"||
+        opening.start_screen==="not_shown"&&(opening.completion_basis==="simulation_advanced"||paused)))
+    return failed("opening_readiness_unconfirmed");
+  const introId=operationId+"-intro";
   try {
     const intro=await client.request("host_control",{sessionId,changesState:true,
-      operationId:operationId+"-intro",parameters:{action:"close_start_screen",opening_operation_id:operationId}});
-    return {...result,data:{...result.data,start_screen:intro.data?.completion_confirmed
-      ? intro.data.submitted?"closed":"not_shown" : intro.status}};
+      operationId:introId,parameters:{action:"close_start_screen",opening_operation_id:operationId}});
+    if(intro.status!=="ok"||intro.data?.operation_id!==introId||intro.data.action!=="close_start_screen"||
+       intro.data.host_process!==opening.host_process||intro.data.submitted_scope!==sessionId||
+       intro.data.completion_confirmed!==true||intro.data.start_screen_shown!==false||
+       paused&&intro.data.submitted!==false||
+       opening.action!=="load"&&intro.data.quick_start_cleared!==true)return failed("host_intro_close_unconfirmed");
+    const read=await nativeHistory(client,operationId,parameters),final=read.data?.operation;
+    if(read.status!=="ok"||read.data?.operation_matches!==true||!openingFrame(read.data,opening)||
+       read.data.start_screen_shown!==false||final?.intro_operation_id!==introId||final.operation_id!==operationId||
+       final.action!==opening.action||final.host_process!==opening.host_process||final.submitted_scope!==opening.submitted_scope||
+       paused&&(final.completion_basis!==opening.completion_basis||!pausedOpening(read.data,final))||
+       final.local_session_id!==sessionId||final.resulting_scope!==sessionId||final.status!=="ok"||
+       final.completion_confirmed!==true||final.start_screen!==(intro.data.submitted?"closed":
+         opening.start_screen==="shown"?"already_closed":"not_shown"))return failed("opening_readback_unconfirmed");
+    return {status:"ok",data:final};
   } catch (error) {
-    return {...result,data:{...result.data,start_screen:error.status??"outcome_unknown"}};
+    return failed(error.status??"opening_readback_unconfirmed");
   }
 }
 
@@ -605,7 +657,7 @@ async function perform(client,host,action,value,cursor,extra,operationId,journal
       await journal.mark("submitting");
     } else return ordinary(client,host,{action,key:value,...(cursor?{source:cursor}:{})},operationId,journal);
     let result,thrown=null,cleanupError=null,retained=false;
-    try{ result=await openPlayableWorld(client,await transition(client,host,parameters,operationId),operationId); }
+    try{ result=await openPlayableWorld(client,await transition(client,host,parameters,operationId),operationId,parameters); }
     catch(error){ thrown=error; }
     finally{
       // A pending/unconfirmed native start may still read the pinned stage
@@ -671,7 +723,8 @@ async function perform(client,host,action,value,cursor,extra,operationId,journal
     if(await saveStamp(join(host.save_root,host.isolated_campaign,staged.file))!==journal.record.stage_stamp)
       throw Error("staged_save_changed_before_native_load");
     await journal.mark("submitting",{menu_scope:menu.host_scope});
-    const load=await openPlayableWorld(client,await transition(client,menu,{action,file:staged.file},operationId),operationId);
+    const parameters={action,file:staged.file};
+    const load=await openPlayableWorld(client,await transition(client,menu,parameters,operationId),operationId,parameters);
     if(load.data?.completion_confirmed===true&&load.data?.file===staged.file)await journal.mark("loaded");
     return finishLoad(client,menu,journal,{...load,source:staged.source,meta:staged.meta});
   }

@@ -1,4 +1,5 @@
 #include "domains/economy_research.hpp"
+#include "domains/empire_settings.hpp"
 #include "domains/status.hpp"
 #include "domains/empire_reforms.hpp"
 #include "domains/reform_limits.hpp"
@@ -440,6 +441,7 @@ Json Research(std::uintptr_t base, std::uintptr_t country, std::uint32_t country
     const auto status = country + country_fields::tech_status;
     if (engine::Pointer(status + 0x10) != country) return nullptr;
     Json result = Json::object();
+    const empire_settings::AutoResearch automation(country, country_id);
     for (std::uint32_t area = 0; area < areas.size(); ++area) {
         // TechManager::GetResearchState reads queue items at +0x48 and technology pointers at +0x108.
         const auto queue = ReadResearchQueue(status, area, engine::Pointer(base + 0x3358040));
@@ -518,7 +520,9 @@ Json Research(std::uintptr_t base, std::uintptr_t country, std::uint32_t country
         meta["returned_count"] = cards.size();
         meta["has_more"] = page.end < page.total;
         const auto reserve=research_points::bank(status,area);
+        const auto automatic = automation.enabled(area);
         result[areas[area]] = {{"queued_items", queue ? Json(queue->count) : Json(nullptr)},
+            {"auto_research_enabled", automatic ? Json(*automatic) : Json(nullptr)},
             {"stored_raw",reserve?Json(*reserve):Json(nullptr)},{"point_scale",100000},
             {"slot_state",!queue ? "unknown" : !queue->count ? "idle" : !queue->technology ? "special_project" : !current.is_object() ?
                 "unknown" : queue->index ? "queued_behind_project" : "researching"},

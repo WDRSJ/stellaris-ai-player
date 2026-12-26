@@ -62,12 +62,14 @@ bool orbitFinished(const J& value){
 }
 bool prepare(Record& r,Id id){
     if(r.method!="order_military_action")return true;
-    auto arg=num(r.args,r.kind==Attack?"target_fleet_id":r.kind==SplitShip?"ship_id":
+    auto arg=num(r.args,r.kind==HomeBase?"starbase_id":r.kind==Attack?"target_fleet_id":r.kind==SplitShip?"ship_id":
         r.kind==Merge?"other_fleet_id":r.kind==TemplateAdd||r.kind==TemplateRemove?"design_id":"construction_queue_id");
     auto merge=r.kind==Merge?fleet_merge::Parse(r.args):std::nullopt;
     auto edit=design_template::ParseEdit(r.args);
     if((r.kind==Merge&&!merge)||!edit)return false;
     r.navy=force_orders::Military(base,r.country,id,r.args.at("action"),arg,r.id,merge?&*merge:nullptr,*edit);
+    if(r.kind==HomeBase)return r.navy&&r.navy->model==num(r.args,"template_id")&&
+        r.args.contains("manual_template")&&r.args.at("manual_template")==bool(r.navy->homeBefore.manual);
     return r.navy.has_value();
 }
 bool watchSupply(Record& r,bool clean){
@@ -78,96 +80,6 @@ bool watchSupply(Record& r,bool clean){
     J ignored=J::array();
     r.supplies->Sample(base,r.country,all->fleets,ignored);
     return true; // armed only, never used as evidence of fulfillment
-}
-bool ended(const J& v){
-    auto stage=v.value("naval_stage","");
-    return stage=="completed"||stage=="failed"||yes(v,"attack_native_ended");
-}
-J upgradeHulls(const force_orders::Order& state){
-    J hulls=J::array();
-    for(const auto& [ship,design]:state.ships)
-        hulls.push_back(J::array({ship,design,state.original_stages.at(ship)}));
-    return {{"hulls",std::move(hulls)}};
-}
-bool pairedNavy(const Record& r){
-    return r.kind==Upgrade||r.kind==Merge||r.kind==Split||r.kind==SplitShip||r.kind==Service||
-        r.kind==Reinforce||r.kind==Retreat;
-}
-bool sameEffect(const Record& r,const J& publicEffect){
-    if(publicEffect==r.effect)return true;
-    if(r.kind!=Upgrade&&r.kind!=Merge&&r.kind!=Split&&r.kind!=SplitShip)return false;
-    const auto field=r.kind==Upgrade?"native_upgrade_witness":"native_regroup_witness";
-    if(!r.effect.contains(field)||!publicEffect.is_object()||publicEffect.size()+1!=r.effect.size())return false;
-    for(const auto& [key,value]:publicEffect.items())
-        if(key==field||!r.effect.contains(key)||r.effect.at(key)!=value)return false;
-    return true;
-}
-bool reinforcementAccounted(const Record& r,const J& v){
-    if(!v.contains("ship_ids")||!v.at("ship_ids").is_array()||!r.effect.contains("new_queue_items")||
-       !r.effect.at("new_queue_items").is_array()||num(v,"template_id")!=num(r.effect,"template_id"))return false;
-    const auto& ordered=r.effect.at("new_queue_items");
-    const auto& hulls=v.at("ship_ids");
-    if(r.navy&&r.navy->supply.batch&&r.navy->supply.batch->rebindings.load()){
-        const auto& batch=*r.navy->supply.batch;
-        if(!yes(v,"individual_order_attribution")||!v.contains("rebound_hulls")||yes(v,"rebound_hulls_truncated")||
-           num(v,"native_equivalent_rebindings")!=batch.rebindings.load()||batch.items.size()!=ordered.size())return false;
-        J bindings=J::array(),delivered=J::array();
-        Id total{},position{};
-        for(const auto& item:batch.items){
-            if(item->ambiguous.load()||ordered.at(position++)!=item->item)return false;
-            if(!item->cancelled.load())delivered.push_back(item->hull.load());
-            const Id count=item->rebindings.load();
-            if(!count)continue;
-            if(item->cancelled.load()||item->hull.load()==InvalidId||item->reboundDesign.load()==InvalidId)return false;
-            bindings.push_back(J::array({item->item,item->hull.load(),item->reboundDesign.load(),count}));
-            total+=count;
-        }
-        if(total!=batch.rebindings.load()||bindings!=v.at("rebound_hulls")||delivered!=hulls)return false;
-    }else if(v.contains("rebound_hulls"))return false;
-    if(!yes(v,"reinforcement_cancellation_observed"))return !hulls.empty()&&hulls.size()==ordered.size();
-    if(!r.navy||!r.navy->supply.batch||!yes(v,"reinforcement_accounting_complete")||
-       !yes(v,"individual_order_attribution")||!v.contains("cancelled_queue_items")||
-       !v.at("cancelled_queue_items").is_array()||v.at("cancelled_queue_items").empty()||
-       v.at("cancelled_queue_items").size()+hulls.size()!=ordered.size()||
-       v.value("reason","")!=(hulls.empty()?"all_reinforcements_cancelled":"some_reinforcements_cancelled")||
-       (!hulls.empty()&&!yes(v,"uncancelled_deliveries_confirmed"))||yes(v,"delivery_confirmed"))return false;
-    J removed=J::array(),delivered=J::array(),items=J::array();
-    for(const auto& item:r.navy->supply.batch->items){
-        if(item->ambiguous.load())return false;
-        items.push_back(item->item);
-        if(item->cancelled.load()){
-            if(item->hull.load()!=InvalidId)return false;
-            removed.push_back(item->item);
-        }else{
-            if(item->hull.load()==InvalidId)return false;
-            delivered.push_back(item->hull.load());
-        }
-    }
-    return items==ordered&&removed==v.at("cancelled_queue_items")&&delivered==hulls;
-}
-bool navalTerminal(const Record& r,const J& v){
-    if(!r.navy||!pairedNavy(r)||!ended(v)||num(v,"country_id")!=r.country||
-       num(v,"fleet_id")!=num(r.args,"fleet_id")||v.value("action","")!=r.args.value("action",""))return false;
-    if((r.kind==Upgrade||r.kind==Service)&&
-       (num(v,"native_order_id")==InvalidId||num(v,"native_order_id")!=num(r.effect,"native_order_id")))return false;
-    if(r.kind==Upgrade){
-        if(num(v,"construction_queue_id")!=num(r.args,"construction_queue_id"))return false;
-        if(v.at("naval_stage")=="failed")return v.value("reason","")=="native_upgrade_cancelled";
-        if(!yes(v,"physical_refit_confirmed")||!yes(v,"all_upgrades_confirmed")||
-           !v.contains("native_upgrade_installed")||!v.at("native_upgrade_installed").is_array()||
-           v.at("native_upgrade_installed").size()!=r.navy->ships.size())return false;
-    }
-    if(r.kind==Merge&&(!yes(v,"original_regroup_verified")||!yes(v,"primary_fleet_retained")||
-       !yes(v,"merge_queue_transition_verified")||!v.contains("merge_fleet_ids")||
-       !r.effect.contains("merge_fleet_ids")||v.at("merge_fleet_ids")!=r.effect.at("merge_fleet_ids")||
-       num(v,"verified_ship_count")!=r.navy->ships.size()))return false;
-    if(r.kind==Reinforce){
-        if(!reinforcementAccounted(r,v))return false;
-        if(yes(v,"reinforcement_cancellation_observed"))return v.at("naval_stage")=="failed"&&
-            !yes(v,"completion_confirmed")&&!yes(v,"readback_confirmed");
-    }
-    if(r.kind==Retreat&&(!yes(v,"retreated")||!yes(v,"missing_in_action")||num(v,"return_date_hours")==InvalidId))return false;
-    return v.at("naval_stage")=="completed"&&yes(v,"completion_confirmed")&&yes(v,"readback_confirmed");
 }
 J navy(Record& r){
     auto& state=*r.navy;
@@ -191,7 +103,7 @@ J navy(Record& r){
             }
         }
     }
-    const char* stage=force_orders::Navy(base,state,result,events,r.kind==TemplateAdd||r.kind==TemplateRemove);
+    const char* stage=force_orders::Navy(base,state,result,events,r.kind==HomeBase||r.kind==TemplateAdd||r.kind==TemplateRemove);
     result["naval_stage"]=stage;
     if(pairedNavy(r)){
         result.update({{"action",state.action},{"country_id",state.country},{"fleet_id",state.fleet}});

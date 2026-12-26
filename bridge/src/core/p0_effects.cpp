@@ -28,6 +28,8 @@
 #include "domains/spy_orders.hpp"
 #include "domains/galactic_orders.hpp"
 #include "domains/template_retrofit.hpp"
+#include "domains/system_restriction_action.hpp"
+#include "domains/auto_research_action.hpp"
 #include "domains/spy_event.hpp"
 #include "domains/charge_readback.hpp"
 #include "domains/construction_native.hpp"
@@ -139,6 +141,8 @@ constexpr std::array layouts{
     Profile{cmd::research_project_command::kVtableRva,0x78b100,0x78ae10,0x6c894810245c8948ULL},
     Profile{cmd::excavate_archaeological_site_fleet_order_command::kVtableRva,0xb5e8b0,0xb5e760,0x83485710245c8948ULL},
     Profile{cmd::collect_data_fleet_order_command::kVtableRva,0xb5def0,0xb5d5d0,0x56535508244c8948ULL},
+    Profile{cmd::toggle_restricted_system_command::kVtableRva,system_restriction::Check,system_restriction::Run,system_restriction::RunBytes},
+    Profile{cmd::auto_research_technology_command::kVtableRva,auto_research::Check,auto_research::Run,auto_research::RunBytes},
     Profile{cmd::toggle_deploy_in_orbit_command::kVtableRva,0x785470,0x785410,0x4802bd4f49158b48ULL},
     Profile{cmd::toggle_include_in_army_builder_command::kVtableRva,0x785640,0x7855e0,0x4802bd4da1158b48ULL},
     Profile{cmd::remove_ship_design::kVtableRva,design_remove::Check,design_remove::Run,0x8b4820ec83485340ULL},
@@ -192,17 +196,21 @@ constexpr std::array layouts{
     Profile{cmd::leave_community_command::kVtableRva,0xba58d0,0xba57b0,0x74894808245c8948ULL},
     Profile{cmd::borrow_diplo_weight_for_resolution_command::kVtableRva,0x79b130,0x79b6a0,0x000080ec81485540ULL},
     Profile{cmd::pass_resolution_type_command::kVtableRva,0xba2b10,0xba2950,0x000080ec81485540ULL},
-    Profile{cmd::retrofit_design_from_fleet_template::kVtableRva,0x1ee3cc0,0x1ee3bc0,0x6c894808245c8948ULL}
+    Profile{cmd::retrofit_design_from_fleet_template::kVtableRva,0x1ee3cc0,0x1ee3bc0,0x6c894808245c8948ULL},
+    Profile{cmd::set_home_base_command::kVtableRva,0xB65CF0,0xB65E50,0x8b4c20ec83485340ULL}
 };
 enum Kind:unsigned {Proposal,Reply,Add,Remove,Assign,Embark,Land,Retreat,Reinforce,Split,Merge,Upgrade,Service,Attack,Special,Yard,Policy,Hire,Cancel,Raise,Lower,Tradition,Situation,Perk,Design,Anomaly,Vote,AutoDesign,SpecialCancel,SplitShip,
     TradeBuy,TradeSell,TradeAdd,TradeUpdate,TradeRemove,TemplateAdd,TemplateRemove,
     ToggleBuilding,RemoveBuilding,DowngradeBuilding,RemoveDistrict,EnactDecision,EdictAdd,EdictRemove,JobLimit,AutomatedJobLimit,FavoriteJob,AscendColony,ResettlePop,SetDesignation,StationDismantle,SpeciesRight,
     PlatformUpgrade,TerraformStart,TerraformCancel,MegaUpgrade,MegaDismantle,MegaAbort,Relic,AgendaSelect,AgendaFinish,AgendaEarly,NationalProject,Excavation,CollectData,
-    ArmyDeploy,ArmyBuilder,DesignRemove,OrbitPlanet,UseBypass,ExploreBypass,Disband,SiteArchive,
+    SystemRestriction,AutoResearch,ArmyDeploy,ArmyBuilder,DesignRemove,OrbitPlanet,UseBypass,ExploreBypass,Disband,SiteArchive,
     TemplateCreate,TemplateUpdate,TemplateDelete,TemplateApply,GovernmentReform,ClearFleet,GoMia,FederationVote,DefenderGoal,LeaderDismiss,LeaderTrait,LeaderAuto,LeaderTask,
     DiscoverAstral,DiscoverArtifact,ShroudDelve,TenetSelect,TenetReroll,IdeologyStart,IdeologyCancel,ProxyWar,ChainTrack,ChainPin,DefaultSpeciesRight,ResetSpeciesRights,SpeciesDefault,BeginUplift,SystemAnomaly,SpyStart,SpyCancel,SpyAuto,SpyArchive,
-    GalPropose,GalSupport,GalOppose,GalRemoveSupport,GalWithdraw,GalEmergency,GalVeto,GalFreeze,GalEndSession,GalJoin,GalLeave,GalBorrow,GalFocus,RetrofitTemplate,KindCount};
+    GalPropose,GalSupport,GalOppose,GalRemoveSupport,GalWithdraw,GalEmergency,GalVeto,GalFreeze,GalEndSession,GalJoin,GalLeave,GalBorrow,GalFocus,RetrofitTemplate,HomeBase,KindCount};
+static_assert(layouts[HomeBase].table==cmd::set_home_base_command::kVtableRva);
 static_assert(GalFocus-GalPropose+1==galactic_orders::Actions.size());
+static_assert(layouts[SystemRestriction].table==cmd::toggle_restricted_system_command::kVtableRva);
+static_assert(layouts[AutoResearch].table==cmd::auto_research_technology_command::kVtableRva);
 static_assert(layouts[SpyArchive].table==cmd::set_operation_event_expired_command::kVtableRva);
 static_assert(layouts[SpyStart].table==cmd::create_espionage_operation_command::kVtableRva&&
     layouts[SpyCancel].table==cmd::destroy_espionage_operation_command::kVtableRva&&
@@ -501,6 +509,14 @@ bool decode(Ptr at,Record& r){
         r.method="set_domain_control";
         return council_agenda::Decode(base,c,at,*agenda,r.args);
     }
+    if(r.kind==SystemRestriction){
+        r.method="set_domain_control";
+        return system_restriction::Profile(base)&&system_restriction::Decode(base,c,at,r.args);
+    }
+    if(r.kind==AutoResearch){
+        r.method="set_domain_control";
+        return auto_research::Profile(base)&&auto_research::Decode(base,c,at,r.args);
+    }
     if(const auto setting=armySetting(r.kind)){
         r.method="set_domain_control";
         return army_settings::Decode(base,c,at,*setting,r.args);
@@ -761,6 +777,17 @@ bool decode(Ptr at,Record& r){
         p={{"action",add?"template_add_one":"template_remove_one"},{"design_id",design},
            {"amount",edit.amount},{"stage_index",q.stage},{"expected_desired",q.desired},{"expected_template_id",q.model}};break;
     }
+    case HomeBase:{
+        const auto model=Resolve(base,sdk::db::CFleetTemplate,sdk::rt::CFleetTemplate_id,b);
+        const auto target=get(at+cmd::set_home_base_command::orbitable);
+        if(a!=c||!model||!military::Available(base,"set_home_base"))return false;
+        f=get(model+CFleetTemplate::fleet);
+        home_base::Link link;
+        if(!home_base::Inspect(base,c,f,target,link)||link.model!=b||home_base::Selected(link,target)||
+           !home_base::Match(base,at,c,target,link))return false;
+        p={{"action","set_home_base"},{"starbase_id",target},{"template_id",b},{"manual_template",link.manual!=0}};
+        break;
+    }
     case SplitShip:{
         const auto ship=Resolve(base,sdk::db::CShip,sdk::rt::CShip_id,a);
         if(!ship)return false;
@@ -840,6 +867,8 @@ struct Before {
     std::vector<Id> attackQueue;
     fleet_group::Witness group;
     template_retrofit::Witness retrofit;
+    std::optional<system_restriction::State> restriction;
+    std::optional<auto_research::State> automatic;
     J federationVote,defenderGoal,proxyWar,leaderBefore,spyBefore,communityBefore;
     J wars,domesticBefore,resources;
     design_cancellation::Single reinforcementCancellation;
@@ -876,6 +905,7 @@ bool clockAt(Before& b){
     b.step=days*10+sub;
     return b.step!=0;
 }
+#include "p0_follow_receipts.inc"
 #include "p0_forces.inc"
 bool specialCancellation(Record& r,bool initiating){
     if(r.method=="order_fleet_move")return fleet_move::SelectRemoval(base,r.country,num(r.args,"fleet_id"),
@@ -977,6 +1007,14 @@ bool snapshot(Record& r,Before& b){
     b.state=world();
     if(!clockAt(b))return false;
     if(r.kind==RetrofitTemplate)return template_retrofit::Capture(base,c,p,b.retrofit);
+    if(r.kind==SystemRestriction){
+        b.restriction=system_restriction::Capture(base,c,p);
+        return b.restriction.has_value();
+    }
+    if(r.kind==AutoResearch){
+        b.automatic=auto_research::Capture(base,c,p);
+        return b.automatic.has_value();
+    }
     if(r.kind>=GalPropose&&r.kind<=GalFocus)return galactic_orders::Capture(base,c,p,b.communityBefore);
     if(r.kind>=SpyStart&&r.kind<=SpyAuto)return spy_orders::Capture(base,c,p,b.spyBefore);
     if((r.kind>=LeaderDismiss&&r.kind<=LeaderTask)||(r.kind==Assign&&(leader_orders::EnvoyAction(p.value("action",""))||leader_orders::FleetAction(p.value("action","")))))
@@ -1117,7 +1155,7 @@ bool snapshot(Record& r,Before& b){
         b.queued=std::move(*q);
         return true;
     }
-    if(r.kind==Merge||r.kind==Split||r.kind==SplitShip||r.kind==TemplateAdd||r.kind==TemplateRemove)return r.navy.has_value();
+    if(r.kind==HomeBase||r.kind==Merge||r.kind==Split||r.kind==SplitShip||r.kind==TemplateAdd||r.kind==TemplateRemove)return r.navy.has_value();
     if(r.kind==Land){
         auto manifest=armies::TransportManifest(base,c,id);
         // Shared P0 evidence includes the exact manifest and a disjoint
@@ -1298,22 +1336,7 @@ bool resolved(const Record& r,const J& v){
             if(num(r.effect,key)==InvalidId||num(v,key)!=num(r.effect,key))return false;
         return true;
     }
-    if(r.kind==Yard){
-        if(!yes(v,"completion_confirmed")||!yes(v,"readback_confirmed")||num(v,"country_id")!=r.country||
-           num(v,"queue_item_id")==InvalidId||num(v,"queue_item_id")!=num(r.effect,"queue_item_id")||
-           num(v,"queue_id")==InvalidId||num(v,"queue_id")!=num(r.effect,"queue_id")||
-           num(v,"starbase_id")!=num(r.args,"starbase_id"))return false;
-        if(stations::building(r)){
-            if(!v.contains("installed_key")||v.at("installed_key")!=r.args.at("construction_key")||
-               J(v.value("category",""))!=r.args.at("category")||num(v,"slot_index")!=num(r.args,"slot_index"))return false;
-            if(r.args.at("category")!="platform")return yes(v,"native_installation_confirmed")&&
-                num(v,"installation_hours")!=InvalidId&&num(v,"installation_hours")>=num(r.effect,"hours");
-            if(num(v,"design_id")!=num(r.effect,"design_id"))return false;
-        }else if(!r.ship||num(v,"design_id")!=num(r.args,"design_id")||
-                 num(v,"species_id")!=num(r.args,"species_id")||
-                 (r.ship->military&&v.value("ship_role","")!=r.args.value("ship_role","military")))return false;
-        return yes(v,"delivery_confirmed")&&num(v,"ship_id")!=InvalidId&&num(v,"fleet_id")!=InvalidId;
-    }
+    if(r.kind==Yard)return yardTerminal(r,v,stations::building(r));
     if(r.kind==PlatformUpgrade)return v.contains("platform_refit_state")&&v.at("platform_refit_state")!="executing"&&
         num(v,"queue_id")==num(r.effect,"queue_id");
     if(r.kind==TerraformStart){
@@ -1350,7 +1373,7 @@ bool resolved(const Record& r,const J& v){
     if(r.kind==Embark)return !yes(r.effect,"completed")&&!yes(r.effect,"loss_confirmed")&&forces::orbitFinished(v);
     if(r.kind==Special)return num(v,"native_order_id")==num(r.effect,"native_order_id")&&
         (yes(v,"builder_attribution_confirmed")||v.contains("refund_step"));
-    if(r.navy)return forces::pairedNavy(r)?forces::navalTerminal(r,v):forces::ended(v);
+    if(r.navy)return navyTerminal(r,v);
     if(r.kind==Land)return yes(v,"landing_terminal")&&v.value("manifest_count",0u)==r.effect.at("armies").size()&&
         v.value("native_order_id",InvalidId)==num(r.effect,"native_order_id");
     if(r.probe)return proposalComplete(v)||integrationEnded(v,false)||requestEnded(v)||(yes(v,"proposal_exact")&&
@@ -1366,6 +1389,8 @@ bool result(Record& r,const Before& b,bool single=false){
     const auto& p=r.args;
     e={{"observed",true},{"step",b.step},{"hours",b.hours},{"completed",false}};
     if(r.kind==RetrofitTemplate)return template_retrofit::Result(base,c,p,b.retrofit,e);
+    if(r.kind==SystemRestriction)return b.restriction&&system_restriction::Result(base,c,p,*b.restriction,e);
+    if(r.kind==AutoResearch)return b.automatic&&auto_research::Result(base,c,p,*b.automatic,e);
     if(r.kind>=GalPropose&&r.kind<=GalFocus){
         if(!galactic_orders::Result(base,c,p,b.communityBefore,e)||!yes(e,"completed")||!yes(e,"readback_confirmed"))return false;
         e.update({{"observed",true},{"step",b.step},{"hours",b.hours},{"country_id",c}});
@@ -1591,7 +1616,7 @@ bool result(Record& r,const Before& b,bool single=false){
         return true;
     }
     const auto id=num(p,"fleet_id");
-    if(r.kind==Split||r.kind==Merge||r.kind==SplitShip||r.kind==TemplateAdd||r.kind==TemplateRemove){
+    if(r.kind==HomeBase||r.kind==Split||r.kind==Merge||r.kind==SplitShip||r.kind==TemplateAdd||r.kind==TemplateRemove){
         if(!r.navy)return false;
         const auto state=forces::navy(r);
         const auto phase=state.value("naval_stage","");
@@ -2284,6 +2309,8 @@ unsigned install(Ptr image,bool asHost){
     civic("cancel_terraforming",mine(TerraformCancel));
     civic("cast_vote",mine(Vote)&&ballot::ready());
     civic(template_retrofit::Action,mine(RetrofitTemplate)&&template_retrofit::Profile(image));
+    civic(system_restriction::Action,mine(SystemRestriction)&&system_restriction::Profile(image));
+    civic(auto_research::Action,mine(AutoResearch)&&auto_research::Profile(image));
     for(unsigned i=0;i<galactic_orders::Actions.size();++i)
         civic(galactic_orders::Actions[i],mine(GalPropose+i)&&galactic_orders::Profile(image,i));
     installedProfiles.set("spy_event_archive",mine(SpyArchive)&&spy_event::PairedChoiceProfile(image));
@@ -2344,6 +2371,7 @@ unsigned install(Ptr image,bool asHost){
     militaryAction("template_add_one",TemplateAdd);militaryAction("template_remove_one",TemplateRemove);
     militaryAction("merge",Merge);militaryAction("upgrade",Upgrade);
     militaryAction("repair",Service);militaryAction("return_to_base",Service);
+    militaryAction("set_home_base",HomeBase);
     publish("order_military_action","direct_attack",mine(Attack)&&fleet_attack::Profile(image));
     publish("order_military_action","follow_fleet",mine(Attack)&&fleet_attack::Profile(image));
     publish("order_military_action","clear_orders",mine(ClearFleet)&&fleet_group::Profile(image,false));
@@ -2441,6 +2469,12 @@ const char* prepare(Ptr image,Id c,Id source,const std::string& id,const std::st
     }else if(method=="set_domain_control"&&leader_orders::EnvoyAction(action)){
         ok=yes(p,"commit")&&mine(Assign)&&leader_orders::Prepare(base,c,p,command);
         if(!ok)return "envoy_post_not_prepared";
+    }else if(method=="set_domain_control"&&action==auto_research::Action){
+        ok=mine(AutoResearch)&&auto_research::Prepare(base,c,p,command,out);
+        if(!ok)return "auto_research_not_prepared";
+    }else if(method=="set_domain_control"&&action==system_restriction::Action){
+        ok=mine(SystemRestriction)&&system_restriction::Prepare(base,c,p,command,out);
+        if(!ok)return "system_restriction_not_prepared";
     }else if(method=="set_domain_control"&&action==template_retrofit::Action){
         ok=yes(p,"commit")&&mine(RetrofitTemplate)&&template_retrofit::Prepare(base,c,p,command);
         if(!ok)return "fleet_template_retrofit_not_prepared";
@@ -2574,6 +2608,14 @@ const char* prepare(Ptr image,Id c,Id source,const std::string& id,const std::st
             nativeArgs=p;
             nativeArgs.erase("append_queue");
             if(*mode!=fleet_attack::Mode::Replace)nativeArgs.erase("replace_current");
+        }else if(action=="set_home_base"){
+            const auto target=num(p,"starbase_id");
+            if(p.size()!=3||f==InvalidId||target==InvalidId||!mine(HomeBase))return "home_base_fields_or_observer_unavailable";
+            const auto before=force_orders::Military(base,c,f,action,target,id);
+            if(!before)return "home_base_template_or_paid_orders_unverified";
+            ok=military::PreparePaired(base,c,f,action,target,command);
+            nativeArgs=p;
+            nativeArgs.update({{"template_id",before->model},{"manual_template",before->homeBefore.manual!=0}});
         }else if(action=="merge"){
             const auto merge=fleet_merge::Parse(p);
             const auto before=merge?force_orders::Military(base,c,f,action,InvalidId,id,&*merge):std::nullopt;
@@ -2969,23 +3011,6 @@ void retire(const std::string& id){
     }
     local={};
 }
-bool sameFollow(const Record& r,const J& e){
-    if(!e.is_object()||!e.contains("follow")||!e.at("follow").is_object()||!e.contains("effect")||
-       !e.contains("paired_action")||!e.contains("method")||e.at("method")!=r.method||
-       num(e,"source")!=r.source||num(e,"sequence")!=r.serial||num(e,"country_id")!=r.country||
-       !yes(e,"executed")||e.at("effect")!=r.effect)return false;
-    auto normalized=r.args;
-    if(r.kind==Land)normalized.erase("army_id");
-    return normalized==e.at("paired_action");
-}
-bool uniqueFollow(const Record& r,const J& rows,const J& value){
-    const J* match=nullptr;
-    for(const auto& e:rows)if(sameFollow(r,e)){
-        if(match)return false;
-        match=&e.at("follow");
-    }
-    return match&&*match==value;
-}
 void receiveFollow(const J& rows) noexcept{
     try{
         if(!host||!rows.is_array()||rows.size()>32)return;
@@ -3019,8 +3044,7 @@ void follow(Ptr image,Id c,J& op,const J& remote){
         const bool cached=r.terminal.is_object();
         auto value=cached?r.terminal:later(r);
         if(value.empty())return;
-        const bool agreed=cached||uniqueFollow(r,remote,value);
-        op["paired_effect"]={{"host",value},{"peer_confirmed",agreed},{"cached_dual_terminal",cached}};
+        const bool agreed=compareFollow(r,op,remote,value,cached);
         if(agreed&&projectRecord(r)&&!resolved(r,value)){
             if(num(value,"project_id")!=num(r.effect,"project_id")||num(value,"country_id")!=r.country||
                value.value("action","")!=r.args.value("action",""))return;
@@ -3037,22 +3061,7 @@ void follow(Ptr image,Id c,J& op,const J& remote){
             if(!missing&&!awaitingPopulation)op.erase("reason");
             return;
         }
-        if(r.navy&&forces::pairedNavy(r)){
-            if(r.kind==Upgrade){
-                auto& summary=op["paired_effect"]["host"];
-                summary.erase("native_upgrade_installed");
-                if(agreed&&forces::navalTerminal(r,value)&&yes(value,"physical_refit_confirmed"))
-                    summary["dual_installed_roster_confirmed"]=true;
-            }
-            if(agreed&&!forces::ended(value)&&num(value,"country_id")==r.country&&
-               num(value,"fleet_id")==num(r.args,"fleet_id")&&value.value("action","")==r.args.value("action","")){
-                for(auto k:{"upgrade_targets_readable","native_order_present","native_order_active","upgrade_order_observed",
-                    "upgrade_hulls","upgrade_hulls_truncated","upgrade_hull_count","matched_upgrade_hulls",
-                    "verified_refit_count","witnessed_upgrade_queue_items","skipped_hull_count","unchanged_skipped_hulls",
-                    "changed_design_count","changed_stage_count","upgrade_target_source","remaining_queue_items"})
-                    if(value.contains(k))op[k]=value.at(k);
-            }
-        }
+        if(r.navy)projectNavy(r,op,value,agreed);
         if(federationBallot(r)){
             if(agreed)op.update(fields(value));
             return;
@@ -3064,20 +3073,6 @@ void follow(Ptr image,Id c,J& op,const J& remote){
                !missions::reconcileProposal(r.args,value,op))return;
             if(resolved(r,value))r.terminal=value;
             return;
-        }
-        if(agreed&&r.kind==Reinforce){
-            for(auto key:{"template_id","template_model_writes","template_paid_attachment_increments",
-                "template_overwrites","template_overwrite_observer","template_overwrite_count","template_overwrite_quota_changes","template_overwrites_truncated",
-                "reinforcement_factory_delivery_confirmed","reinforcement_target_state","reinforcements_ever_joined","reinforcement_observation_ended",
-                "template_target_observer","template_target_assignments","native_equivalent_rebindings","template_first_design_assignments",
-                "rebound_hulls","rebound_hull_columns","rebound_hulls_truncated",
-                "items_with_repeated_attachment_increments","items_changed_during_payment","items_retargeted_before_attachment",
-                "template_drift_observed","template_drift_scope","template_drift_truncated","reinforcements_joined",
-                "queued_reinforcements_remaining","reinforcement_deliveries_witnessed","delivery_confirmed",
-                "reinforcement_common_fleet_id","reinforcement_common_original_hulls","reinforcement_original_hull_count",
-                "reinforcements_with_original_hulls","reinforcements_in_other_fleets",
-                "reinforcement_unwitnessed_retired_items","reinforcement_deliveries","delivery_samples_truncated"})
-                if(value.contains(key))op[key]=value.at(key);
         }
         if(agreed&&r.kind==Land){
             for(auto key:{"landed_count","attacking_count","unconfirmed_count","control_confirmed","landing_confirmed",
@@ -3092,21 +3087,6 @@ void follow(Ptr image,Id c,J& op,const J& remote){
             if(op.value("action","")=="embark_all"&&r.args.value("action","")=="embark"&&yes(value,"completed")){
                 op.update({{"embarked_count",1},{"unconfirmed_count",0},{"unconfirmed_army_ids",J::array()},
                     {"transport_assignments",J::array({J::array({value.at("army_id"),value.at("ship_id"),value.at("fleet_id")})})}});
-            }
-        }
-        if(agreed&&r.kind==Attack&&r.args.value("action","")=="direct_attack"&&
-           num(value,"fleet_id")==num(r.args,"fleet_id")&&num(value,"country_id")==r.country&&
-           num(value,"native_order_id")==num(r.effect,"native_order_id")&&
-           num(value,"target_fleet_id")==num(r.args,"target_fleet_id")){
-            for(auto key:{"order_acceptance_confirmed","native_order_present","native_order_active","arrival_observed",
-                "active_order_contact_observed","preexisting_target_contact","other_combat_contacts_observed",
-                "engagement_observed","engagement_state","first_attack_attributed","first_attack_scope",
-                "battle_contact","battle_result_confirmed","battle_result","battle_won","completion_basis",
-                "attack_native_ended","reason"})
-                if(value.contains(key))op[key]=value.at(key);
-            if(value.value("naval_stage","")=="executing"&&value.contains("battle_contact")){
-                op["operation_phase"]=op["status"]="executing";
-                op["completion_confirmed"]=false;
             }
         }
         if(agreed&&megaFollow(r.kind)){
@@ -3132,10 +3112,7 @@ void follow(Ptr image,Id c,J& op,const J& remote){
                 op["decision_effect_returned"]=true;
                 op["completion_basis"]=value.at("completion_basis");
             }else if(r.kind==Yard){
-                op.update(fields(value));
-                op.update({{"operation_phase","completed"},{"status","completed"},{"operation_confirmed",true},
-                    {"completion_confirmed",true},{"readback_confirmed",true},{"late_readback_eligible",false}});
-                op.erase("reason");
+                completeYard(op,value);
             }else if(r.kind==PlatformUpgrade){
                 op["completion_confirmed"]=yes(value,"physical_refit_confirmed");
                 op["verified_refit_count"]=value.at("verified_refit_count");
@@ -3204,24 +3181,7 @@ void follow(Ptr image,Id c,J& op,const J& remote){
                     {"readback_confirmed",landed},{"operation_confirmed",landed},{"late_readback_eligible",false}});
                 if(landed)op.erase("reason");else op["reason"]=value.at("ground_outcome");
             }else if(r.navy){
-                op["completion_confirmed"]=value.value("naval_stage","")=="completed";
-                if(forces::pairedNavy(r)){
-                    const bool done=yes(value,"completion_confirmed");
-                    op.update(fields(op.at("paired_effect").at("host")));
-                    op.update({{"status",value.at("naval_stage")},{"operation_phase",value.at("naval_stage")},
-                        {"operation_confirmed",done},{"completion_confirmed",done},{"readback_confirmed",done},
-                        {"failure_confirmed",!done},{"do_not_retry",true},{"late_readback_eligible",false}});
-                    if(done)op.erase("reason");
-                }
-                if(r.kind==Attack&&r.args.value("action","")=="direct_attack"){
-                    op["operation_phase"]=value.at("naval_stage");
-                    op["status"]=value.at("naval_stage");
-                    const bool confirmed=yes(op,"completion_confirmed")&&yes(value,"readback_confirmed")&&
-                        yes(value,"active_order_contact_observed");
-                    op["operation_confirmed"]=op["readback_confirmed"]=confirmed;
-                    if(confirmed&&!value.contains("reason"))op.erase("reason");
-                }
-                if(r.kind==Reinforce)op["individual_order_attribution"]=yes(value,"individual_order_attribution");
+                completeNavy(r,op,value);
             }
         }
         return;

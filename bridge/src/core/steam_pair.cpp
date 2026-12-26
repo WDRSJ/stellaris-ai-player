@@ -3,6 +3,7 @@
 #include "core/game_profile.hpp"
 #include "core/p0_action_profiles.hpp"
 #include "core/paired_archive.hpp"
+#include "core/paired_wire.hpp"
 #include "core/sp_strategy.hpp"
 #include "core/m56_evidence.hpp"
 #include "core/m56_roster.hpp"
@@ -656,36 +657,6 @@ struct SoloHistory {
     }
 } single;
 std::string prefix(){return run+(frame.host?"-Host":"-Peer");}
-J compact(const J& p){
-    J result=J::object();
-    for(auto k:{"build","run","host","epoch","members","ids","boot","beat","echo","echo_beat",
-                "version","hold","release","mask","boundary","seal","site_choices","action_profiles"})result[k]=p.at(k);
-    return result;
-}
-bool pairedProof(const J& snap){
-    if(!yes(snap,"release_confirmed"))return false;
-    const auto& a=snap.at("local");const auto& b=snap.at("remote");
-    if(!a.is_object()||!b.is_object()||a.at("host")!=frame.host||b.at("host")!=!frame.host||
-       a.at("build")!=Build||a.at("run")!=run||a.at("epoch")!=frame.epoch||
-       a.at("ids")!=boundActors||a.at("ids").at(2)!=selected||a.at("version")!=snap.at("control_version")||
-       a.at("mask")!=0||!token(a.at("hold"))||!token(a.at("release"))||a.at("hold")==a.at("release")||
-       a.at("boot")!=b.at("echo")||b.at("boot")!=a.at("echo"))return false;
-    auto keys=a.at("members").get<std::array<Id,2>>();
-    std::sort(keys.begin(),keys.end());
-    if(keys!=frame.members||snap.at("world_id")!=run+"."+std::to_string(frame.epoch)||
-       !a.at("echo_beat").is_number_unsigned()||!b.at("echo_beat").is_number_unsigned()||
-        a.at("echo_beat")==0||b.at("echo_beat")==0||!b.at("epoch").is_number_unsigned()||b.at("epoch")==0||
-        !snap.at("control_version").get<unsigned>()||snap.at("control_version").get<unsigned>()%2)return false;
-    for(auto k:{"run","build","members","ids","version","mask","hold","release"})
-        if(a.at(k)!=b.at(k))return false;
-    const auto& l=a.at("boundary");const auto& r=b.at("boundary");
-    for(auto k:{"scope","phase","effective_turn","applied_turn","release_turn","released_turn","witness"})
-        if(l.at(k)!=r.at(k))return false;
-    return l.at("scope")=="full_strategy"&&l.at("phase")==5&&
-        l.at("applied_turn")>0&&l.at("applied_turn")==l.at("effective_turn")&&l.at("released_turn")==l.at("release_turn")&&
-        l.at("released_turn")>l.at("applied_turn")&&l.at("witness").size()==11&&
-        l.at("witness").at(10)==l.at("released_turn");
-}
 void saveEvidence(bool ended=false){
     if(!bound||run.empty())return;
     auto s=p0::snapshot();
@@ -697,18 +668,18 @@ void saveEvidence(bool ended=false){
     if(lostQualification)s["target_reason"]=lostQualification;
     s["session_ended"]=ended;s["synchronization"]=syncStatus();s["link"]=telemetry();
     if(!firstLocalRandomDelta.is_null())s["synchronization"]["first_local_random_delta"]=firstLocalRandomDelta;
-    const bool tailReady=yes(s,"tail_confirmed")&&pairedProof(s);
-    const bool complete=v>recorded&&(tailReady||pairedProof(s));
+    const bool proven=paired_wire::pairedProof(s,frame,run,boundActors,selected);
+    const bool tailReady=yes(s,"tail_confirmed")&&proven;
+    const bool complete=v>recorded&&proven;
     J proof,archive;
     if(complete){
         const auto& a=s.at("local");const auto& b=s.at("remote");
-        proof={{"run",run},{"version",v},{"hold",a.at("hold")},{"release",a.at("release")},
-               {"country_id",selected},{"step",a.at("boundary").at("released_turn")},{"mask",0}};
+        proof=paired_wire::releaseReceipt(a);
         archive={{"build",Build},{"control_version",v},{"world_id",s.at("world_id")},{"receipt",proof},
             {"origin",frame.host?"Host":"Peer"},
             {"delivery_scope","steam_control_only"},{"sealed_delivery",false},{"peer_receipt_received",false},
             {"release_confirmed",true},{"control_released",true},{"clock_ms",s.at("clock_ms")},
-            {"host",compact(frame.host?a:b)},{"peer",compact(frame.host?b:a)},
+            {"host",paired_wire::compact(frame.host?a:b)},{"peer",paired_wire::compact(frame.host?b:a)},
             {"synchronization",s.at("synchronization")},{"link",s.at("link")}};
         if(lostQualification)archive["target_reason"]=lostQualification;
         // Rows carry their own control_version. Keep that identity even for
@@ -776,7 +747,7 @@ void saveEvidence(bool ended=false){
                 J doc={{"build",Build},{"origin",frame.host?"Host":"Peer"},{"control_version",v},
                     {"world_id",s.at("world_id")},{"receipt",r.proof},{"release_confirmed",true},
                     {"delivery_scope","steam_numbered_projection"},{"sealed_delivery",false},
-                    {"control_released",true},{"host",compact(frame.host?a:b)},{"peer",compact(frame.host?b:a)}};
+                    {"control_released",true},{"host",paired_wire::compact(frame.host?a:b)},{"peer",paired_wire::compact(frame.host?b:a)}};
                 doc["window"]=std::move(window);
                 enqueue(prefix()+"-v"+std::to_string(v)+"-tail.json",std::move(doc),true);
             }else checkpointDue=true;
@@ -968,17 +939,12 @@ Handle connection(std::uintptr_t base,std::uintptr_t self,const session::Frame& 
 // response addressed to this generation can prove a return path. The checked
 // Steam sender, role and native machine roster precede any nonce exchange.
 bool handshake(const J& body,const session::Frame& f,U now){
-    if(body.size()!=5||body.at("hello")!=Build||body.at("members")!=f.members||
-       body.at("host")!=!f.host||!body.at("from").is_string())return false;
-    const auto& peer=body.at("from").get_ref<const std::string&>();
-    if(peer.size()!=32||peer==nonce||peer.find_first_not_of("0123456789abcdef")!=std::string::npos)return false;
-    const bool echo=body.at("to")==nonce;
-    if(!echo&&(!nativeRoute||body.at("to")!=""))return false;
-    if(peer!=partner){
-        if(!nativeRoute||bound||(!echo&&helloFresh(now)))return false;
-        partner=peer;run="s"+(f.host?nonce:partner);peerEcho=false;lastSend=lastHello=0;
+    auto value=paired_wire::readHello(body,f,nonce,partner,nativeRoute,bound,helloFresh(now));
+    if(!value)return false;
+    if(value->peer!=partner){
+        partner=value->peer;run="s"+(f.host?nonce:partner);peerEcho=false;lastSend=lastHello=0;
     }
-    if(echo){++helloReceived;lastHello=now;peerEcho=true;}
+    if(value->echo){++helloReceived;lastHello=now;peerEcho=true;}
     return true;
 }
 bool bindRound(std::uintptr_t base,const std::array<Id,3>& ids){
@@ -990,53 +956,6 @@ bool bindRound(std::uintptr_t base,const std::array<Id,3>& ids){
     configure(cfg,frame);m51::observer::rearm();
     p0::install(base,frame.host,buildHook,techHook,localUser,remote);
     selected=ids[2];boundActors=ids;bound=true;return true;
-}
-// Reject malformed transport data before advancing the monotonic heartbeat.
-// The P0 round still verifies the reciprocal beat, native turns and transitions.
-bool controlShape(const J& packet,const std::array<Id,3>& actors){
-    auto number=[](const J& v,U top=UINT32_MAX){return v.is_number_unsigned()&&v.get<U>()<=top;};
-    auto tuple=[&](const J& row,std::size_t width){
-        if(!row.is_array()||row.size()!=width)return false;
-        for(const auto& word:row)if(!number(word))return false;
-        return true;
-    };
-    // HELLO and its envelope identify the sorted pair. The native P0
-    // frame instead uses [A, B] (Host, Peer), like rosterFor and p0Frame.
-    // Reconstruct that order rather than assuming Host has the lower key.
-    if(!frame.identified())return false;
-    auto byRole=frame.members;
-    if(byRole[frame.host?0:1]!=frame.local)std::swap(byRole[0],byRole[1]);
-    if(!packet.is_object()||packet.at("run")!=run||packet.at("host")!=!frame.host||
-       packet.at("members")!=byRole||packet.at("ids")!=actors||
-       !tuple(packet.at("members"),2)||!tuple(packet.at("ids"),3)||
-       packet.at("build")!=Build||packet.at("profile")!=game_profile::kProfile||
-       !packet.at("turns").is_array()||packet.at("turns").size()>12||
-       !packet.at("events").is_array()||packet.at("events").size()>32||
-       !packet.at("site_choices").is_boolean()||!missions::ActionProfiles::valid(packet)||
-       !packet.at("seal").is_boolean()||!packet.at("interceptions").is_object()||
-       !packet.at("beat").is_number_unsigned()||!packet.at("beat").get<U>()||
-       !packet.at("epoch").is_number_unsigned()||!packet.at("epoch").get<U>()||
-       !packet.at("echo_beat").is_number_unsigned()||!token(packet.at("boot"))||
-       !number(packet.at("hooks"),7)||!number(packet.at("adapters"))||
-       !number(packet.at("version"),UINT32_MAX-1)||!number(packet.at("mask"),7))return false;
-    for(const auto* keyName:{"hold","release","echo"})
-        if(packet.at(keyName)!=""&&!token(packet.at(keyName)))return false;
-    for(const auto& turn:packet.at("turns"))if(!tuple(turn,11))return false;
-    const auto& b=packet.at("boundary");
-    if(!b.is_object()||!number(b.at("phase"),6)||!b.at("revoked").is_boolean()||!b.contains("witness"))return false;
-    for(const auto* field:{"effective_turn","release_turn","applied_turn","released_turn","tail_turn"})
-        if(!number(b.at(field),INT32_MAX))return false;
-    const auto mask=packet.at("mask").get<unsigned>(),phase=b.at("phase").get<unsigned>();
-    if(!phase)return b.at("scope")=="domains"&&mask<=3&&b.at("tail_turn")==0;
-    if(b.at("scope")!="full_strategy"||(mask!=0&&mask!=7)||
-       (mask==7&&b.at("applied_turn")!=b.at("effective_turn")))return false;
-    if(phase==5){
-        const auto& witness=b.at("witness");
-        const auto& end=b.at("released_turn")!=0?b.at("released_turn"):b.at("applied_turn");
-        if(!tuple(witness,11)||!end.get<U>()||witness[10]!=end)return false;
-    }
-    return b.at("tail_turn")==0||(phase==5&&b.at("released_turn")!=0&&
-        b.at("released_turn")==b.at("release_turn")&&b.at("tail_turn").get<U>()>=b.at("released_turn").get<U>()+2);
 }
 // Same nonces, Steam members, actors and boot only. A link recovery can
 // discard queued slices and final ACKs. Resume from the corroborated prefix
@@ -1053,16 +972,12 @@ void resumeTransfers(){
     nextArchive=0;
 }
 bool accept(std::uintptr_t base,const J& envelope){
-    if(partner.empty()||run.empty()||!envelope.is_object()||envelope.size()!=10||!envelope.at("oos_alert").is_boolean()||
-        !envelope.at("receipts").is_array()||envelope.at("receipts").size()>4||envelope.value("build","")!=Build||
-        envelope.at("from")!=partner||envelope.at("to")!=nonce||envelope.at("host")!=!frame.host||
-        envelope.at("members")!=frame.members||!envelope.at("c").is_number_unsigned()||
-        envelope.at("c")>=UINT32_MAX||!envelope.contains("frame"))return false;
+    if(!paired_wire::addressed(envelope,frame,nonce,partner,run))return false;
     Id c=envelope.at("c");if(frame.host&&c!=selected)return false;
     auto actors=rosterFor(base,c,frame);
     if(!actors||envelope.at("ids")!=*actors)return false;
     const auto& packet=envelope.at("frame");
-    if(!packet.is_null()&&!controlShape(packet,*actors))return false;
+    if(!packet.is_null()&&!paired_wire::controlShape(packet,*actors,frame,run))return false;
     if(packet.is_object()&&transportEpoch&&
        (packet.at("epoch")!=transportEpoch||packet.at("boot")!=transportBoot)){
         interrupted("steam_peer_boot_or_epoch_changed");return false;
@@ -1509,7 +1424,7 @@ void poll(std::uintptr_t base,std::uintptr_t nativeSession) noexcept{
         // Either side may be the first to enter. Until a target is prepared,
         // keep acknowledging HELLOs, including a Peer whose own HELLO was lost.
         if(!bound&&(!lastSend||now>=lastSend+750)){
-            const auto hello=J{{"hello",Build},{"from",nonce},{"to",partner},{"members",f.members},{"host",f.host}}.dump();
+            const auto hello=paired_wire::hello(f,nonce,partner).dump();
             lastSendResult=api.send(net,&recipient,hello.data(),unsigned(hello.size()),33,channel);lastSend=now;
             if(lastSendResult==1)++helloSent;
             else {++sendErrors;interrupted("steam_hello_send_pending");}
@@ -1541,8 +1456,7 @@ void poll(std::uintptr_t base,std::uintptr_t nativeSession) noexcept{
         if(beat&&beat==lastBeat&&now<lastSend+500&&!writeBlocked()){
             transferArchive(net,recipient,now);return;
         }
-        J envelope={{"build",Build},{"from",nonce},{"to",partner},{"host",frame.host},
-            {"members",frame.members},{"ids",*ids},{"c",selected},{"frame",outgoing},{"receipts",acknowledgements()},{"oos_alert",writeBlocked()}};
+        J envelope=paired_wire::envelope(frame,nonce,partner,*ids,outgoing,acknowledgements(),writeBlocked());
         auto bytes=envelope.dump();
         if(bytes.size()>40000){interrupted("control_frame_too_large");return;}
         const auto result=api.send(net,&recipient,bytes.data(),unsigned(bytes.size()),33,channel);

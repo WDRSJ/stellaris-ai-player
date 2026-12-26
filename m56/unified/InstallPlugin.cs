@@ -186,7 +186,7 @@ internal sealed class InstallPlugin {
             "exchange/Exchange.exe","defaults/stellaris_ai_player.ini","mcp-server/dist/index.js",
             "mcp-server/P0.mjs","mcp-server/protocol.json","mcp-server/package.json","mcp-server/package-lock.json",
             "mcp-server/node_modules/@modelcontextprotocol/sdk/package.json","mcp-server/node_modules/zod/package.json",
-            "Host-DSH.cmd","Host-Status.cmd","Remove-DSH.cmd","3-Pair.cmd","3a-Ticket.cmd","4-Run.cmd",
+            "Host-DSH.cmd","Host-Status.cmd","Host-Control.cmd","Host-Control.mjs","mcp-server/dist/host-control.js","Remove-DSH.cmd","3-Pair.cmd","3a-Ticket.cmd","4-Run.cmd",
             "mcp-server/dist/desktop-link.js","Host-DSH.mjs","Host-Session.mjs","Host-Presets.mjs",
             "Host-Design.mjs","Host-Journal.mjs","LICENSE","THIRD-PARTY-LICENSES/NOTICE.md"})
             Require(rows.ContainsKey(file)&&rows[file]>0,"安装清单缺少 "+file);

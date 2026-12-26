@@ -1,6 +1,7 @@
 #include "core/p0_effects.hpp"
 #include "core/authority.hpp"
 #include "domains/military.hpp"
+#include "domains/home_base.hpp"
 #include "domains/design_template.hpp"
 #include "domains/design_reason.hpp"
 #include "domains/space.hpp"
@@ -26,7 +27,7 @@ namespace rt=sdk::rt;
 namespace ent=sdk::ent;
 namespace glob=sdk::glob;
 
-enum class Kind { Retreat, Stance, Reinforce, Split, SplitShip, Merge, Upgrade, Repair, Return, AddOne, RemoveOne };
+enum class Kind { Retreat, Stance, Reinforce, Split, SplitShip, Merge, Upgrade, Repair, Return, AddOne, RemoveOne, HomeBase };
 constexpr bool Edit(Kind k) noexcept {return k==Kind::AddOne||k==Kind::RemoveOne;}
 constexpr Address orderFactory=0xDF6B60, nullOrder=0x3358200;
 constexpr bool Service(Kind k) noexcept { return k==Kind::Repair || k==Kind::Return; }
@@ -44,6 +45,8 @@ using namespace sdk::cmd;
 static_assert(add_design_to_fleet_template_command::tok_c==0x568&&
               remove_design_from_fleet_template_command::tok_c==0x564);
 constexpr Profile Profiles[] {
+    {"set_home_base",Kind::HomeBase,set_home_base_command::kSpec,0xA2C680,0xB65CF0,0xB65E50,
+        0x74894808245c8948ULL,0x8b4c20ec83485340ULL,0xB65D9A,0xF60BF0,0,0},
     {"template_add_one",Kind::AddOne,add_design_to_fleet_template_command::kSpec,0x1721FF0,0x1EE3270,0x1EE31D0,
         0x8348554154415640ULL,0x74894810245c8948ULL,0x1EE33C8,0xF3F650,0x1EE323D,0xF3F5A0},
     {"template_remove_one",Kind::RemoveOne,remove_design_from_fleet_template_command::kSpec,0x1721FA0,0x1EE3690,0x1EE35F0,
@@ -92,7 +95,8 @@ const Profile* Find(Address base,std::string_view action) noexcept {
         if (Pointer(vt)!=base+p.destroy || Pointer(vt+64)!=base+p.check || Pointer(vt+72)!=base+p.execute ||
             Pointer(base+p.check)!=p.check_prefix || !entryOK ||
             !Branch(base,factory+(Edit(p.kind)?11:9),sdk::kRvaEngineAlloc) || !Branch(base,p.check_site,p.check_target) ||
-            !Branch(base,p.execute_site,p.execute_target,jump?0xe9:0xe8)) return nullptr;
+            (p.kind==Kind::HomeBase?(!home_base::Profile(base)||!Branch(base,0xB65E20,0xA14A90)):
+                !Branch(base,p.execute_site,p.execute_target,jump?0xe9:0xe8))) return nullptr;
         if(Edit(p.kind)&&(!Branch(base,factory+0x4a,0xDF4CE0)||!Branch(base,0xDF4DC2,0xDF1C90)||
             Pointer(base+0xDF1C90)!=0x4154415756535540ULL||!Branch(base,0xF3FDFF,0xF41770)||
             !Branch(base,0xF3F5C1,0xF41770)))return nullptr;
@@ -144,6 +148,7 @@ struct Request {
     const char* failure{"fleet_unreadable_or_not_owned_by_actor"};
     fleet_merge::Selection merge;
     std::array<Address,32> mergeObjects{};
+    home_base::Link home;
     bool reject(const char* message) noexcept {failure=message;return false;}
 };
 
@@ -253,6 +258,11 @@ bool Stable(const Request& r) noexcept {
             return design_template::QueuedItems(r.base,now,pending)&&pending==r.pending;
         }catch(...){return false;}
     }
+    case Kind::HomeBase:{
+        home_base::Link current;
+        return home_base::Inspect(r.base,r.country,r.fleet,r.arg,current)&&current==r.home&&
+            !home_base::Selected(current,r.arg);
+    }
     case Kind::Repair: case Kind::Return: return ServiceReady(r);
     case Kind::Stance:{Id before{};return StanceTransition(r.object,r.arg,before);}
     case Kind::SplitShip: return r.dependent&&SelectedShip(r)==r.dependent;
@@ -271,6 +281,14 @@ bool Prepare(Request& r) {
         f.country_id!=r.country || !Own(r,f.fleet,r.fleet)) return false;
     r.object=f.fleet;
     r.empire=f.country;
+    if(r.profile->kind==Kind::HomeBase){
+        if(!home_base::Inspect(r.base,r.country,r.fleet,r.arg,r.home))
+            return r.reject("owned_home_starbase_or_template_unverified");
+        if(home_base::Selected(r.home,r.arg))return r.reject("home_starbase_already_selected");
+        if(home_base::Pending(r.base,r.country,r.fleet,r.home.model).is_null())
+            return r.reject("home_base_template_or_paid_orders_unverified");
+        return true;
+    }
     const auto combat=InCombat(f.fleet);
     if (!combat) return r.reject("combat_state_unavailable");
     const auto idle=[&]{
@@ -470,6 +488,7 @@ bool Fill(const Request& r,const Native& api,Address cmd) noexcept {
         return entries&&index>=0&&Id(index)<r.baseline.rows&&Read(match+0x530,v)&&v==r.arg&&
             Read(match+0x52c,v)&&v==r.baseline.stage;
     }
+    case Kind::HomeBase:return home_base::Fill(r.base,cmd,r.country,r.arg,r.home);
     case Kind::Repair: case Kind::Return: return false;
     case Kind::Retreat: first[0]=r.fleet; break;
     case Kind::SplitShip: first[0]=r.arg; break;
@@ -512,6 +531,7 @@ Result Invoke(const Request& r,const Native& api,bool submit,bool& valid,Address
                 if(!submit&&rejection)api.check(command,rejection);
             }
             else if (Stable(r) && (!service || PayloadStable(r,command,order,expected))&&
+                (r.profile->kind!=Kind::HomeBase||home_base::Match(r.base,command,r.country,r.arg,r.home))&&
                 (!Edit(r.profile->kind)||design_template::Match(r.base,command,r.country,r.baseline,
                                                              r.profile->kind==Kind::AddOne,r.edit.amount))) {
                 valid=true;
@@ -521,6 +541,8 @@ Result Invoke(const Request& r,const Native& api,bool submit,bool& valid,Address
                     status=Result::OutcomeUnknown;
                     api.run(command);
                     if (!service || Queued(r,order,expected)) status=Result::Submitted;
+                    if(r.profile->kind==Kind::HomeBase&&(!Safe(r)||
+                        !home_base::Applied(r.base,r.country,r.fleet,r.arg,r.home)))status=Result::OutcomeUnknown;
                     Id stance{};
                     if (r.profile->kind==Kind::Stance &&
                         (!Read(r.object+ent::CFleet::fleet_stance,stance) || stance!=r.arg))
@@ -590,6 +612,14 @@ Result Call(Address base,Address state,Id country,Id fleet,std::string_view acti
             catch(...){(*diagnostic)["reinforcement"]=nullptr;}
         }
 #endif
+        if(diagnostic&&p->kind==Kind::HomeBase&&r.home.model!=InvalidId){
+            const auto prior=empire_settings::HomeStarbase(base,country,fleet,r.home.model);
+            const auto port=fleet_composition::ref(prior);
+            diagnostic->update({{"template_id",r.home.model},{"starbase_id",argument},{"home_starbase_id",port},
+                {"previous_home_starbase_id",port},{"manual_template_before",r.home.manual!=0},
+                {"manual_template_if_applied",r.home.manual!=0}});
+            if(ready)(*diagnostic)["arguments"]={{"action",action},{"fleet_id",fleet},{"starbase_id",argument}};
+        }
         if(diagnostic&&Edit(p->kind)&&r.baseline.model!=InvalidId){
             (*diagnostic).update({{"template_id",r.baseline.model},{"fleet_id",r.fleet},{"design_id",r.arg},{"stage_index",r.baseline.stage},
                 {"desired_before",r.baseline.desired},{"amount",r.edit.amount},{"reinforcements_queued",r.baseline.queued}});

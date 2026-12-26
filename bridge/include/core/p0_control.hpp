@@ -398,7 +398,21 @@ struct Round {
     std::string boot,peerBoot,world,owner,holdOp,releaseOp;
     unsigned hooks{},adapters{},mask{},version{},seenVersion{},blocked{},releaseMask{};
     bool siteChoices{};
-    missions::ActionProfiles profiles;
+    missions::ActionProfiles profiles,grantProfiles;
+    unsigned grantAdapters{};
+    bool grantSiteChoices{};
+    bool hasStrategyGrant() const {
+        return host()&&strategic()&&!holdOp.empty()&&releaseOp.empty();
+    }
+    missions::ActionProfiles currentProfiles() const {
+        auto result=profiles.common(remote);
+        if(hasStrategyGrant())
+            for(size_t i=0;i<result.words.size();++i)result.words[i]&=grantProfiles.words[i];
+        return result;
+    }
+    bool commonSiteChoices() const {
+        return siteChoices&&yes(remote,"site_choices")&&(!hasStrategyGrant()||grantSiteChoices);
+    }
     Time beat{},remoteBeat{},received{},last{},peerEpoch{},lastPacket{},echoed{},firstBlockAt{};
     std::deque<Time> pulses;
     const char *pendingReason="local_frame_missing",*firstBlock="";
@@ -567,6 +581,10 @@ struct Round {
     }
     // Only the Execute-return callback calls this. No future tick is sent
     // over Exchange. The first contiguous actual step after ready is final.
+    void onExecuteReturn(Time now){
+        executedBoundary(now);
+        if(holdOK&&current()%10==0)notify("simulation_day");
+    }
     void executedBoundary(Time now){
         if(!host()||phase!=4)return;
         if(!linked(now)||(!version||releaseOp.empty()&&(expired||!producer||*strategyFault))){
@@ -842,12 +860,27 @@ struct Round {
         // A shared label is never proof. Require an identical native turn
         // serial, simulation hour and both per-human ticks in this epoch.
         bool match=false;
-        for(auto& t:other.at("turns"))if(witnessed(t)){match=true;break;}
-        if(!match){++unmatchedTurns;
-            if(!common)pendingReason="paired_turn_pending";
-            if(other.at("turns").size()&&other.at("turns")[0].size()==11){
-                for(unsigned i=4;i<10;++i)if(other.at("turns")[0][i]!=frame["turn"][i]){invalidate();return;}
+        for(const auto& t:other.at("turns")){
+            const auto step=tick(t);
+            if(!step)continue;
+            // Starting system and founder refs identify A, B and C even
+            // when the sender has advanced past our last observed step.
+            for(unsigned i=4;i<10;++i)if(t[i]!=frame["turn"][i]){invalidate();return;}
+            // Older common history cannot overrule a conflicting observation
+            // at a step that both endpoints already executed. Missing future
+            // rows are normal when one player is ahead by a few ticks.
+            const auto local=std::find_if(turns.rbegin(),turns.rend(),[step](const Turn& row){return row[10]==step;});
+            if(local==turns.rend())continue;
+            if(t!=*local){
+                ++unmatchedTurns;
+                suspend(now,"paired_turn_conflict");
+                return;
             }
+            match=true;
+        }
+        if(!match){++unmatchedTurns;
+            if(common)suspend(now,"paired_turn_pending");
+            else pendingReason="paired_turn_pending";
             return;
         }
         const auto v=other.at("version").get<unsigned>(),m=flags(other,"mask");
@@ -897,7 +930,8 @@ struct Round {
         }
     }
     unsigned commonMask(Time now) const{
-        if(!live(now)||!holdOK||remote.is_null()||(strategic()&&(phase!=5||!releaseOp.empty()||remote.at("boundary")!=boundary()))||remote.at("version")!=version||remote.at("hold")!=holdOp)return 0;
+        if(!live(now)||!holdOK||remote.is_null()||(strategic()&&(phase!=5||!releaseOp.empty()||remote.at("boundary")!=boundary()))||remote.at("version")!=version||
+           remote.at("hold")!=holdOp||remote.at("release")!=releaseOp)return 0;
         return mask&flags(remote,"mask")&hooks&flags(remote,"hooks");
     }
     bool reusable() const{
@@ -908,7 +942,8 @@ struct Round {
             version<INT32_MAX-1&&(!applied||tailConfirmed||tailWindowMoved());
     }
     bool supported(unsigned bit) const{
-        return (adapters&bit)==bit&&(flags(remote,"adapters")&bit)==bit;
+        return (adapters&bit)==bit&&(flags(remote,"adapters")&bit)==bit&&
+               (!hasStrategyGrant()||(grantAdapters&bit)==bit);
     }
     bool commonAction(const missions::ActionProfiles& both,std::string_view method,const std::string& key) const{
         return (both.allows(method,key)||(method=="order_survey"&&key=="research_anomaly"&&
@@ -925,7 +960,7 @@ struct Round {
             for(auto extra:constructionGrants)out.push_back(extra);
         }
         if(!(shared&4))return out;
-        const auto both=profiles.common(remote);
+        const auto both=currentProfiles();
         bool append=false,replace=false;
         for(std::string_view method:missions::names){
             if(!supported(missions::adapter(method)))continue;
@@ -986,13 +1021,12 @@ struct Round {
             "fleet_queue_change_not_granted":nullptr;
     }
     bool archiveReady(const J& args)const {
-        return choice_receipt::isSpy(args)?profiles.common(remote).has("spy_event_archive"):
-            siteChoices&&yes(remote,"site_choices");
+        return choice_receipt::isSpy(args)?currentProfiles().has("spy_event_archive"):commonSiteChoices();
     }
     bool availableVariant(std::string_view method,const J& args) const {
         if(!args.is_object()||!missions::adapter(method)||
            (args.contains("action")&&!args.at("action").is_string())||!supported(missions::required(method,args)))return false;
-        const auto both=profiles.common(remote);
+        const auto both=currentProfiles();
         const std::string_view action=args.contains("action")?std::string_view(args.at("action").get_ref<const std::string&>()):std::string_view{};
         if((method=="create_ship_design"||method=="update_ship_design")&&args.contains("hull_key"))
             return method=="create_ship_design"&&!args.contains("base_design_id")&&
@@ -1052,7 +1086,7 @@ struct Round {
         J result={{"implemented",impl},{"experiment_eligible",!why},{"runtime_verified",false},
             {"production_supported",false},{"native_profile_ready",impl},{"method",method},{"build_id",Build},{"profile",game_profile::kProfile},
             {"reason",why?why:"eligible"}};
-        const auto bothProfiles=profiles.common(remote);
+        const auto bothProfiles=currentProfiles();
         if(b==7&&!release)result["available_granted_methods"]=availableGrants();
         if(method=="create_ship_design"){
             auto& sources=result["supported_variants"]=J::array();
@@ -1062,7 +1096,7 @@ struct Round {
             }
         }
         if(method=="resolve_event"){
-            result["site_choices"]=siteChoices&&yes(remote,"site_choices");
+            result["site_choices"]=commonSiteChoices();
             result["spy_choices"]=bothProfiles.has("spy_event_archive");
         }
         if(method=="set_domain_control"){
@@ -1167,6 +1201,14 @@ struct Round {
         if(x.id.empty()||x.done||!x.entered||!remote.is_object()||failed)return;
         const bool cancelling=x.replacement&&x.cancelled.is_null();
         if(x.replacement&&!cancelling&&!x.selected)return;
+        // Ordinary Execute rows must name the original control generation
+        // in their enclosing packet, just like segmented witnesses. A valid
+        // handback can still carry evidence of the preceding business order.
+        if(recovering||remote.value("hold","")!=holdOp)return;
+        const auto generation=remote.value("version",0u);
+        const auto handback=remote.value("release","");
+        if(generation==x.control){if(!handback.empty())return;}
+        else if(releaseOp.empty()||handback!=releaseOp||generation!=x.control+1)return;
         auto r=reconcile(localEvents,remote.at("events"),x.id,(cancelling||x.cancelOnly)?"cancel_research":x.action,
                          x.args,country(),frame.at("members")[0]);
         const bool design=x.action=="create_ship_design"||x.action=="update_ship_design";
@@ -1402,6 +1444,18 @@ struct Round {
         if(business(method))if(const auto issue=selectionIssue(method,params,true))return reject(issue);
         auto q=inspect(method,now,b);
         if(!yes(q,"experiment_eligible"))return reject(q.at("reason"));
+        J permittedSubset;
+        if(b==7&&params.contains("granted_methods")){
+            // Keep the original request in the ledger for idempotency. The
+            // effective grant includes only available parents and children.
+            const auto& common=q.at("available_granted_methods");
+            J shared=J::array();
+            for(const auto& method:params.at("granted_methods"))
+                if(std::find(common.begin(),common.end(),method)!=common.end())shared.push_back(method);
+            permittedSubset=J::array();
+            for(const auto& method:shared)if(validGrant(shared,method))permittedSubset.push_back(method);
+            if(permittedSubset.empty())return reject("granted_method_unavailable_on_pair");
+        }
         if(b==4&&!availableVariant(method,params))return reject("paired_variant_observer_unavailable");
         if(params.contains("archive_sequence")||params.contains("archive_source"))return reject("internal_stage_only");
         if(missions::archivedEvent(method,params)){
@@ -1436,7 +1490,7 @@ struct Round {
             siteArchive.source=frame.at("members").at(0).get<unsigned>();
             if(siteArchive.hold.empty()||siteArchive.source==UINT32_MAX)return reject("site_archive_binding_unavailable");
         }
-        if(auto r=log.begin(op,owner,method,params,false,0,version,&siteArchive)){
+        if(auto r=log.begin(op,owner,method,params,release,0,version,&siteArchive)){
             // The outer P0 response must echo this request's ID. A deduplicated
             // stage belongs to the original ID and is never this request's effect.
             if(missions::archivedEvent(method,params)&&yes(*r,"deduplicated")&&r->value("operation_id","")!=op)
@@ -1459,11 +1513,16 @@ struct Round {
                 holdOK=false;releaseOp=op;sealing=yes(params,"seal_after_release");releaseOK=false;
             }else{
                 if(b==7){
+                    // Fix the shared action bitmap at the explicit grant.
+                    // Future observations may narrow it, never enlarge it.
+                    grantProfiles=profiles.common(remote);
+                    grantAdapters=adapters&flags(remote,"adapters");
+                    grantSiteChoices=siteChoices&&yes(remote,"site_choices");
                     releaseOp.clear();releaseOK=false;resetTail();sealing=false;
                     effective=applied=releaseTurn=released=tailTurn=armedAfter=0;
                     witness=nullptr;phase=1;
                 }else mask=b;
-                grants=params.contains("granted_methods")?params.at("granted_methods"):
+                grants=!permittedSubset.is_null()?std::move(permittedSubset):
                     b==7?std::move(q.at("available_granted_methods")):J::array({"set_research","queue_construction"});
                 releaseMask=b;holdOp=op;
             }

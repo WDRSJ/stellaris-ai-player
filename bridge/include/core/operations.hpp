@@ -20,7 +20,16 @@
 
 namespace ai_player::m56 {
 using J=nlohmann::json;
-inline constexpr char Build[]="M5.6-p0-20261226.3";
+inline constexpr char Build[]="M5.6-p0-20261226.4";
+// Both queue and ship references must describe a set. Equal vector sizes
+// cannot establish delivery when several rows name the very same hull.
+inline bool reinforcementRefs(const J& refs){
+    if(!refs.is_array()||refs.size()>128)return false;
+    std::set<std::uint32_t> seen;
+    for(const auto& id:refs)
+        if(!id.is_number_integer()||id<0||id>=UINT32_MAX||!seen.insert(id.get<std::uint32_t>()).second)return false;
+    return true;
+}
 inline bool token(const J& id) {
     if (!id.is_string()) return false;
     const auto& s=id.get_ref<const std::string&>();
@@ -30,7 +39,20 @@ inline bool token(const J& id) {
 inline bool yes(const J& d,const char* key) {return d.contains(key) && d.at(key)==true;}
 inline J fields(const J& from) {
     J data=J::object();
-    for(const char* k:{"template_id","target_design_id","source_desired","template_retrofit_confirmed",
+    // finish() projects both the request and the result. Store these flags
+    // only from a verified transition, including an explicit false value.
+    if(yes(from,"readback_confirmed")&&yes(from,"completion_confirmed")&&from.contains("completion_scope")){
+        const auto& scope=from.at("completion_scope");
+        if(scope=="system_restriction"){
+            for(auto key:{"restricted","previous_restricted","other_restrictions_preserved"})
+                if(from.contains(key)&&from.at(key).is_boolean())data[key]=from.at(key);
+        }else if(scope=="auto_research"&&from.contains("previous_enabled")&&from.at("previous_enabled").is_boolean())
+            data["previous_enabled"]=from.at("previous_enabled");
+    }
+    for(const char* k:{"home_starbase_id","previous_home_starbase_id","home_station_ship_id","manual_template_before",
+         "manual_template_if_applied","manual_template","manual_template_unchanged","template_quantities_unchanged",
+         "desired_ship_count","paid_queue_count","same_frame_readback",
+         "template_id","target_design_id","source_desired","template_retrofit_confirmed",
          "all_source_stages","template_capacity_preserved","paid_payloads_preserved","paid_targets_updated",
          "ship_targets_updated","source_ships_unchanged","installed_design_ids_changed","separate_upgrade_order"})
         if(from.contains(k)&&from.at(k).is_primitive())data[k]=from.at(k);
@@ -1022,7 +1044,7 @@ public:
         for(const auto& key:ids){
             const auto& entry=entries.at(key);
             const auto& args=entry.arguments;
-            if(entry.method!="resolve_event"||!owns(entry,actor,0)||!yes(args,"p0")||
+            if(entry.method!="resolve_event"||!owns(entry,actor,0)||!yes(args,"p0")||!visiblePair(entry)||
                args.value(keys.stage,"")!="archive"||!keys.same(page,args)||!same(args,page,"event_instance_id")||
                !fullRef(args,"option_index")||args.value("country_id",UINT32_MAX)!=country||
                definitelyUnposted(entry.receipt))continue;
@@ -1051,7 +1073,7 @@ public:
         for(const auto& id:ids){
             const auto& entry=entries.at(id);
             const auto& args=entry.arguments;
-            if(entry.method!="resolve_event"||!owns(entry,actor,scope)||yes(args,"p0")!=paired||
+            if(entry.method!="resolve_event"||!owns(entry,actor,scope)||yes(args,"p0")!=paired||!visiblePair(entry)||
                !fullRef(args,"site_id")||!fullRef(args,"event_instance_id")||!fullRef(args,"option_index")||
                (paired&&(!same(args,page,"country_id")||args.value("site_stage","")!="archive"))||
                definitelyUnposted(entry.receipt))continue;
@@ -1073,7 +1095,7 @@ public:
         auto i=entries.find(id);
         if(i==entries.end())return {};
         const auto& e=i->second;
-        if(!owns(e,actor,scope) || e.method!=method || e.arguments!=args)
+        if(!owns(e,actor,scope) || !visiblePair(e) || e.method!=method || e.arguments!=args)
             return J{{"operation_id",id},{"status","invalid_request"},{"reason","operation_id_conflict"},{"do_not_retry",true}};
         auto r=receiptFor(e,actor);r["deduplicated"]=true;r["do_not_retry"]=true;return r;
     }
@@ -1082,7 +1104,7 @@ public:
         std::uint32_t source{UINT32_MAX},sequence{},step{},hours{},definition{UINT32_MAX};
     };
     std::optional<J> begin(const std::string& id,const std::string& actor,const std::string& method,const J& args,
-                            bool soloRelease=false,std::uint64_t scope=0,unsigned control=UINT32_MAX,
+                            bool controlRelease=false,std::uint64_t scope=0,unsigned control=UINT32_MAX,
                             SiteArchiveStamp* siteArchive=nullptr) {
         std::lock_guard guard(lock);
         auto reject=[&](const char* why)->std::optional<J>{return J{{"operation_id",id},{"status","invalid_request"},
@@ -1091,7 +1113,7 @@ public:
         const auto& choice=choice_receipt::schema(args);
         if(auto it=entries.find(id);it!=entries.end()){
             auto& e=it->second;
-            if(!owns(e,actor,scope)||e.method!=method||e.arguments!=args)return reject("operation_id_conflict");
+            if(!owns(e,actor,scope)||!visiblePair(e)||e.method!=method||e.arguments!=args)return reject("operation_id_conflict");
             if(method=="resolve_event"&&!yes(args,"p0")&&choice.target(args)&&yes(e.receipt,choice.confirmed)&&
                 yes(e.receipt,choice.resume)&&e.receipt.contains(choice.submitted)&&
                 e.receipt.at(choice.submitted)==false)return {};
@@ -1103,7 +1125,7 @@ public:
             if(!siteArchive||siteArchive->hold.empty()||siteArchive->source==UINT32_MAX||!args.contains("archive_operation_id")||!token(args.at("archive_operation_id"))||control==UINT32_MAX)
                 return reject(choice.spy?"spy_selection_requires_archive_receipt":"site_selection_requires_archive_receipt");
             const auto parent=entries.find(args.at("archive_operation_id").get_ref<const std::string&>());
-            if(parent==entries.end()||!owns(parent->second,actor,scope)||parent->second.method!=method)
+            if(parent==entries.end()||!owns(parent->second,actor,scope)||!visiblePair(parent->second)||parent->second.method!=method)
                 return reject(choice.spy?"spy_archive_receipt_missing":"site_archive_receipt_missing");
             const auto& archive=parent->second.receipt;
             if(archive.value("execution_stage","")!=choice.archiveExecution||!yes(archive,choice.confirmed)||
@@ -1121,7 +1143,9 @@ public:
             siteArchive->hours=archive.at(choice.archiveHours).get<unsigned>();
             siteArchive->definition=archive.at("event_definition").get<unsigned>();
         }
-        for(auto& [other,e]:entries) if(owns(e,actor,scope)&&visiblePair(e)){
+        // Releasing control posts no business order and must remain possible
+        // with a full or uncertain ledger. The caller validates the Hold.
+        if(!controlRelease)for(auto& [other,e]:entries) if(owns(e,actor,scope)&&visiblePair(e)){
             if(selectSite&&e.method==method&&e.arguments.value(choice.stage,"")=="select"&&
                same(e.arguments,args,"archive_operation_id")&&!definitelyUnposted(e.receipt)){
                 auto r=receiptFor(e,actor);
@@ -1140,7 +1164,7 @@ public:
                 // ids claiming the same queue item and blocking its delivery.
                 auto r=receiptFor(e,actor);r["deduplicated"]=true;r["do_not_retry"]=true;return r;
             }
-            if(terminal(e.receipt)||soloRelease)continue;
+            if(terminal(e.receipt))continue;
             // A P0 release never submits a business order. An uncertain business
             // outcome must not prevent handing the AI back to the game.
             if(actor.starts_with("p0-")&&(method=="release_construction_control"||method=="release_research_control"))continue;
@@ -1167,7 +1191,7 @@ public:
                 r["reason"]="reconcile_original_operation";r["do_not_retry"]=true;return r;
             }
         }
-        if(entries.size()>=16384&&!soloRelease)return reject("operation_capacity_reached");
+        if(entries.size()>=16384&&!controlRelease)return reject("operation_capacity_reached");
         entries.emplace(id,Entry{actor,method,scope,args,{{"operation_id",id},{"method",method},{"status","outcome_unknown"},
             {"operation_phase","outcome_unknown"},{"do_not_retry",true}}});
         ids.push_front(id);return {};
@@ -1486,6 +1510,13 @@ public:
                !same(r,edge,"tech_key")||!yes(edge,"cancellation_confirmed")||!yes(edge,"points_preserved")||
                !yes(edge,"other_areas_preserved")||!yes(edge,"completion_confirmed")))continue;
             if(type.starts_with("military_action_")&&e.method!="order_military_action")continue;
+            // Home bases are synchronous template edits. A later observation,
+            // even of the same station, cannot establish who made the change.
+            if(type.starts_with("military_action_")&&
+               (edge.value("action","")=="set_home_base"||e.arguments.value("action","")=="set_home_base")&&
+               (type!="military_action_outcome_unknown"||!exact||!same(e.arguments,edge,"action")||
+                !same(e.arguments,edge,"fleet_id")||!same(e.arguments,edge,"starbase_id")||
+                !same(r,edge,"template_id")||yes(edge,"completion_confirmed")||yes(edge,"readback_confirmed")))continue;
             if(type.starts_with("military_action_")&&edge.value("action","")=="merge"&&
                (!exact||!same(e.arguments,edge,"action")||!same(e.arguments,edge,"fleet_id")||
                 !regroupSelection(e.arguments,edge)||!compatible(r,edge,"merge_orders")||
@@ -1883,6 +1914,12 @@ public:
     }
 #include "core/operation_colony.inc"
 #include "core/operation_project.inc"
+    static bool retiredReinforcement(const J& v){
+        return v.value("action","")=="reinforce"&&v.value("naval_stage","")=="outcome_unknown"&&
+            v.value("reinforcement_target_state","")=="original_fleet_reference_retired"&&
+            v.value("reason","")=="original_fleet_reference_retired"&&yes(v,"reinforcement_observation_ended")&&
+            !yes(v,"delivery_confirmed")&&!yes(v,"completion_confirmed")&&!yes(v,"readback_confirmed");
+    }
     void finishPairedNavy(const std::string& session,const std::string& owner,const J& op){
         if(!op.contains("operation_id")||!token(op.at("operation_id"))||!yes(op,"execution_verified")||
            !op.contains("paired_action")||!op.contains("paired_effect")||!yes(op.at("paired_effect"),"peer_confirmed")||
@@ -1895,7 +1932,8 @@ public:
         const bool removed=phase=="failed"&&action=="reinforce"&&yes(proof,"reinforcement_cancellation_observed")&&
             yes(proof,"reinforcement_accounting_complete")&&yes(proof,"individual_order_attribution")&&
             !yes(proof,"delivery_confirmed")&&!yes(proof,"completion_confirmed")&&!yes(proof,"readback_confirmed");
-        if((!done&&!removed&&!(phase=="failed"&&action=="upgrade"&&proof.value("reason","")=="native_upgrade_cancelled"))||
+        const bool retired=retiredReinforcement(proof);
+        if((!done&&!removed&&!retired&&!(phase=="failed"&&action=="upgrade"&&proof.value("reason","")=="native_upgrade_cancelled"))||
            phase!=op.value("operation_phase","")||!same(proof,args,"fleet_id")||!same(proof,args,"action"))return;
         if(action=="merge"){
             if(!regroupSelection(args,proof)||!yes(proof,"primary_fleet_retained")||!yes(proof,"merge_queue_transition_verified")||
@@ -1905,7 +1943,8 @@ public:
             if(!same(args,proof,"construction_queue_id")||(done&&(!yes(proof,"dual_installed_roster_confirmed")||
                !yes(proof,"all_upgrades_confirmed")||!yes(proof,"physical_refit_confirmed"))))return;
         }else if(action=="reinforce"){
-            if(!proof.contains("ship_ids")||!proof.at("ship_ids").is_array()||(!removed&&proof.at("ship_ids").empty()))return;
+            if(!retired&&(!proof.contains("ship_ids")||!reinforcementRefs(proof.at("ship_ids"))||
+                          (!removed&&proof.at("ship_ids").empty())))return;
             if(removed&&(!proof.contains("cancelled_queue_items")||!proof.at("cancelled_queue_items").is_array()||
                proof.at("cancelled_queue_items").empty()||proof.at("cancelled_queue_items").size()>128||
                proof.value("reason","")!=(proof.at("ship_ids").empty()?"all_reinforcements_cancelled":"some_reinforcements_cancelled")||
@@ -1928,7 +1967,8 @@ public:
         if(action=="reinforce"){
             if(!same(r,proof,"template_id")||!r.at("effect").contains("new_queue_items"))return;
             const auto& ordered=r.at("effect").at("new_queue_items");
-            if(!ordered.is_array()||proof.at("ship_ids").size()+(removed?proof.at("cancelled_queue_items").size():0)!=ordered.size())return;
+            if(yes(r,"reinforcement_observation_ended")||!reinforcementRefs(ordered)||ordered.empty())return;
+            if(!retired&&proof.at("ship_ids").size()+(removed?proof.at("cancelled_queue_items").size():0)!=ordered.size())return;
             if(removed){
                 const auto& cancelled=proof.at("cancelled_queue_items");
                 for(const auto& id:cancelled)
@@ -1939,7 +1979,7 @@ public:
         }
         r.update(fields(proof));r["paired_effect"]=op.at("paired_effect");
         r.update({{"operation_phase",phase},{"status",phase},{"operation_confirmed",done},{"completion_confirmed",done},
-            {"readback_confirmed",done},{"failure_confirmed",!done},{"do_not_retry",true},{"late_readback_eligible",false}});
+            {"readback_confirmed",done},{"failure_confirmed",!done&&!retired},{"do_not_retry",true},{"late_readback_eligible",false}});
         if(done)r.erase("reason");
     }
     void finishPairedYard(const std::string& session,const std::string& owner,const J& op){

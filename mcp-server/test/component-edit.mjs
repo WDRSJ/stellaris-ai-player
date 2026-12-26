@@ -1,9 +1,11 @@
+import {test} from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerTools } from "../dist/tools.js";
 
+test("edit, validate and commit designs with either schema", async () => {
 for(const toolMode of ["compact","full"]){
   const calls=[];
   const server=new McpServer({name:"design-fixture",version:"1"});
@@ -49,3 +51,4 @@ for(const toolMode of ["compact","full"]){
     console.log("PASS",toolMode,"single-player component edit, preview and commit, 18 rejected variants");
   }finally{await Promise.all([server.close(),client.close()]);}
 }
+});

@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <array>
+#include <cstring>
 
 namespace ai_player {
 namespace {
@@ -21,6 +22,8 @@ constexpr wchar_t window_class[] = L"StellarisAiPlayerD3D11Probe";
 std::atomic<FrameCallback> frame_callback{nullptr};
 std::atomic<FrameCallback> session_callback{nullptr};
 Present original_present = nullptr;
+using GamePresent = bool (*)(void*);
+GamePresent original_game_present = nullptr;
 SessionStart original_new_game = nullptr;
 SessionStart original_saved_game = nullptr;
 std::atomic_flag processing = ATOMIC_FLAG_INIT;
@@ -49,9 +52,9 @@ void OnSavedGame(void* state) {
     --session_updates;
 }
 
-HRESULT STDMETHODCALLTYPE OnPresent(IDXGISwapChain* chain, UINT interval, UINT flags) {
+void DispatchFrame(IDXGISwapChain* chain) noexcept {
     const auto callback = frame_callback.load();
-    if (callback && !(flags & DXGI_PRESENT_TEST) && !session_updates && !processing.test_and_set()) {
+    if (chain && callback && !session_updates && !processing.test_and_set()) {
         DXGI_SWAP_CHAIN_DESC desc{};
         DWORD process_id = 0;
         if (SUCCEEDED(chain->GetDesc(&desc)) && desc.OutputWindow &&
@@ -61,6 +64,21 @@ HRESULT STDMETHODCALLTYPE OnPresent(IDXGISwapChain* chain, UINT interval, UINT f
         }
         processing.clear();
     }
+}
+
+// Yidhar SDK 20fc03fb, GfxPresentDX11. On 4.6.2 the engine loads
+// [context+48h] at 1EB5614 and presents via slot 8 with flags=0.
+// 1EB567D returns the success bit. The engine wrapper stays in place
+// when a different swap chain implementation takes over after loading.
+bool OnGamePresent(void* context) {
+    IDXGISwapChain* chain{};
+    std::memcpy(&chain, static_cast<const unsigned char*>(context) + 0x48, sizeof(chain));
+    DispatchFrame(chain);
+    return original_game_present(context);
+}
+
+HRESULT STDMETHODCALLTYPE OnPresent(IDXGISwapChain* chain, UINT interval, UINT flags) {
+    if (!(flags & DXGI_PRESENT_TEST)) DispatchFrame(chain);
     return original_present(chain, interval, flags);
 }
 
@@ -106,8 +124,17 @@ void* FindPresentTarget() {
 bool StartEngineHooks(std::uintptr_t image, FrameCallback frame, FrameCallback session_changed, bool& picker_ready) {
     const auto research = PrepareResearchPickerHook(image, &CurrentResearchSerial);
     picker_ready = false;
+    // Install exactly one scheduler. Keep the shared DXGI fallback for
+    // builds with a different backend or an existing wrapper detour.
+    auto* present = reinterpret_cast<unsigned char*>(image + 0x1EB5520);
+    constexpr unsigned char entry[]{0x40,0x53,0x57,0x48,0x83,0xec,0x28,0x48,0x8b,0x41,0x08};
+    constexpr unsigned char submit[]{0x48,0x8b,0x4b,0x48,0x44,0x38,0x7b,0x50,0x41,0x0f,0x95,0xc7,
+                                     0x45,0x33,0xc0,0x48,0x8b,0x01,0x41,0x8b,0xd7,0xff,0x50,0x40};
+    const bool native = !std::memcmp(present,entry,sizeof(entry)) &&
+                        !std::memcmp(present+0xf4,submit,sizeof(submit));
     const std::array hooks{
-        EngineHook{FindPresentTarget(), reinterpret_cast<void*>(&OnPresent), reinterpret_cast<void**>(&original_present)},
+        native ? EngineHook{present, reinterpret_cast<void*>(&OnGamePresent), reinterpret_cast<void**>(&original_game_present)}
+               : EngineHook{FindPresentTarget(), reinterpret_cast<void*>(&OnPresent), reinterpret_cast<void**>(&original_present)},
         EngineHook{reinterpret_cast<void*>(image + sdk::fn::CGameState_OnNewGameStarted),
              reinterpret_cast<void*>(&OnNewGame), reinterpret_cast<void**>(&original_new_game)},
         EngineHook{reinterpret_cast<void*>(image + sdk::fn::CGameState_OnSavedGameStarted),

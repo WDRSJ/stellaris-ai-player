@@ -293,8 +293,7 @@ void boundary(Ptr image) noexcept {
         }
         epoch=f.at("epoch").get<Time>();
         round.producer=round.host()&&submission::producerReady(image,round.country());
-        round.executedBoundary(now);
-        if(round.holdOK&&round.current()%10==0)round.notify("simulation_day");
+        round.onExecuteReturn(now);
         publishMask(now);
     }catch(...){invalidate();}
 }
@@ -433,7 +432,7 @@ bool hasSiteChoices(Ptr image,const std::string& session,Id country){
 #ifdef M56_PRODUCTION
     if(!active||!fleet_native::FrameReady(image))return false;
     std::lock_guard guard(lock);
-    return scope(image,session)&&round.country()==country&&round.siteChoices&&yes(round.remote,"site_choices")&&
+    return scope(image,session)&&round.country()==country&&round.commonSiteChoices()&&
         effects::siteChoiceReady(image)&&yes(round.inspect("resolve_event",GetTickCount64()),"experiment_eligible");
 #else
     return false;

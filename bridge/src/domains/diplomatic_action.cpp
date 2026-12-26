@@ -1,5 +1,6 @@
 #include "core/p0_effects.hpp"
 #include "domains/diplomatic_action.hpp"
+#include "domains/empire_settings.hpp"
 #include "domains/diplomatic_ballot.hpp"
 #include "core/diplomatic_pages.hpp"
 #include "core/native_event_scope.hpp"

@@ -15,6 +15,7 @@
 #include "domains/diplomatic_action.hpp"
 #include "domains/space.hpp"
 #include "domains/map_window.hpp"
+#include "domains/system_restrictions.hpp"
 #include "domains/navigation.hpp"
 #include "sdk/access.hpp"
 #include <MinHook.h>
@@ -887,12 +888,14 @@ nlohmann::json Route(Address base,Id country,Id fleetId,Id destination,Id offset
     bool timed=!count||SurveyTravelTime(path.storage,f.fleet,days,times.data());
     times[count]=days;
     timed=timed&&times.front()==0&&std::is_sorted(times.begin(),times.end());
+    const space::SystemRestrictions restrictions(f.country, country);
     auto& rows=result["systems"];
     const auto end=(std::min)(total,offset+limit);
     for(auto i=offset;i<end;++i){
         const auto [id,via,link]=identity.order[i];
         J row={{"step",i},{"arrival_days_raw",nullptr},{"arrival_days",nullptr}};
         if(!space::RouteSystem(base,country,id,&row))return failed("route_visibility_changed","resync_required");
+        restrictions.describe(row, country, id, true);
         if(timed||!i){
             const auto raw=i?times[arrival[i]]:0;
             row["arrival_days_raw"]=raw;row["arrival_days"]=static_cast<double>(raw)/100000.0;

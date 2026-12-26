@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {groupedRoute} from "./model-layer.js";
 import {readL2,spyAssets,resolutionFavors} from "./l2.js";
-import {missionMethods,missionError,eventReads,queueMissions,unsupportedVariant} from "./p0-business.js";
+import {missionMethods,missionError,eventReads,queueMissions,unsupportedVariant,isEmpireSetting} from "./p0-business.js";
 import {actionDefinition,actions as playerActions} from "./player-actions.js";
 import {setTimeout as wait} from "node:timers/promises";
 import {gameDay, deadlineEvidence, nativeClockStalled, type DeadlineCause} from "./l0-delivery.js";
@@ -116,7 +116,9 @@ export const domainActions={
   modify_species_template:playerActions.modify_species_template.required,
   apply_species_template:playerActions.apply_species_template.required,
   delete_species_template:playerActions.delete_species_template.required,
-  reform_government_civics:playerActions.reform_government_civics.required
+  reform_government_civics:playerActions.reform_government_civics.required,
+  set_system_restriction:playerActions.set_system_restriction.required,
+  auto_research:playerActions.auto_research.required
 } as const;
 const postFields=["replace_leader_id","previous_location_type","previous_location_id"];
 const civicFields=playerActions.reform_government_civics.optional;
@@ -125,7 +127,7 @@ const actionFields=[...new Set<string>([...Object.values(domainActions).flat(),"
 const scriptKey=z.string().min(1).max(256).refine(k=>!k.includes("\0")&&Buffer.byteLength(k)<=256);
 function checkDomainAction(args:Fields){
   if(args.p0!==true&&args.action===undefined){
-    if(args.commit!==undefined||actionFields.some(k=>args[k]!==undefined))return "domain_action_fields_mismatch";
+    if(args.commit!==undefined||actionFields.some(k=>k!=="enabled"&&args[k]!==undefined))return "domain_action_fields_mismatch";
     if(!args.domain||typeof args.enabled!=="boolean")return "singleplayer_domain_and_enabled_required";
     return;
   }
@@ -134,7 +136,7 @@ function checkDomainAction(args:Fields){
   if(args.p0!==true&&(!args.session_id||!args.player_id||String(args.player_id).startsWith("p0-")||
       (!special?.soloCommit&&args.confirm!==true)||typeof args.operation_id!=="string"))
     return "singleplayer_full_strategy_confirmation_and_id_required";
-  if(args.domain!==undefined||args.enabled!==undefined||args.commit!==true||
+  if(args.domain!==undefined||(args.enabled!==undefined&&args.action!=="auto_research")||args.commit!==true||
      typeof args.action!=="string"||!Object.hasOwn(domainActions,args.action))return "p0_domain_action_required";
   const required:readonly string[]=domainActions[args.action as keyof typeof domainActions];
   const newSlot=args.action==="starbase_construction"&&args.category!=="upgrade"&&args.category!=="platform";
@@ -207,14 +209,16 @@ export function p0Input(method:string,base:z.AnyZodObject,token:z.ZodTypeAny){
   }
   if(method==="set_domain_control"){
     shape.domain=base.shape.domain.optional();
-    shape.enabled=base.shape.enabled.optional();
     const actions=Object.keys(domainActions) as [keyof typeof domainActions,...(keyof typeof domainActions)[]];
-    shape.action=z.enum(actions).optional().describe("Use commit=true and operation_id. Legacy actions also use confirm=true. Omit domain and enabled.");
+    shape.action=z.enum(actions).optional().describe("Use commit=true and operation_id. Legacy actions also use confirm=true. Omit domain. Only auto_research accepts enabled with action.");
     shape.commit=yes;
     for(const name of actionFields)shape[name]=name==="add_civics"||name==="remove_civics"?z.array(scriptKey).max(128).optional():
       name==="favors"?resolutionFavors:
       name==="asset_ids"?spyAssets:
+      name==="enabled"?base.shape.enabled.optional().describe("Domain control flag or the target auto_research preference for one area. The latter preserves the research Hold and does not confirm a technology selection."):
+      name==="area"?z.enum(["physics","society","engineering"]).optional().describe("Exactly one research area for auto_research."):
       name==="auto_accept"?z.boolean().optional().describe("Whether this spy operation should automatically handle its events."):
+      name==="restricted"?z.boolean().optional().describe("For set_system_restriction set the absolute target on a known system_id. Recheck restricted_by_empire. Existing fleet routes may not change."):
       name==="trait_keys"?z.array(scriptKey).max(128).optional().describe("Complete ordered trait keys. Omit to inherit."):
       name==="colony_ids"?z.array(objectId).min(1).max(256).optional().describe("Exact owned colonies. Omit to apply to eligible source populations across the empire."):
       name==="name"?scriptKey.optional().describe("Template name, omitted to inherit."):
@@ -363,6 +367,7 @@ function validReply(r:Response,s:P0Scope,preflight:Fields){
 // Shared by menu projection and the actual Host preflight. Null is the
 // original single-domain hold, never a substitute for a strategic grant.
 export function businessGrantIssue(method:string,params:Fields,granted:unknown){
+  if(isEmpireSetting(method,params.action)&&!Array.isArray(granted))return "outside_granted_methods";
   const fleetGrant=queueMissions.has(method)?
     (params.append_queue===true?"append_fleet_orders":(params.replace_current===true||
       ((method==="order_build_special_expansion"||method==="order_fleet_move")&&params.action==="cancel"))?"replace_fleet_orders":undefined):undefined;
@@ -429,7 +434,8 @@ export class P0 {
       for(const key of p.granted_methods){
         const a=p.actions[key];
         if(!row(a)||!writes.has(key))continue;
-        actions[key]={experiment_eligible:a.experiment_eligible,granted_actions:a.granted_actions??a.supported_actions,
+        actions[key]={experiment_eligible:a.experiment_eligible,granted_actions:a.granted_actions,
+          ...(a.granted_actions==null?{supported_actions:a.supported_actions}:{}),
           supported_variants:a.supported_variants,supported_trade_sides:a.supported_trade_sides,
           site_choices:a.site_choices,spy_choices:a.spy_choices,research_anomaly_targets:a.research_anomaly_targets};
       }

@@ -206,3 +206,53 @@ void resumeConstruction(const J& row){
     w.data["item_id"]=row.at("queue_item_id");
     trackConstruction(w,true);
 }
+
+// Both functions run under the same native collector lock as observation.
+// Keep the read-only ticket, matching and evidence projection together.
+void pairBuildEvidence(const J& events,J* operation){
+    if(!isHost){
+        if(!operation)for(const auto& row:events)if(row.contains("construction_resume")){
+            resumeConstruction(row.at("construction_resume"));
+            break;
+        }
+        return;
+    }
+    if(operation&&yes(*operation,"prior_pair")&&operation->value("method","")=="queue_construction"&&
+       yes(*operation,"execution_verified")&&yes(*operation,"queue_item_confirmed")&&
+       yes(*operation,"queued_effect_verified")&&!yes(*operation,"completion_confirmed")&&
+       !yes(*operation,"cancellation_confirmed")){
+        resumeConstruction(*operation);
+        (*operation)["rejoin_observation"]="original_item_not_reobserved";
+    }
+    for(auto& w:constructionWatches){
+        if(operation){
+            if(operation->value("method","")!="queue_construction"||!yes(*operation,"execution_verified")||
+               yes(*operation,"completion_confirmed")||yes(*operation,"cancellation_confirmed")||!w.same(*operation))continue;
+            if(yes(*operation,"prior_pair"))
+                (*operation)["rejoin_observation"]=w.peer.is_null()?"host_only":"both_observers";
+            (*operation)["construction_readback"]={{"local",w.sample},{"peer",w.peer},{"same_entity_delta",!w.dual.is_null()},
+                {"basis","unique_queue_item_exit_and_matching_entity_gain"},{"direct_builder_attribution",false}};
+            if(w.sample.is_object()){
+                for(auto key:{"last_progress_raw","progress_needed_raw","readback_limit"})
+                    if(w.sample.contains(key))(*operation)[key]=w.sample.at(key);
+                if(w.terminal&&w.dual.is_null())(*operation)["lifecycle_phase"]="queue_exit_unconfirmed";
+            }
+            return;
+        }
+        if(!w.dual.is_null())continue;
+        const J* match=nullptr;
+        for(const auto& r:events)if(r.contains("construction_follow")&&w.same(r.at("construction_follow"))){
+            if(match){match=nullptr;break;}
+            match=&r.at("construction_follow");
+        }
+        if(match){w.peer=*match;w.resume=nullptr;w.compare();}
+    }
+}
+void collectBuildEvidence(J& result){
+    if(!constructionWatches.empty()){
+        auto& w=constructionWatches[nextBuild++%constructionWatches.size()];
+        w.observe();
+        if(isHost&&!w.terminal&&w.resume.is_object())result.push_back({{"construction_resume",w.resume}});
+        if(!isHost&&w.sample.is_object())result.push_back({{"construction_follow",w.sample}});
+    }
+}

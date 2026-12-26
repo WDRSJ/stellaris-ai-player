@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <intrin.h>
 #include <memory>
@@ -252,12 +253,40 @@ std::string SaveCampaign(Address image,Address idler,bool& persisted) {
     ClearCampaign(image,name);
     return output;
 }
-std::filesystem::path UserRoot() {
+// Match content-files.ts and the engine's userdir.txt convention. Resolve
+// once per process. An unreadable override must not send an isolated save
+// request into the default Documents profile.
+std::filesystem::path LocateUserRoot() {
+    namespace fs=std::filesystem;
+    wchar_t exe[32768]{};
+    const auto length=GetModuleFileNameW(nullptr,exe,static_cast<DWORD>(std::size(exe)));
+    if(!length||length>=std::size(exe))return {};
+    const auto game=fs::path(exe).parent_path();
+    const auto redirect=game/L"userdir.txt";
+    std::error_code ec;
+    if(fs::exists(redirect,ec)){
+        const auto bytes=fs::file_size(redirect,ec);
+        if(ec||bytes>65536)return {};
+        std::ifstream input(redirect,std::ios::binary);
+        std::string target(static_cast<std::size_t>(bytes),'\0');
+        if(!input.read(target.data(),static_cast<std::streamsize>(bytes)))return {};
+        if(target.starts_with("\xEF\xBB\xBF"))target.erase(0,3);
+        if(const auto first=target.find_first_not_of(" \t\r\n");first!=std::string::npos){
+            target=target.substr(first,target.find_last_not_of(" \t\r\n")-first+1);
+            if(target.find_first_of("\r\n\0",0,3)!=std::string::npos)return {};
+            try{return (game/fs::u8path(target)).lexically_normal();}
+            catch(const std::exception&){return {};}
+        }
+    }else if(ec)return {};
     PWSTR raw{};
     if(FAILED(SHGetKnownFolderPath(FOLDERID_Documents,0,nullptr,&raw))||!raw)return {};
     std::filesystem::path root(raw);
     CoTaskMemFree(raw);
     return root/L"Paradox Interactive"/L"Stellaris";
+}
+const std::filesystem::path& UserRoot() {
+    static const auto root=LocateUserRoot();
+    return root;
 }
 std::string Utf8Path(const std::filesystem::path& path) {
     const auto bytes=path.u8string();

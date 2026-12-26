@@ -34,6 +34,8 @@ const effectFields="hull_key draft_source dual_hull_confirmed order_acceptance_c
    " arrival_confirmed move_finish_kind move_finish_step move_finish_hours queue_prefix_preserved retargeted_in_place"+
    " survey_scope survey_target_count survey_observer_bound survey_batch_count survey_batch_confirmed survey_native_holder_count scan_work_observed"+
    " anomaly_key anomaly_scope anomaly_state anomaly_finish_hours anomaly_finish_returned anomaly_cleared anomaly_still_listed automation_enabled dual_anomaly_queue known_anomaly_count anomaly_ordered_count anomaly_finished_count unqueued_anomaly_count unqueued_anomalies_truncated anomaly_orders_present active_anomaly_planet_id primary_star_id builder_observer_bound"+
+   " restricted previous_restricted other_restrictions_preserved template_id starbase_id home_starbase_id previous_home_starbase_id manual_template_before manual_template manual_template_unchanged"+
+   " home_station_ship_id template_quantities_unchanged queued_items_unchanged desired_ship_count paid_queue_count same_frame_readback area enabled previous_enabled other_areas_preserved auto_research_enabled"+
    " navigation_state navigation_witness_hours exploration_confirmed observed_destination_bypass_id observed_destination_system_id bypass_id destination_bypass_id source_system_id in_requested_orbit objective_observed"+
    " collect_scope collect_data_state collect_candidate_count collect_ordered_count unqueued_project_count unqueued_projects_truncated queue_limit_reached collect_dispatched_complete native_project_effects_returned project_objective_met";
 // Keep immediate action proof separate from eventual results on condensed
@@ -966,7 +968,7 @@ export function frontMatter(v:Row):Row {
       if(!record(info))continue;
       const c=record(info.current)?info.current:undefined;
       const replacement=record(info.last_replacement)?info.last_replacement:undefined;
-      summary[area]={state:info.slot_state,current:c?.key??info.current_tech_key,progress_raw:c?.progress_raw,
+      summary[area]={state:info.slot_state,auto_research_enabled:info.auto_research_enabled,current:c?.key??info.current_tech_key,progress_raw:c?.progress_raw,
         replacement:replacement?.state,eligible_in_page:Array.isArray(info.candidates)?
           info.candidates.filter(x=>record(x)&&x.replacement_eligible===true).length:undefined};
     }
@@ -1105,7 +1107,7 @@ export function briefRead<T extends {status:string;data:Row}>(method:string,repl
     const areas:Row={};
     for(const [name,info] of Object.entries(d.areas)){
       if(!record(info))return reply;
-      const item=pick(info,"current_tech_key pending_tech_key control_mode slot_state action_state queued_items stored_raw point_scale last_error last_replacement candidate_readback_complete cancellation cancellation_pending");
+      const item=pick(info,"current_tech_key pending_tech_key control_mode slot_state auto_research_enabled action_state queued_items stored_raw point_scale last_error last_replacement candidate_readback_complete cancellation cancellation_pending");
       if(record(info.last_replacement))item.last_replacement=replacement(info.last_replacement);
       if("current" in info)item.current=record(info.current)?pick(info.current,"key progress_raw stored_raw queued_raw saved_raw slot special_project completed_level effective_cost_raw remaining_raw"):info.current;
       if(Array.isArray(info.candidates))item.candidates=info.candidates.map(c=>record(c)?

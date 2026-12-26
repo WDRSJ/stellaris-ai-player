@@ -1,6 +1,8 @@
+import {test} from "node:test";
 import assert from "node:assert/strict";
 import { idlePreviousBuild } from "../../m56/unified/Host-DSH.mjs";
 
+test("recognize an idle MCP after a host upgrade", async () => {
 // An external Node runtime survived the directory swap in a two-player
 // upgrade. Exercise the heartbeat filter without touching any processes.
 const old={build:"M5.6-p0-20261225.1",client_identifies_dsh:true,probe:false,
@@ -15,3 +17,4 @@ for(const override of [{build},{build:"unknown"},{probe:true},{isolated_goal:tru
 for(const role of ["peer","menu","unknown"])
   assert.equal(idlePreviousBuild(old,build,{...scope,role}),false);
 assert.equal(idlePreviousBuild(old,build,null),false);
+});
