@@ -1,4 +1,27 @@
 # Stellaris AI Player
+
+**让 AI 和你同局经营另一个帝国。欢迎在这个基础上继续开发。**
+
+**Build a Stellaris AI player on top of this project. Forks and new maintainers are welcome.**
+
+Stellaris AI Player lets an LLM agent take over an independent AI empire through a local MCP server. Read live game state, issue native orders, check costs and outcomes, then hand control back to the game. Bring your own strategy and MCP client.
+
+你可以让 DeepSeek Harness（DSH）等客户端接管指定的 AI 帝国，自己继续玩自己的国家。模型决定策略，游戏引擎校验并执行命令。插件能按原单号追踪结果，区分受理、扣费和完工，也能把控制权交还原生 AI。
+
+| 想做什么 · Start here | 入口 · Links |
+|---|---|
+| 安装游玩 · Play | [稳定版 1.6.1 · Stable](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.6.1) · [中文安装指南](#玩家安装) · [English guide](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.1/Stellaris-AI-Player-v1.6.1-Guide-EN.pdf) |
+| 试用新功能 · Try the preview | [1.8.0 Preview 1 · 下载、实测范围和已知问题](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.8.0-preview.1) |
+| 继续开发 · Build or fork | [开发者入口 · Developer overview](docs/DEVELOPER-OVERVIEW.md) · [1.8.0 源码 · Source](https://github.com/WDRSJ/stellaris-ai-player/tree/v1.8.0-preview.1) · [操作对照 · Action matrix](https://github.com/WDRSJ/stellaris-ai-player/blob/v1.8.0-preview.1/docs/actions/README.md) |
+
+**Windows x64 · Stellaris 4.6.2 · Single-player + experimental private multiplayer.** Only the host needs a model. Both players need the same plugin build. Preview 1 has offline dual-instance coverage and has not been tested on two physical PCs.
+
+如果你也想做群星 AI、MCP 工具或多人同步，欢迎直接复用原生接口、订单追踪或配对代码。可以独立发布自己的分支，无需等待我合并。请保留 [MIT 许可](LICENSE)和[第三方署名](THIRD-PARTY-LICENSES/NOTICE.md)。
+
+**For developers** — `main` carries the 1.6.1 stable code. Start from [the preview tag](https://github.com/WDRSJ/stellaris-ai-player/tree/v1.8.0-preview.1) for the latest implementation, including batched reads, event-driven waits and multiplayer fixes. You can reuse individual modules or publish your own fork under the applicable licenses.
+
+## 关于开发 · Development credits
+
 ![AI Developed](https://img.shields.io/badge/AI--Developed-Yes-8A2BE2)
 [![ChatGPT](https://img.shields.io/badge/ChatGPT-OpenAI-10A37F)](https://chatgpt.com/)
 [![Codex](https://img.shields.io/badge/Codex-OpenAI-412991)](https://github.com/codex)
@@ -6,7 +29,7 @@
 **由人类主导，人工智能开发。**
 *Human-directed, AI-developed.*
 
-本项目由 [WDRSJ](https://github.com/WDRSJ) 发起、设计并维护。
+本项目由 [WDRSJ](https://github.com/WDRSJ) 发起、设计并完成初期维护。
 除上游开源代码及第三方依赖外，几乎全部新增代码由人工智能在项目负责人的指导下编写和调试。
 
 特别感谢 [ChatGPT](https://chatgpt.com/) 在架构设计、技术研究、开发规划和问题分析中的贡献，以及 [OpenAI Codex](https://github.com/codex) 在代码编写、功能实现、调试和实机验证中的贡献。
@@ -90,3 +113,9 @@ By open-sourcing Stellaris AI Player, we hope to give back to the community and 
 If you enjoy this project, please consider visiting the original projects and giving them a ⭐ as well.
 
 ---
+
+## 维护者的话 · A note from the author
+
+我想在《群星》里和一个能自己经营帝国的 AI 同局游玩。受个人时间和资金限制，我决定停止主动开发。把源码、实测结果和没解决的问题留在这里，希望下一个有同样想法的人能少走一些弯路。欢迎把它做得更好。
+
+I wanted to play Stellaris alongside an AI that could run its own empire. I’ve stopped active development because my time and budget are limited. I’m sharing the code, test results and known gaps so the next person with the same idea can start further along. I’d love to see what you build.
