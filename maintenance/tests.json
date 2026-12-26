@@ -1,4 +1,7 @@
 [
+  "mcp-server/test/brief-170.mjs",
+  "mcp-server/test/content-170.mjs",
+  "mcp-server/test/wait-170.mjs",
   "mcp-server/test/component-edit.mjs",
   "mcp-server/test/desktop-reconnect.mjs",
   "mcp-server/test/inspect-pages.mjs",

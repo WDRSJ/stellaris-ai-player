@@ -63,6 +63,7 @@ export class LiteSnapshot {
   private readonly terminal: Row[] = [];
   private terminalCount = 0;
   private readonly summary: Row = {};
+  private fence?: { cursor:number;revision:number };
   private failed?: PipeError;
 
   constructor(scope: SnapshotScope) {
@@ -126,6 +127,8 @@ export class LiteSnapshot {
       if (this.total !== undefined && this.total !== page.total_entries) this.warnings.add(key + "_registry_changed");
       this.total = page.total_entries;
     }
+    if (key === "resources" && d.resource_rows_complete === false)
+      this.warnings.add("resource_rows_incomplete");
     if (key === "colonies") {
       requireData(d.colonies_readable === true, "colony registry");
       if (Array.isArray(d.target_diagnostics) && d.target_diagnostics.length) this.warnings.add("unresolved_colony_references");
@@ -159,6 +162,19 @@ export class LiteSnapshot {
     const d = reply.data;
     const key = catalogs.get(method);
     if (key) return this.catalog(key, d);
+    // get_session and get_research_control_state both expose updates.Cursor().
+    // Bracket the whole scan, including the control and species tail. The
+    // mark is a read fence only, never the consumer's acknowledgement.
+    if ((method === "get_session" || method === "get_research_control_state") && uint(d.event_cursor)) {
+      if (this.fence && (d.event_cursor < this.fence.cursor || reply.revision < this.fence.revision)) changed();
+      if (!this.fence) {
+        this.summary.cursor_start = d.event_cursor;
+        this.summary.revision_start = reply.revision;
+      }
+      this.fence = { cursor:d.event_cursor, revision:reply.revision };
+      this.summary.cursor_end = d.event_cursor;
+      this.summary.revision_end = reply.revision;
+    }
     if (method === "get_session") {
       if (!singleplayer(reply) || d.is_human_controlled === true) changed();
       if ("civilization_fingerprint" in d) {
@@ -189,9 +205,6 @@ export class LiteSnapshot {
         requireData(row(a) && text(a.control_mode), "research " + key);
         areas[key] = fields(a, "control_mode", "current_tech_key", "pending_tech_key", "action_state", "submission_state");
       }
-      const phase = this.stage === 1 ? "start" : "end";
-      this.summary["cursor_" + phase] = d.event_cursor;
-      this.summary["revision_" + phase] = reply.revision;
       this.summary.research = areas;
     } else if (method === "get_control_state") {
       if (d.bound !== true) changed();
@@ -243,7 +256,7 @@ export class LiteSnapshot {
         throw failure;
       }
     }
-    return { complete: true, scan: "live_paginated", ...this.summary, counts: { ...this.counts },
+    return { complete: true, scan: "live_paginated", atomic:false, ...this.summary, counts: { ...this.counts },
       orders: { active_count: this.orders.size, active: [...this.orders.values()].slice(0, 12),
         terminal_count: this.terminalCount, terminal: [...this.terminal],
         truncated: this.orders.size > 12 || this.terminalCount > this.terminal.length },

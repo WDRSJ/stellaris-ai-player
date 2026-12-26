@@ -85,6 +85,21 @@ def rules(v):
         (rf"(?:{BUILD}|{prefix})-Setup\.exe", asset_prefix(v) + "-Setup.exe", None),
         (rf"{prefix}-Launcher\.zip", asset_prefix(v) + "-Launcher.zip", None),
     ]
+    for language in ("zh-CN", "en"):
+        fields = [
+            (rf"Stellaris AI Player {TRIPLE}", f"Stellaris AI Player {version}"),
+            (rf"Stellaris {TRIPLE}", f"Stellaris {game}"),
+            (BUILD, build),
+        ]
+        check_version = (rf"{TRIPLE}(?= 的构建号)" if language == "zh-CN" else rf"(?<=for version ){TRIPLE}", version)
+        yield f"docs/Player-Guide.{language}.html", [*fields, check_version,
+            (rf"STELLARIS AI PLAYER　 /　 {TRIPLE}", f"STELLARIS AI PLAYER　 /　 {version}", None),
+            (rf"{prefix}-Setup\.exe", asset_prefix(v) + "-Setup.exe", None),
+        ]
+        if language == "zh-CN":
+            yield "docs/MCP-Quickstart.md", [*fields,check_version]
+        else:
+            yield "docs/MCP-Quickstart-EN.md", fields
     # Optional developer guide, absent from production-only exports.
     if (ROOT / "m56/exchange/README.md").is_file():
         yield "m56/exchange/README.md", [(rf"^# {BUILD} 双端证据采集源码", f"# {build} 双端证据采集源码")]

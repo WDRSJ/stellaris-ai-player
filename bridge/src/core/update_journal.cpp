@@ -149,6 +149,12 @@ std::uint64_t UpdateJournal::Cursor() const {
 json UpdateJournal::Wait(const json& request, std::uint64_t revision, std::uint64_t cursor,
     std::chrono::milliseconds timeout, const std::function<bool()>& connected) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
+    // Subscriptions may need non-urgent edges such as navigation progress.
+    // Let the existing connected-check loop return newly available rows.
+    // Filtering and acknowledgement remain with the scoped MCP consumer.
+    const auto params = request.find("parameters");
+    const bool watch = params != request.end() && params->contains("return_unread") &&
+        params->at("return_unread") == true;
     std::unique_lock lock(mutex_);
     const auto start_day = last_day_;
     const auto reply = [&](std::string_view reason, json batch = json::array(), bool resync = false) {
@@ -219,8 +225,10 @@ json UpdateJournal::Wait(const json& request, std::uint64_t revision, std::uint6
             urgent |= event.at("urgent").get<bool>();
             batch.push_back(event);
         }
-        if (urgent || heartbeat || (first && !batch.empty())) {
-            auto update = reply(heartbeat && !urgent ? (tactical?"tactical_heartbeat":"strategic_heartbeat") : "urgent_event", std::move(batch));
+        if (urgent || heartbeat || ((first || watch) && !batch.empty())) {
+            const char* reason = urgent ? "urgent_event" : heartbeat ? (tactical?"tactical_heartbeat":"strategic_heartbeat")
+                : watch ? "unread_events" : "urgent_event";
+            auto update = reply(reason, std::move(batch));
             if (!heartbeat && !urgent) update["data"]["wake_detail"] = "unread_events";
             return update;
         }

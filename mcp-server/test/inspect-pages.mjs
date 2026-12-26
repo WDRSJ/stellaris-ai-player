@@ -3,6 +3,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerTools } from "../dist/tools.js";
+import { LiteRuntime } from "../dist/lite.js";
+const lite=new LiteRuntime({toolMode:"full"});
 
 const session = {session_id: "sp-inspect", player_id: "observer-sp-inspect"};
 const sample = {
@@ -37,7 +39,7 @@ registerTools(server, {
     return {protocol_version: 1, request_id: "inspect", ...session, country_id: 0, game_date: "2201.01.01",
       revision: 5, status: "ok", data: {...data, build_id: "fixture", session_generation: generation}};
   }
-}, {toolMode: "compact", logEnabled: false});
+}, {toolMode: "compact", logEnabled: false},lite);
 
 function restore(pieces) {
   const page = {};
@@ -75,7 +77,7 @@ try {
   assert.equal(conflict.data.reason, "unknown_operation");
   assert.deepEqual(conflict.data.choices.find(x => x.op === "systems"), {method: "space", op: "systems"});
 
-  let reply = await call({...session, inspect: [{method: "get_star_systems"}, {...detailQuery, track: true}, {method: "fleet", op: "list", params: {role: "science"}}]});
+  let reply = await call({...session, view:"records", inspect: [{method: "get_star_systems"}, {...detailQuery, track: true}, {method: "fleet", op: "list", params: {role: "science"}}]});
   assert.equal(reply.status, "ok", JSON.stringify(reply.data).slice(0,700));
   assert.equal(reply.data.replies[0].rows[0].system_id, 0);
   const summary = reply.data.replies[1];
@@ -85,6 +87,7 @@ try {
   assert.ok(summary.rows[0].menu.some(x => x.tool === "ai_player_navigate" && x.op === "survey" && x.params.fleet_id === 0));
   assert.equal(summary.view_token, undefined);
   const firstToken = reply.data.next_inspect;
+  assert.equal(firstToken.view,"records");
   const wrong = await call({...firstToken, player_id: "observer-sp-other"});
   assert.equal(wrong.data.reason, "inspect_snapshot_unavailable_restart");
 
@@ -96,7 +99,7 @@ try {
     const input = reply.data.next_inspect;
     reply = await call(input);
     if (count === 1) {
-      const replay = await call(input);
+      const replay = await call({inspect_token:input.inspect_token});
       assert.deepEqual(reply.data.replies, replay.data.replies);
     }
     assert.equal(reply.status, "ok");
@@ -131,9 +134,16 @@ try {
   generation = "2";
   const reloaded = await call(firstToken);
   assert.equal(reloaded.data.reason, "inspect_scope_changed_restart");
+  generation="1";
+  lite.resetReadScope();
+  const expired=await call(firstToken);
+  assert.equal(expired.data.reason,"inspect_snapshot_unavailable_restart");
+  const fresh=await call({...session,inspect:[{...detailQuery,since_view:viewToken}]});
+  assert.equal(fresh.data.replies[0].view_reset,"scope_query_or_cache_changed");
   console.log(JSON.stringify({routes: routes.length, originalDetailBytes: Buffer.byteLength(JSON.stringify(sample)),
     pages: pageBytes.length, firstPageBytes: pageBytes[0], largestPageBytes: Math.max(...pageBytes), statusReads,
     menuActions: menu.length, nestedValuesPreserved: true}));
 } finally {
+  lite.close();
   await Promise.all([client.close(), server.close()]);
 }

@@ -22,6 +22,9 @@ public:
     void Sample(std::uintptr_t image, const PlayerManager& players, Json& events,
         Json& snapshot, Clock::time_point now = Clock::now());
     void Decorate(Json& data) const;
+    // Paired event pages need a clock even though the local pause observer
+    // is deliberately disabled in multiplayer. No attribution or local UI.
+    static void SharedReading(std::uintptr_t image, Json& data);
 
 private:
     Json fields_;

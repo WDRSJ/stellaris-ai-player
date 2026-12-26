@@ -164,6 +164,11 @@ export function attentionLinks<T extends {status:string;data:Row;session_id?:str
         method="get_pending_events";
         parameters={event_instance_id:e.event_instance_id};
       }
+    }else if((e.event==="research_completed"||e.event==="research_slot_idle"||e.event==="research_cancelled")&&
+             (e.area==="physics"||e.area==="society"||e.area==="engineering")){
+      // Current cards are a new observation. Never infer eligibility from
+      // the completed tech, and collapse same-area completion + idle edges.
+      method="get_research";parameters={area:e.area,limit:3};
     }else if(e.event==="diplomatic_proposal"||e.event==="peace_offered"){
       method="get_diplomatic_offers";
       if(id(e.actor_id))parameters.actor_id=e.actor_id;

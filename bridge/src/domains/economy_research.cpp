@@ -92,8 +92,9 @@ using Amount = std::int64_t;
 using Ptr = std::uintptr_t;
 constexpr auto ResourceDatabase = sdk::glob::TGameDatabase_CStrategicResourceDatabase_pInstance;
 
+constexpr Amount ResourceScale=100000;
 Json ResourceValue(std::optional<Amount> value) {
-    return value ? Json(*value / 100000.0) : Json(nullptr);
+    return value ? Json(*value / static_cast<double>(ResourceScale)) : Json(nullptr);
 }
 
 std::optional<Amount> ResourceAmount(Ptr table, std::uint32_t index) {
@@ -208,7 +209,7 @@ Json Economy(std::uintptr_t base, std::uintptr_t country, std::uint32_t country_
                               {"capacity", FixedPoint(country + country_fields::starbase_capacity)}}},
         {"naval_capacity_used", FixedPoint(country + country_fields::used_naval_capacity)},
         {"naval_capacity",ReadNavalCapacity(base,country,country_id)},
-        {"resource_rows_complete", rows.size() == page.end - page.begin},
+        {"raw_scale", ResourceScale}, {"resource_rows_complete", rows.size() == page.end - page.begin},
         {"resources", std::move(rows)}, {"page", page.Metadata()}};
     if (!tables.StillCurrent()) return nullptr;
     return result;

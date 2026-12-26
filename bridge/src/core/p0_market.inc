@@ -267,7 +267,7 @@ bool decode(Ptr cmd,Record& r){
     r.method="set_domain_control";r.args=std::move(p);
     return true;
 }
-bool prepare(Id c,const J& p,Ptr& out,J& details){
+bool prepare(Id c,J& p,Ptr& out,J& details){
     auto k=kind(p);
     Book b;
     auto fail=[&](const char* why){details["reason"]=why;return false;};
@@ -279,6 +279,19 @@ bool prepare(Id c,const J& p,Ptr& out,J& details){
         const auto id=num(p,"trade_id");
         if(!b.monthly(orders)||!orders.contains(id))return fail("own_monthly_trade_not_found");
         m=orders.at(id);
+        // Optional assertions from an exact monthly quote are checked against
+        // the current order on the game thread, then omitted from the native
+        // payload. This command can change the amount/price, never its side.
+        if(p.contains("resource_key")||p.contains("trade_side")||p.contains("currency_key")){
+            if((p.contains("resource_key")&&p.at("resource_key")!=engine::DefinitionKey(m.trade.resource))||
+               (p.contains("trade_side")&&p.at("trade_side")!=sides[m.trade.side])||
+               (p.contains("currency_key")&&p.at("currency_key")!=b.currency)){
+                details["current_trade"]=describe(m);
+                details["currency_key"]=b.currency;
+                return fail("monthly_trade_identity_mismatch");
+            }
+            p.erase("resource_key");p.erase("trade_side");p.erase("currency_key");
+        }
     }else{
         auto side=p.value("trade_side","");
         if(side!="buy"&&side!="sell")return fail("invalid_trade_side");
@@ -428,7 +441,7 @@ J page(Id c,const J& p,bool single){
     }
     const bool monthlyPreview=p.contains("amount");
     const bool exact=tradeId!=InvalidId;
-    if(exact&&(offset||!key.empty()||!side.empty()))return fail("use_exact_monthly_trade_id_alone");
+    if(exact&&offset)return fail("exact_monthly_trade_requires_offset_zero");
     if((view=="monthly"&&(p.contains("multiplier")||(monthlyPreview&&!exact)))||
        (monthlyPreview&&(p.contains("multiplier")||(!exact&&(key.empty()||side.empty()))))||(!monthlyPreview&&p.contains("price")))
         return fail("monthly_quote_requires_resource_side_amount_without_multiplier");
@@ -482,7 +495,10 @@ J page(Id c,const J& p,bool single){
     if(monthlyRead)for(const auto& [id,m]:own){
         if(exact&&id!=tradeId)continue;
         auto row=describe(m);
-        if((!key.empty()&&row.at("resource_key")!=key)||(!side.empty()&&row.at("trade_side")!=side))continue;
+        if((!key.empty()&&row.at("resource_key")!=key)||(!side.empty()&&row.at("trade_side")!=side)){
+            if(exact)return fail("monthly_trade_identity_mismatch");
+            continue;
+        }
         if(orderCount++<offset||monthly.size()>=limit)continue;
         row["remove_arguments"]={{"action","monthly_trade_remove"},{"trade_id",id}};
         row["price_condition"]=!m.price?"none":m.trade.side?"minimum_per_unit":"maximum_per_unit";

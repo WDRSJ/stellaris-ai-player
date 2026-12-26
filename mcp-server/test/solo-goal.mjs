@@ -5,10 +5,18 @@ import {test} from "node:test";
 import {join} from "node:path";
 import {mkdirSync,mkdtempSync} from "node:fs";
 import {registerTools,pausedContinuation} from "../dist/tools.js";
+import {dependencyMet} from "../dist/batch-orders.js";
 import {buildId} from "../dist/protocol.js";
 import {LiteRuntime} from "../dist/lite.js";
 import {Continuity} from "../dist/continuity.js";
 import {bounded,frontMatter,briefRead,resultScope,READ_BUDGET} from "../dist/response-page.js";
+test("confirmed execution cannot release a dependency queued for delivery or from a previous control",()=>{
+ const op={operation_phase:"completed",operation_confirmed:true,execution_verified:true,control_version:5};
+ assert.equal(dependencyMet(op,5),true);
+ for(const extra of [{execution_verified:false},{prior_pair:true},{control_version:4},{lifecycle_phase:"queued"},
+                     {execution_stage:"dual_queue_confirmed"},{completion_confirmed:false},{partial_execution:true}])
+   assert.equal(dependencyMet({...op,...extra},5),false);
+});
 test("brief survey preserves observed attribution without guessing missing evidence",()=>{
   for(const evidence of [
     {ship_contribution_confirmed:false,ship_seen_at_target:false,confirmed_scan_order_id:null},
@@ -65,6 +73,8 @@ function harness(mode){
      };
      if(method===(state.delay??"queue_construction")&&state.before){state.before.resolve();await state.resume.promise;}
      args.beforeSend?.();
+     const override=state.intercept?.(method,args);
+     if(override)return override;
      if(args.changesState){
        state.writes.push([method,args.operationId,args.parameters]);
        if(method==="observe_empire"){
@@ -333,6 +343,235 @@ for(const mode of ["compact","full"]){
    assert.equal((await h.call("execute_batch",{...scope,queries:[{method:"get_identity",operation_id:"hold"}]})).status,"batch_stopped");
    assert.equal((await h.call("execute_batch",{...scope,queries:[{method:"get_planet_build_options"}]})).status,"batch_stopped");
  });
+ test(mode+" decision reads share a native observation, preserve partial results and reset when the observer changes",async()=>{
+   const h=harness(mode);await h.start();
+   let value=0,rev=7,partial=false;
+   h.intercept=m=>m==="get_status"?{...session({alerts:[{id:0,status:"running",amount:value,details:"s".repeat(180)}],has_more:partial}),revision:rev}:undefined;
+   const request={...scope,view:"decision",track:true,queries:[
+     {method:"get_status",tag:"alerts"},{method:"ai_player_get_status",tag:"again"},
+     {method:"research",op:"cards",params:{area:"physics"}},
+     {method:"get_diplomacy"},{method:"set_research",params:{area:"physics"}},
+     {method:"get_status",params:{player_id:"another"}}]};
+   const first=await h.call("execute_batch",request);
+   assert.equal(first.status,"ok");
+   assert.equal(first.country_id,0);
+   assert.equal(first.mixed_revisions,true);
+   assert.equal(first.results[0].data.alerts[0].amount,0);
+   assert.equal(first.results[1].same_as_index,0);
+   assert.equal(h.reads.filter(([k])=>k==="get_status").length,1);
+   assert.equal(first.results[2].data.areas.engineering,undefined);
+   assert.equal(first.results[3].status,"permission_denied");
+   assert.equal(first.results[4].reason,"scoped_domain_read_required");
+   assert.equal(first.results[5].reason,"nested_identity_forbidden");
+   const again=()=>h.call("execute_batch",{...request,since_view:first.view_token});
+   assert.equal((await again()).results[0].unchanged,true);
+   value=1;rev++;
+   const updated=await again();
+   assert.deepEqual(updated.results[0].changes,[{path:["alerts",0,"amount"],value:1}]);
+   assert.deepEqual(first.tracked_indices,[0,2]);
+   const repeat=await h.call("execute_batch",{...scope,since_view:first.view_token,read_index:0});
+   assert.deepEqual(repeat.results[0].changes,updated.results[0].changes);
+   const refresh=await h.call("execute_batch",{...scope,view:"records",refresh_view:first.view_token,read_index:0});
+   assert.equal(refresh.results[0].data.alerts[0].amount,1);
+   assert.equal((await h.call("execute_batch",{...scope,since_view:first.view_token,read_index:5})).data.reason,"read_index_not_tracked");
+   assert.equal((await h.call("execute_batch",{...scope,session_id:"other",refresh_view:first.view_token})).data.reason,
+     "view_unavailable_restart_queries");
+   partial=true;
+   assert.equal((await again()).results[0].reset,"incomplete_range");
+   partial=false;rev=1;
+   assert.equal((await again()).results[0].reset,"scope_or_time_changed");
+   h.lite.resetReadScope();rev=9;
+   assert.equal((await h.call("execute_batch",{...scope,since_view:first.view_token})).data.reason,"view_unavailable_restart_queries");
+   assert.equal((await again()).results[0].reset,"baseline_unavailable");
+   assert.ok(!h.writes.some(([m])=>m==="set_research"));
+ });
+ test(mode+" resume keeps its original ID list but always reads fresh receipts, also inside a read batch",async()=>{
+   const h=harness(mode);await h.start();
+   const ids=Array.from({length:10},(_,n)=>"paid-"+n);
+   let done=false;
+   h.intercept=(m,a)=>{
+     if(m!=="get_control_state")return;
+     const id=a.parameters.operation_id;
+     return session(id?{operations:[{operation_id:id,method:"queue_construction",status:done?"completed":"queued",
+       operation_phase:done?"completed":"accepted",completion_confirmed:done}]}:
+       {unresolved_operations:ids.map(operation_id=>({operation_id})),operations:[]});
+   };
+   const read=params=>h.call(mode==="full"?"get_control_state":"control",{...scope,...(mode==="full"?{}:{op:"state"}),...params});
+   const head=await read({resume_orders:true});
+   assert.equal(head.data.results.length,8);
+   const next=head.data.next_receipt.params;
+   ids.shift();done=true;
+   const tail=await read(next);
+   assert.deepEqual(tail.data.results.map(x=>x.operation_id),["paid-8","paid-9"]);
+   assert.ok(tail.data.results.every(x=>x.completion_confirmed));
+   const page=await h.call("execute_batch",{...scope,view:"decision",queries:[{method:"get_identity"},
+     {method:"control",op:"state",params:{operation_ids:["paid-8"]}}]});
+   assert.equal(page.status,"ok");
+   assert.equal(page.results[1].data.results[0].operation_id,"paid-8");
+   h.lite.resetReadScope();
+   assert.equal((await read(next)).data.reason,"order_cursor_expired_or_scope_changed");
+ });
+ test(mode+" event cursors retain both samples in a decision batch and cannot confirm a waiting page",async()=>{
+   const h=harness(mode);await h.start();
+   let date=6;
+   h.intercept=m=>{
+     if(m==="get_changes")return session({revision:5,updates:[],needs_full_snapshot:false,
+       snapshot:{open_player_events:{items:[{event_instance_id:0}]}}});
+     if(m==="get_events")return {...session({next_offset:null,events:[{event_instance_id:0}]}),revision:date};
+   };
+   const ask=params=>h.call("execute_batch",{...scope,view:"records",track:true,queries:[{method:"get_events",params}]});
+   const page=(await ask({limit:3})).results[0];
+   assert.equal(page.data.event_cursor.revision,5);
+   assert.equal(page.data.event_baseline_revision,5);
+   assert.equal(page.revision,6);
+   assert.equal(page.partial,true);
+   assert.equal(page.data.events[0].event_instance_id,0);
+   const journal=await ask({event_cursor:page.data.event_cursor});
+   assert.equal(journal.session_generation,"1");
+   assert.equal(journal.results[0].data.journal_available,true);
+   assert.equal(journal.results[0].data.needs_full_snapshot,false);
+   assert.ok(!h.reads.some(([name])=>name==="wait_for_update"));
+   date=4;
+   assert.equal((await ask({})).status,"session_changed");
+ });
+ test(mode+" building options resolve an occupied slot afresh, never infer an empty slot or alter orders",async()=>{
+   const h=harness(mode);await h.start();
+   const zones=[];
+   let zone=0;
+   h.intercept=(m,q)=>{
+     if(m==="get_planets"){
+       assert.equal(q.parameters.section,"zones");
+       assert.equal(q.parameters.zone_slot_id,0);
+       return session({available:true,planet_id:0,colony_id:1,section:"zones",offset:0,limit:16,next_offset:null,
+         rows:[{planet_id:0,zone_slot_id:0,occupied:zone!==null,zone_id:zone}]});
+     }
+     if(m==="get_planet_build_options"){
+       assert.equal(q.parameters.zone_slot_id,undefined);
+       zones.push(q.parameters.zone_id);
+       return session({planet_id:0,options:[]});
+     }
+   };
+   const params={planet_id:0,construction_type:"building",zone_slot_id:0};
+   const read=()=>h.call("execute_batch",{...scope,view:"decision",queries:[{method:"get_planet_build_options",params}]});
+   const row=(await read()).results[0];
+   assert.equal(row.status,"ok",JSON.stringify(row));
+   assert.equal(row.data.zone_lookup.zone_id,0);
+   zone=12;
+   assert.equal((await read()).results[0].data.zone_lookup.zone_id,12);
+   zone=null;
+   assert.equal((await read()).results[0].reason,"zone_slot_empty");
+   assert.deepEqual(zones,[0,12]);
+ });
+ test(mode+" ordered business submission uses original receipts after interruption; no implicit Hold",async()=>{
+   const h=harness(mode);await h.start();
+   const receipts=new Map(),sent=[];
+   h.intercept=(m,a)=>{
+     if(m==="get_control_state"&&a.parameters.operation_id){
+       const row=receipts.get(a.parameters.operation_id);
+       return session({operation_count:row?1:0,operations:row?[row]:[]});
+     }
+     if(m!=="queue_construction")return;
+     sent.push(a.operationId);
+     const row={method:m,operation_id:a.operationId,operation_phase:"accepted",operation_confirmed:false,submitted:true,status:"queued"};
+     receipts.set(a.operationId,row);
+     return session(row,"queued");
+   };
+   const build=id=>({operation_id:id,method:"queue_construction",params:{planet_id:0,construction_type:"district",construction_key:"farm",commit:true}});
+   const q={...scope,batch_id:"planning",orders:[build("one"),{...build("two"),after:["one"]},
+     {method:"set_empire_control_mode",operation_id:"hold2",params:{mode:"native"}},build("third")]};
+   const r=await h.call("submit_orders",q);
+   assert.deepEqual(sent,["one","third"]);
+   assert.equal(r.data.results[1].reason,"awaiting_confirmed_predecessor");
+   assert.equal(r.data.results[2].reason,"business_order_required");
+   const read=ids=>h.call(mode==="full"?"get_control_state":"control",{...scope,...(mode==="full"?{}:{op:"state"}),...ids});
+   const original=await read({batch_id:"planning"});
+   assert.equal(original.data.results.length,2);
+   assert.equal(original.data.results[0].operation_phase,"accepted");
+   Object.assign(receipts.get("one"),{operation_phase:"completed",operation_confirmed:true,status:"completed"});
+   const second=await h.call("submit_orders",q);
+   assert.equal(second.data.results[0].readback_only,true);
+   assert.deepEqual(sent,["one","third","two"]);
+   receipts.delete("third");
+   h.restart();
+   const retry=await h.call("submit_orders",q);
+   assert.equal(retry.data.results[3].status,"outcome_unknown");
+   const check=await read({operation_ids:["third"]});
+   assert.equal(check.data.results[0].do_not_retry,true);
+   assert.deepEqual(sent,["one","third","two"]);
+   receipts.set("unrelated",{...receipts.get("one"),operation_id:"unrelated"});
+   const conflict=await h.call("submit_orders",{...q,orders:[build("unrelated"),{...build("child"),after:["unrelated"]}]});
+   assert.equal(conflict.data.results[1].reason,"awaiting_confirmed_predecessor");
+   const wrong={...build("bad"),params:{...build("bad").params,building_id:42}};
+   const refused=await h.call("submit_orders",{...q,orders:[wrong]});
+   assert.equal(refused.data.results[0].submitted,false);
+   h.restart();
+   const again=(await read({operation_ids:["bad"]})).data.results[0];
+   assert.equal(again.status,"invalid_request");
+   assert.equal(again.reason,"upgrade_building_fields_mismatch");
+   assert.deepEqual(sent,["one","third","two"]);
+ });
+ test(mode+" a same-writer submission with unknown effect keeps independent orders available",async()=>{
+   const h=harness(mode);await h.start();
+   const sent=[];
+   h.intercept=(m,q)=>{
+     if(m==="get_control_state"&&q.parameters.operation_id)return session({operation_count:0,operations:[]});
+     if(m==="queue_construction"){
+       sent.push(q.operationId);
+       const uncertain=q.operationId==="a"||q.operationId==="unknown";
+       return session({operation_id:q.operationId,submitted:q.operationId==="unknown"?null:true,
+         operation_confirmed:false,do_not_retry:uncertain},uncertain?"outcome_unknown":"queued");
+     }
+   };
+   const build=operation_id=>({method:"queue_construction",operation_id,params:{planet_id:0,construction_type:"district",construction_key:"farm",commit:true}});
+   const r=await h.call("submit_orders",{...scope,batch_id:"parallel",orders:[build("a"),
+      {...build("b"),after:["a"]},build("c"),build("unknown"),build("never")]});
+   assert.equal(r.data.results[0].status,"outcome_unknown");
+   assert.equal(r.data.results[0].submitted,true);
+   assert.equal(r.data.results[0].do_not_retry,true);
+   assert.equal(r.data.results[1].reason,"awaiting_confirmed_predecessor");
+   assert.deepEqual(sent,["a","c","unknown"]);
+   assert.deepEqual(r.data.not_attempted,["never"]);
+   assert.equal(r.status,"batch_stopped");
+ });
+ test(mode+" preflight loss stops the batch and preserves proof that no order was sent across a restart",async()=>{
+   const h=harness(mode);await h.start();
+   const sent=[];
+   h.intercept=(m,q)=>{
+     if(m==="get_control_state"&&q.parameters.operation_id)return session({operation_count:0,operations:[]});
+     if(m==="queue_construction")sent.push(q.operationId);
+   };
+   const build=operation_id=>({method:"queue_construction",operation_id,params:{planet_id:0,construction_type:"district",construction_key:"farm",commit:true}});
+   h.overrideSession={writes_allowed:false};
+   const failed=await h.call("submit_orders",{...scope,batch_id:"frozen",orders:[build("f1"),build("f2")]});
+   assert.equal(failed.status,"batch_stopped");
+   assert.deepEqual(failed.data.not_attempted,["f2"]);
+   const row=failed.data.results[0];
+   assert.equal(row.status,"session_changed");
+   assert.equal(row.reason,"writes_unavailable");
+   assert.equal(row.submitted,false);
+   h.overrideSession=undefined;
+   h.restart();
+   const read=await h.call(mode==="full"?"get_control_state":"control",{...scope,...(mode==="full"?{}:{op:"state"}),batch_id:"frozen"});
+   assert.equal(read.data.results.length,1);
+   assert.equal(read.data.results[0].status,row.status);
+   assert.equal(read.data.results[0].reason,row.reason);
+   assert.equal(read.data.results[0].submitted,false);
+   assert.deepEqual(sent,[]);
+ });
+ test(mode+" SP diplomacy accepts a redundant paired confirmation without inferring commit or changing targets",async()=>{
+   const h=harness(mode);await h.start();
+   let sent;
+   h.intercept=(m,q)=>{
+     if(m==="propose_diplomatic_action"){
+       sent=q.parameters;
+       return session({operation_id:q.operationId,submitted:true},"submitted");
+     }
+   };
+   const args={action:"action_improve_relation",target_country_id:44,envoy_id:12};
+   const response=await h.call("propose_diplomatic_action",{...scope,...args,operation_id:"offer",confirm:true});
+   assert.equal(response.status,"submitted");
+   assert.deepEqual(sent,args);
+ });
  test(mode+" redundant ordinary SP commit cannot upgrade an unspecified building",async()=>{
    const h=harness(mode);await h.start();
    const req={...scope,planet_id:0,construction_type:"district",construction_key:"farm",commit:true,operation_id:"d1"};
@@ -571,6 +810,10 @@ for(const mode of ["compact","full"]){
    assert.equal(calls.length,1);
    assert.equal(calls[0].since_revision,5);
    assert.equal(calls[0].event_cursor,4);
+   const formatted=await call({next_wait:original,view:"records"});
+   assert.equal(formatted.data.next_wait.view,"records");
+   assert.deepEqual(formatted.data.events,page.data.events);
+   assert.equal(formatted.data.confirmation_advanced,false);
    const retry=await call({...scope,level:"L0",since_revision:8,event_cursor:4});
    assert.equal(retry.data.response_retry,true);
    assert.equal(retry.data.confirmation_advanced,false);
@@ -585,7 +828,8 @@ for(const mode of ["compact","full"]){
    assert.equal(other.status,"resync_required");
    assert.equal(other.data.confirmation_advanced,false);
    assert.equal(calls.length,1);
-   const ack=await call({wait_token:page.data.next_wait.wait_token});
+   const ack=await call({next_wait:formatted.data.next_wait});
+   assert.equal(ack.data.next_wait.view,"records");
    assert.equal(ack.data.confirmation_advanced,true);
    assert.equal(calls[1].timeout_ms,1000);
    assert.equal(calls[1].since_revision,8);

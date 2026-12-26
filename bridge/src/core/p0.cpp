@@ -1,4 +1,5 @@
 #include "core/p0.hpp"
+#include "core/game_clock.hpp"
 #include "core/p0_effects.hpp"
 #include "core/steam_pair.hpp"
 #include "core/p0_control.hpp"
@@ -639,6 +640,10 @@ J request(Ptr image,const std::string& session,const J& req,Operations& ledger,c
 #endif
     auto data=round.route(ledger,req,now,counts(),[writer]{return authority::Live(writer);},true);
 #ifdef M56_PRODUCTION
+    // Host-local readback only. The paired journal, Steam payloads and
+    // deterministic command boundaries must never depend on this sample.
+    if(method=="get_control_state"&&yes(args,"p0_events")&&data.value("status","")=="ok")
+        GameClock::SharedReading(image,data);
     if(method=="get_control_state"&&round.linked(now)&&hostUser&&peerUser)
         ledger.priorPairIds(data);
     if(releasedBeforeRequest&&!round.releaseOK)automatic::requestCheckpoint();

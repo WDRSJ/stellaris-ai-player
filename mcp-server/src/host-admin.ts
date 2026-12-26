@@ -6,6 +6,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { layout, responseView } from "./decision-text.js";
 import { READ_BUDGET } from "./response-page.js";
 import { buildId } from "./protocol.js";
 import type { PipeClient } from "./pipe-client.js";
@@ -95,7 +96,7 @@ function command(q:Args):unknown[]{
       const {days,until_date,game_speed,max_seconds}=q;
       return [op,JSON.stringify({days,until_date,game_speed,max_seconds}),id];
     }
-    case "pause":only("paused");return [op,need(q.paused,"paused")?"on":"off",id];
+    case "pause":only("paused");return [op,q.paused===false?"off":"on",id];
     case "speed":only("game_speed");return [op,String(need(q.game_speed,"game_speed")),id];
     case "save":only("name");return [op,need(q.name,"name"),id];
     case "load":only("campaign","file");return [op,need(q.campaign,"campaign"),file(),id];
@@ -155,15 +156,16 @@ function bound(body:Row,scope?:string,process?:string):Row{
   parts.set(token,part);
   return fragment(token,part,0);
 }
-function response(body:Row){
+function hostResult(body:Row){
   return {content:[{type:"text" as const,text:JSON.stringify(body)}],structuredContent:body,
     isError:!["ok","pending","operation_pending"].includes(String(body.status))};
 }
 export function registerHost(server:McpServer,client:PipeClient){
   server.registerTool("ai_player_host_session",{
-    description:"Local main menu or single-player host only. Independent of empire control. Begin with state. Writes need current host_scope, fresh operation_id and commit=true. run_until can change the local SP clock. Give days or until_date, optionally game_speed and max_seconds. Already pending events leave time unchanged. Otherwise it stops on attention, date, pause or the time limit. For uncertain outcomes use operation then recover with the ORIGINAL ID. Load uses an isolated copy. Preset edits create isolated revisions. For part_token continue via page with next_offset.",
-    inputSchema:input,annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false},
-  },async(args,{signal})=>{
+    description:"Local main menu or single-player host only. Independent of empire control. Begin with state. Writes need current host_scope, fresh operation_id and commit=true. op=pause pauses by default. Resume requires op=pause, paused=false. Omit paused on run_until. run_until can change the local SP clock. Give days or until_date, optionally game_speed and max_seconds. Already pending events leave time unchanged. Otherwise it stops on attention, date, pause or the time limit. For uncertain outcomes use operation then recover with the ORIGINAL ID. Load uses an isolated copy. Preset edits create isolated revisions. For part_token continue via page with next_offset.",
+    inputSchema:input.extend({view:responseView}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false},
+  },async({view,...args},{signal})=>{
+    const response=(body:Row)=>layout(hostResult(body),view);
     let scoped:string|undefined,owner:string|undefined;
     let pending=false;
     try{
@@ -203,7 +205,11 @@ export function registerHost(server:McpServer,client:PipeClient){
         ?error.status:signal.aborted?"cancelled":"invalid_request";
       return response({status:uncertain?"outcome_unknown":transport,reason,
         operation_id:args.operation_id,submitted:uncertain?null:false,
-        ...(uncertain?{do_not_retry:true,lookup:"operation"}:{})});
+        ...(uncertain?{do_not_retry:true,lookup:"operation"}:
+          reason==="operation_id_conflict"?{lookup:"operation",do_not_retry:true}:
+          reason==="host_write_requires_scope_operation_id_and_commit"?{missing:["host_scope","operation_id","commit"].filter(k=>!(args as Row)[k])}:
+          reason==="unexpected_host_parameters"&&args.op==="run_until"?
+            {allowed:["op","operation_id","host_scope","commit","days","until_date","game_speed","max_seconds"],choose_one:["days","until_date"]}:{})});
     }
   });
 }

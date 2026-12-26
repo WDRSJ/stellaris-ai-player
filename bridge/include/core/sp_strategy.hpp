@@ -61,7 +61,7 @@ inline void sync(bool single,Generation epoch,Id id) noexcept {
     const auto b=binding.load();
     if(b&&(!single||epoch!=b->epoch||(enabled.load()&&id!=b->country)||!b->current()))reset();
 }
-std::shared_ptr<const Binding> prepare(Ptr base,Id country,Generation epoch);
+const char* bindingIssue(Ptr base,Id country,Generation epoch,std::shared_ptr<const Binding>* prepared);
 bool acquire(const std::shared_ptr<const Binding>& prepared) noexcept;
 inline nlohmann::json status(Id id) {
     const auto b=binding.load();

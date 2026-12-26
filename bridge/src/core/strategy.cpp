@@ -640,27 +640,33 @@ void remove() noexcept {
 }
 
 namespace ai_player::m56::solo {
-std::shared_ptr<const Binding> prepare(Ptr base,Id country,Generation epoch){
-    if(!base||!epoch||country==engine::InvalidId||!strategy::available())return {};
-    auto b=std::make_shared<Binding>(Binding{base,engine::Pointer(base+sdk::glob::g_CurrentGameState),
-        engine::Pointer(base+sdk::glob::g_CurrentInGameIdler),country,epoch});
-    if(!b->current())return {};
+const char* bindingIssue(Ptr base,Id country,Generation epoch,std::shared_ptr<const Binding>* prepared){
+    if(!base||!epoch||country==engine::InvalidId||!strategy::available())return "strategy_binding";
+    // A read-only inspection must not allocate a control sequence, register a
+    // candidate or alter the native AI scheduler. Use the same checks at Hold.
+    const Binding b{base,engine::Pointer(base+sdk::glob::g_CurrentGameState),
+        engine::Pointer(base+sdk::glob::g_CurrentInGameIdler),country,epoch,0,{}};
+    if(!b.current())return "strategy_binding";
     const auto actor=engine::Resolve(base,sdk::db::CCountry,sdk::rt::CCountry_id,country);
     const auto ai=engine::Pointer(actor+0x1fa8);
     std::uint8_t gathering{},scheduled{},busy{};
     Id id{},n{};
     if(!actor||!ai||engine::Pointer(ai)!=base+0x25bf310||engine::Pointer(ai+0x380)!=base+0x25bf3a8||
-       engine::Pointer(ai+0x320)!=actor||!engine::Read(ai+0x3a0,id)||id!=country||
-       !engine::Read(ai+0x378,scheduled)||scheduled!=1||!engine::Read(base+0x2a357d0,gathering)||!gathering||
-       !engine::Read(b->idler+sdk::rt::CInGameIdler_busy,busy)||busy||
-       !engine::Read(b->state+0x35c,n)||!n||n>65536)return {};
-    const auto refs=engine::Pointer(b->state+0x350);
-    if(!refs)return {};
+       engine::Pointer(ai+0x320)!=actor||!engine::Read(ai+0x3a0,id)||id!=country)return "strategy_controller";
+    if(!engine::Read(ai+0x378,scheduled)||scheduled!=1)return "strategy_country_not_scheduled";
+    if(!engine::Read(base+0x2a357d0,gathering)||!gathering)return "strategy_scheduler_not_ready";
+    if(!engine::Read(b.idler+sdk::rt::CInGameIdler_busy,busy)||busy)return "fleet_frame";
+    if(!engine::Read(b.state+0x35c,n)||!n||n>65536)return "strategy_roster";
+    const auto refs=engine::Pointer(b.state+0x350);
+    if(!refs)return "strategy_roster";
     for(Id i=0;i<n;++i){
-        if(!engine::Read(refs+i*sizeof(Id),id))return {};
-        if(id==country)return b;
+        if(!engine::Read(refs+i*sizeof(Id),id))return "strategy_roster";
+        if(id==country){
+            if(prepared)*prepared=std::make_shared<Binding>(Binding{base,b.state,b.idler,country,epoch});
+            return nullptr;
+        }
     }
-    return {};
+    return "strategy_country_not_scheduled";
 }
 bool acquire(const std::shared_ptr<const Binding>& prepared) noexcept {
     if(!prepared||!prepared->current()||!strategy::available())return false;

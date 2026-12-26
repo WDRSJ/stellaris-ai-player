@@ -14,6 +14,8 @@ GitHub Desktop 和 Codex 打开同一仓库。用 Desktop 的 Fetch origin 和 P
 
 ## 发行
 
+本地打包使用 Chrome 或 Edge 在独立的无头进程中生成中英文 PDF，也可设置进程环境变量 `CHROME_BIN` 指定浏览器。玩家无需安装此构建依赖。手册和 MCP 快速接入说明的源文件在 `docs/`。填写 `maintenance/changes.json` 时把 `target` 设为本次版本，`base` 设为上一发行版，避免本地缺标签时漏掉手写说明。
+
 1. 可在 maintenance/changes.json 填写上版号和中英变更对。没有本轮条目时，完整 Git 仓库按上一个版本标签与本次提交间的模块差异生成双语摘要。执行 `./maintain.ps1 Version -Version x.y.z`，新游戏目标才加 -Game x.y.z。日期构建号自动生成，也可用 -BuildId 指定。检查通过后运行默认构建。直接改 version.json 时用 `python -B maintenance/version.py sync` 同步受管字段。
 2. 在 Desktop 审阅源码与工作流，按 AGENTS.md 署名并推至 main。PR 只运行构建。main 成功且版本从未打标或建立草稿时，GitHub Actions 自动创建指向本次提交的草稿。也可手动选择 Actions 中的 draft。只读构建作业不持有发行权限，草稿作业只使用 GitHub 内置令牌。无须另建 PAT。
 3. 审阅双语说明和附件，填写真实测试范围。发布前若 main 又变动，旧草稿仍指向原提交，检查目标后决定是否另起版本。只由维护者在 GitHub 点 Publish。回退从 Releases 取同版或旧版安装包，按[安装说明](m56/unified/README.zh-CN.md)操作。

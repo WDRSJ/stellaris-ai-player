@@ -367,6 +367,7 @@ def public_sources():
     paths.update(meta)
     paths.update({"AGENTS.md", "README.md", "version.json", "maintain.ps1", "MAINTENANCE.md",
                   "docs/Player-Guide.zh-CN.html", "docs/Player-Guide.en.html",
+                  "docs/MCP-Quickstart.md", "docs/MCP-Quickstart-EN.md", "maintenance/guides.py",
                   "maintenance/version.py", "maintenance/compat.py", "maintenance/COMPAT.md",
                   "maintenance/regression.py", "maintenance/tests.json", "maintenance/live.py",
                   "maintenance/release.py", "maintenance/clean.py", "maintenance/changes.json"})
@@ -497,7 +498,7 @@ def discover(installed, env, build, mode, *, current=True):
                 child.kill()
 
 
-def validate(root, files, build, previous_zip):
+def validate(root, files, build, previous_zip, setup):
     env = environment(root)
     plugins = root / "plugins"
     installed = plugins / PLUGIN
@@ -505,9 +506,13 @@ def validate(root, files, build, previous_zip):
     check("STL_PLUGINS_DIR" in (LAUNCHER / "docs/SITE.md").read_text("utf8"), "no documented plugin isolation")
     check(b"STL_PLUGINS_DIR" in launcher.read_bytes(), "launcher lacks isolation")
 
+    def execute(*args):
+        return subprocess.run(args, cwd=root, env=env, stdin=subprocess.DEVNULL, timeout=110,
+                              capture_output=True, encoding="mbcs" if args[0] == setup else "utf8", errors="replace",
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
     def run(*args):
-        result = subprocess.run(args, cwd=root, env=env, stdin=subprocess.DEVNULL, timeout=110,
-                                capture_output=True, encoding="utf8", errors="replace")
+        result = execute(*args)
         check(result.returncode == 0, (result.stdout + result.stderr)[-1500:])
         return result.stdout.strip()
 
@@ -534,10 +539,20 @@ def validate(root, files, build, previous_zip):
         previous = {x.relative_to(prior).as_posix():x.read_bytes() for x in filelist(prior)}
         check(json.loads(previous["stl-plugin.json"])["id"] == PLUGIN, "wrong previous plugin")
 
-    def install(source):
+    retries = []
+
+    def install(source, expected=None):
         check(source.resolve() in (current, prior) and (source / "stl-plugin.json").is_file(), source)
         check(installed.resolve().parent == plugins and plugins.resolve().parent == root, "unexpected target")
-        msg = run(launcher, "plugin", "install", source)
+        proc = execute(launcher, "plugin", "install", source)
+        if proc.returncode and expected is not None and "a file in it is in use" in proc.stderr and "nothing was changed" in proc.stderr:
+            # Windows can briefly retain an image handle after Node has exited.
+            # Retry once, only after proving the previous installation is intact.
+            verify(expected)
+            retries.append(source.parent.name)
+            proc = execute(launcher, "plugin", "install", source)
+        check(proc.returncode == 0, (proc.stdout + proc.stderr)[-1500:])
+        msg = proc.stdout.strip()
         check(str(installed).casefold() in msg.casefold(), msg)
         return msg.splitlines()[0].split(" (")[0].split(" into ")[0]
 
@@ -563,7 +578,7 @@ def validate(root, files, build, previous_zip):
     settings_path.write_bytes(settings)
     (installed / "logs").mkdir(exist_ok=True)
     (installed / "logs/retained.txt").write_bytes(b"preserved")
-    actions.append(install(current))
+    actions.append(install(current, previous if previous_zip else files))
     verify(files)
     node = installed / "runtime/node.exe"
     exported = run(node, "--input-type=module", "--eval",
@@ -588,7 +603,18 @@ def validate(root, files, build, previous_zip):
           and patch.read_text("utf8") == "[]\n", "invalid DSH connection")
     runtime = run(node, "--version")
     if previous_zip:
-        actions.append(install(prior))
+        actions.append(install(prior, files))
+        verify(previous)
+        # Exercise the bundled installer and its own backups in the same marked
+        # sandbox. Check the path printed by a non-mutating call before upgrade.
+        listing = run(setup, "--list-backups")
+        check(root.name in listing and str(installed.relative_to(root)) in listing, "setup isolation unconfirmed")
+        run(setup, "--upgrade", "--launcher", LAUNCHER)
+        verify(files)
+        run(setup, "--check", "--launcher", LAUNCHER)
+        backups = re.findall(r"--restore ([a-f0-9]{32})\b", run(setup, "--list-backups"))
+        check(len(backups) == 1, "expected one Setup restore point")
+        run(setup, "--restore", backups[0], "--launcher", LAUNCHER)
         verify(previous)
     check(installed.resolve() == plugins / PLUGIN, "unsafe remove")
     run(launcher, "plugin", "remove", PLUGIN)
@@ -596,6 +622,7 @@ def validate(root, files, build, previous_zip):
     return dict(launcher=version, local_folder_operations=actions, fresh_config=True,
                 roundtrip=bool(previous_zip), isolated_remove=True, retained=["config", "logs"],
                 runtime=runtime, mcp=mcp, runP0_import_verified=True, registration_bundle_prepared=True,
+                transient_locks_retried=retries, setup_upgrade_restore=bool(previous_zip),
                 duplicate_row_guard=True, live_dsh_registered=False, game_loaded=False, exchange_connected=False)
 
 
@@ -636,7 +663,8 @@ def main():
                                for mode in ("compact", "full")}
     result["isolated_validation_requested"] = args.validate_isolated
     if args.validate_isolated:
-        result.update(validate(root, files, build, args.previous))
+        result.update(validate(root, files, build, args.previous, root / result["standalone"]["installer"]))
+        result["standalone"]["executed"] = bool(args.previous)
     (root / "launcher-validation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", "utf8")
     print(output, result["standalone"]["installer"], "source.zip")
 

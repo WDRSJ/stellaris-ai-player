@@ -5,6 +5,7 @@
 /_A-backup-*/
 node_modules/
 dist/
+/mcp-server/dist-*/
 __pycache__/
 *.pyc
 logs/

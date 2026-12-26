@@ -3,15 +3,16 @@ import {existsSync,mkdirSync,readFileSync,renameSync,writeFileSync} from "node:f
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {buildId, multiplayer, type Response} from "./protocol.js";
+import {continueObservation,type WatchInput} from "./wait-watch.js";
 
 type Pair={since_revision:number;event_cursor:number};
 type Scope={session_id:string;player_id:string;generation:string;country_id:number};
 type WaitStream="l0"|"legacy"|"p0";
 // `until_game_date` is an observation-only deadline supplied per call. It is
 // never part of the token pair, never acknowledged, and starts no write.
-export type WaitInput=Pair&{session_id:string;player_id:string;level?:"L0";timeout_ms:number;until_game_date?:string};
+export type WaitInput=Pair&{session_id:string;player_id:string;level?:"L0";timeout_ms:number;until_game_date?:string;watch?:WatchInput};
 type Page={status:string;data:Record<string,unknown>;revision?:number;session_id?:string|null;player_id?:string|null;country_id?:number|null};
-type Delivery={base:Pair;sent?:Pair;page?:Page;
+type Delivery={base:Pair;sent?:Pair;page?:Page;watch?:WatchInput;
   pending_confirmation?:{pair:Pair;confirmation_ms:number}};
 // Local query hints only. Neither an order result nor a right to control C
 // can be recovered from disk. Both must come from the current DLL.
@@ -48,6 +49,7 @@ function valid(p:Pair){return p && Number.isSafeInteger(p.event_cursor)&&p.event
 // The file lives outside dist and is never part of a shared package. An
 // unrecognized or torn checkpoint cannot be used to recover an authorization.
 export class Continuity {
+  get orderDirectory(){return join(this.dir,"order-batches");}
   private state:Checkpoint={consumer:randomUUID(),streams:{}};
   private file:string;
   private loaded=false;
@@ -264,7 +266,7 @@ export class Continuity {
     try{this.save();}catch(e){this.state.p0=h;throw e;}
     return true;
   }
-  async p0Wait(scope:P0Scope,input:Pair,read:()=>Promise<Page>,hold?:unknown,
+  async p0Wait(scope:P0Scope,input:Pair&{watch?:WatchInput},read:()=>Promise<Page>,hold?:unknown,
                live?:{connected:boolean;releasing:boolean}):Promise<Page>{
     const h=this.state.p0;
     const stopped=()=>!!live?.releasing||!!this.p0Stop(scope,hold);
@@ -301,7 +303,7 @@ export class Continuity {
         Object.assign(page.data,{reconnected:true,original_wake_reason:page.data.wake_reason,
           wake_reason:"reconnected",hint:"重连后重读原页。核对原单与控制状态，再用 next_wait 续读。"});
       }
-      return this.withWait(page,scope,"p0",delivery.sent);
+      return continueObservation(this.withWait(page,scope,"p0",delivery.sent),{watch:delivery.watch});
     };
     if(d&&!ack){
       const unread=eq(d.base,input)?replay(d):undefined;
@@ -318,7 +320,7 @@ export class Continuity {
     // before the new read starts so a cancelled or failed wait cannot erase it.
     if(ack&&d){
       const before={...d};
-      d.base={...d.sent!};delete d.sent;delete d.page;
+      d.base={...d.sent!};delete d.sent;delete d.page;delete d.watch;
       d.pending_confirmation={pair:{...d.base},confirmation_ms:Math.floor(performance.now())};
       try{this.save();}catch(e){delete d.pending_confirmation;Object.assign(d,before);throw e;}
     }
@@ -365,7 +367,7 @@ export class Continuity {
     if(advanced){r.data.confirmed_cursor=d!.base.event_cursor;r.data.confirmation_ms=confirmationMs;}
     const base={since_revision:input.since_revision,event_cursor:input.event_cursor};
     if(!d||advanced||!eq(next,input)){
-      const replacement=eq(next,input)?{base}:{base,sent:next,page:r};
+      const replacement=eq(next,input)?{base}:{base,sent:next,page:r,watch:input.watch};
       const previous=current.delivery;
       current.delivery=replacement;
       try{this.save();}catch(e){current.delivery=previous;throw e;}
@@ -417,6 +419,10 @@ export class Continuity {
       this.save();
     }
     this.loaded=true;
+    if(matches && method==="observe_empire" && this.state.streams.L0){
+      const d=this.state.streams.L0;
+      r.data.resume_pair=d.sent??d.base;
+    }
     if(matches && method==="get_session"){
       this.resumed=true;
       const state=r.data.control_readback as {full_strategy?:{active?:boolean}}|undefined;
@@ -454,7 +460,7 @@ export class Continuity {
       const stopped=!!this.handback(input.session_id,input.player_id);
       const page={...d.page,data:{...d.page.data,response_retry:true,confirmation_advanced:false,
         ...(stopped?{writes_allowed:false,next_wait:undefined}:{})}};
-      return stopped?page:this.withWait(page,scope,tokenStream,d.sent);
+      return stopped?page:continueObservation(this.withWait(page,scope,tokenStream,d.sent),{watch:d.watch});
     };
     const ack=d.sent&&eq(d.sent,input);
     // A confirmation persisted by an earlier continuation call whose new read
@@ -478,7 +484,7 @@ export class Continuity {
     }
     if(ack){
       const before={...d};
-      d.base=d.sent!;delete d.sent;delete d.page;
+      d.base=d.sent!;delete d.sent;delete d.page;delete d.watch;
       d.pending_confirmation={pair:{...d.base},confirmation_ms:Math.floor(at)};
       try{this.save();}catch(e){delete d.pending_confirmation;Object.assign(d,before);throw e;}
     }
@@ -525,8 +531,8 @@ export class Continuity {
     if(!eq(next,d.base)){
       const keep=d.pending_confirmation;
       if(confirmation===keep)delete d.pending_confirmation;
-      d.sent=next;d.page=r;
-      try{this.save();}catch(e){delete d.sent;delete d.page;if(keep)d.pending_confirmation=keep;throw e;}
+      d.sent=next;d.page=r;d.watch=input.watch;
+      try{this.save();}catch(e){delete d.sent;delete d.page;delete d.watch;if(keep)d.pending_confirmation=keep;throw e;}
     }else settle();
     if(stopped){delete r.data.next_wait;return r;}
     return this.withWait(r,scope,tokenStream,next);

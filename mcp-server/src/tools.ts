@@ -9,8 +9,10 @@ import { l2Input, readL2 } from "./l2.js";
 import { bounded, briefRead, cleanText, frontMatter, pageReply, resultScope, READ_BUDGET } from "./response-page.js";
 import type { Settings } from "./config.js";
 import type { WaitInput } from "./continuity.js";
+import {responseView} from "./decision-text.js";
+import {waitWatch,continueObservation} from "./wait-watch.js";
 import { LiteRuntime } from "./lite.js";
-import { PipeClient, PipeError } from "./pipe-client.js";
+import { PipeClient, PipeError, WritePreflightError } from "./pipe-client.js";
 import { buildId, multiplayer, objectId, playerId, revision, sessionId } from "./protocol.js";
 import { P0, p0Input, p0Invalid, p0Reads } from "./p0.js";
 import { additionalStages, stageChanges } from "./design-input.js";
@@ -24,8 +26,8 @@ import { attentionLinks } from "./attention-links.js";
 const context = { session_id: sessionId.optional(), player_id: playerId.optional() };
 const session = { session_id: sessionId, player_id: playerId.optional() };
 const paging = {
-  offset: z.number().int().min(0).max(0x100000).optional().describe("Start offset returned by the previous page."),
-  limit: z.number().int().min(1).max(100).optional().describe("Maximum number of entries to read in one page.")
+  offset: z.number().int().min(0).max(0x100000).optional().describe("Previous next_offset."),
+  limit: z.number().int().min(1).max(100).optional().describe("Page size.")
 };
 const cursor = { ...session, after_revision: revision };
 const noInput = z.object({}).strict();
@@ -35,7 +37,7 @@ const boundScope = { session_id: sessionId, player_id: playerId };
 const roleFilter = z.string().min(1).max(4096).refine(key => !key.includes("\0") &&
   Buffer.byteLength(key, "utf8") <= 4096).optional().describe("Use colonizer, constructor, science or a role key from a fleet row.");
 const subPage={
-  list_key:z.string().regex(/^[a-z_]{1,64}(?:\.[0-9]{1,6}\.[a-z_]{1,64}){0,5}$/).optional().describe("Read an oversized detail_lists field for a single exact object."),
+  list_key:z.string().regex(/^[a-z_]{1,64}(?:\.[0-9]{1,6}\.[a-z_]{1,64}){0,5}$/).optional().describe("One object's detail_lists key."),
   list_offset:paging.offset
 };
 const fleetInput = z.object({ ...context, ...paging, ...subPage, role: roleFilter, fleet_id:objectId.optional(), detail:z.boolean().optional(),
@@ -82,8 +84,7 @@ const colonyBuildSelection = z.object({
   design_id: objectId.describe("Colony ship design from get_colony_ship_build_options."),
   species_id: objectId.describe("Species to embark, selected from the same shipyard and design option.")
 }).strict();
-const buildToken=z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/).optional()
-  .describe("Use a unique token per intended ship. Reuse only to look up the same request. No automatic retry.");
+const buildToken=z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/).optional();
 const militaryAction=z.object({...boundScope, fleet_id:objectId,
   action:z.enum(["stance","retreat","merge","split_template","split_ship","template_add_one","template_remove_one","upgrade","reinforce","repair","return_to_base","direct_attack","follow_fleet","clear_orders","go_mia"]),
   stance:z.number().int().min(0).max(2).optional().describe("Only for stance. 0 passive, 1 aggressive, 2 evasive when the fleet class supports it."),
@@ -397,7 +398,7 @@ const nativeTools: readonly ToolDefinition[] = [
   },
   { method: "get_identity", input: contextInput, description: "Read the identity of the current observation context." },
   { method: "get_control_state", input: contextInput.extend({operation_id:buildToken,army_receipt_offset:z.number().int().min(0).max(4096).optional(),diplomatic_receipt_offset:z.number().int().min(0).max(262144).optional(),
-      detail_receipt_offset:z.number().int().min(0).max(1048576).optional(),detail_version:z.string().regex(/^[0-9]{1,20}$/).optional(),inspect_method:z.string().regex(/^[a-z_]{1,64}$/).optional()}), description: "Read binding, holds and original receipts. For embark_all, page with army_receipt.next_offset as army_receipt_offset and the same operation_id. For long deals or agreements copy diplomatic_receipt.next_offset to diplomatic_receipt_offset with the same operation_id. For other long orders use next_receipt or copy detail_receipt.next_offset and version to detail_receipt_offset and detail_version. If restarted, discard older pages. Paths use exact keys and zero-based indices. Join string_fragment values by byte_offset. In P0 use p0=true and the paired country_id. After a hot join, read prior_pair_operation_ids using the current pair. Never replay old orders or infer control from them. inspect_method checks readiness only. Full strategy requires strategy_ready. After release verify p0.tail_confirmed and p0.tail_turn." },
+      detail_receipt_offset:z.number().int().min(0).max(1048576).optional(),detail_version:z.string().regex(/^[0-9]{1,20}$/).optional(),inspect_method:z.string().regex(/^[a-z_]{1,64}$/).optional()}), description: "Read binding, holds and original receipts. For embark_all, page with army_receipt.next_offset as army_receipt_offset and the same operation_id. For long deals or agreements copy diplomatic_receipt.next_offset to diplomatic_receipt_offset with the same operation_id. For other long orders use next_receipt or copy detail_receipt.next_offset and version to detail_receipt_offset and detail_version. If restarted, discard older pages. Paths use exact keys and zero-based indices. Join string_fragment values by byte_offset. In P0 use p0=true and the paired country_id. After a hot join, read prior_pair_operation_ids using the current pair. Never replay old orders or infer control from them. SP inspect_method=set_empire_control_mode checks readiness without taking control. In P0 use inspect_method for business eligibility. Full strategy requires strategy_ready. After release verify p0.tail_confirmed and p0.tail_turn." },
   {
     method: "set_research", input: researchInput, changesState: true,
     description: "Choose an active card by area and tech_key. SP replace_current=false queues a preference for a busy area without cancellation. A replacement can include expected_current_tech_key from that area. To cancel only, use action=cancel, area, expected_current_tech_key and operation_id under research Hold. Omit tech_key, force and replacement flags. Read the original receipt for point conservation. For P0 replacement require research Hold, replacement_eligible, replace_current=true and cancel_confirm=true. One operation_id covers cancellation and selection. Query that ID until both stages are confirmed. Never resubmit after an unknown result."
@@ -486,7 +487,7 @@ const nativeTools: readonly ToolDefinition[] = [
       terms_offset:z.number().int().min(0).max(262144).optional(),
       trade_clause:z.enum(["resources","actions","specimens","systems","leaders","fleets"]).optional(),
       trade_side:z.enum(["give","receive"]).optional(),law_key:constructionKey.optional(),agreement:subjectAgreement.optional(),federation:federationDraft.optional(),
-      limit:z.number().int().min(1).max(32).optional(),action:z.string().regex(/^[a-z0-9_]{1,128}$/).optional(),available_only:z.boolean().optional()}).strict(),
+      limit:paging.limit.describe("At most 32 actions per native page."),check_choices:z.literal(true).optional(),action:z.string().regex(/^[a-z0-9_]{1,128}$/).optional(),available_only:z.boolean().optional()}).strict(),
     description: "Read native diplomatic actions for the contacted empire, including script actions without a submission adapter. Eligibility, cost and acceptance are separate. For action_start_proxy_war quote the target and an ordered attackers array from get_war_options(proxy_war=true). For action_invite_to_federation or action_vote_for_federation_type specify a target to list types, then quote federation with type_key and name. Use {} to invite into an existing federation. For action_offer_trade_deal select trade_side=give or receive and a trade_clause to browse candidates. Quote the complete trade separately with action and target_country_id. For action_cancel_trade_deal use deal_id and the other empire from diplomatic_view=trade_deals. For action_vote_for_federation_law supply the federation president as target_country_id and law_key. For subjugation or renegotiation supply agreement with the native preset or agreement_id and exact terms. Omit offset, limit and available_only for drafts. To read a long quote reuse its entire draft and set terms_offset from next_terms_page."
   },
   {
@@ -575,7 +576,7 @@ const nativeTools: readonly ToolDefinition[] = [
       level:z.literal("L1").optional(),diagnostics:z.boolean().optional(),after_revision:revision.optional(),
       outliner:z.literal(true).optional(),attention:z.literal(true).optional(),kind:z.enum(["notification","alert"]).optional(),
       attention_id:z.string().regex(/^[A-Za-z0-9_-]{1,96}$/u).optional(),window_id:z.string().regex(/^[A-Za-z0-9_-]{1,96}$/u).optional(),
-      offset:z.number().int().min(0).max(1048576).optional(),limit:z.number().int().min(1).max(48).optional()}) :
+      offset:z.number().int().min(0).max(1048576).optional(),limit:paging.limit.describe("At most 48 attention items per native page.")}) :
       method === "get_fleets" ? fleetInput : method === "get_star_systems" ? systemsInput :
       method === "get_colonization_options" || method === "get_colony_ship_build_options" ?
         colonyQueries[method].extend(boundScope) : l2Input(method,pageInput.extend(subPage))
@@ -584,6 +585,30 @@ const nativeTools: readonly ToolDefinition[] = [
 ];
 
 type ToolArguments = { session_id?: string; player_id?: string } & Record<string, unknown>;
+
+// The roster carries current posts. Each leader's destination list has its
+// own native cursor, so it is exposed as a drill-down, not an N+1 scan.
+export function leaderPage(source:Record<string,unknown>,assignments:boolean,available:boolean){
+  const page={...source};
+  if(assignments)page.assignments_view={scope:"current_posts",rows:"hired_leaders",
+    options:{method:"get_leaders",params:{assignments:true},requires:["leader_id"]}};
+  if(!available)return page;
+  const pool=source.non_roster_candidates;
+  if(!Array.isArray(pool)){
+    page.hiring_filter={status:"unavailable",reason:"candidate_page_unavailable"};return page;
+  }
+  const pending:unknown[]=[];
+  const eligible=pool.filter(row=>{
+    const valid=row?.hire_check?.native_valid;
+    if(typeof valid!=="boolean")pending.push(row?.leader_id??null);
+    return valid===true;
+  });
+  page.non_roster_candidates=eligible;
+  page.hiring_filter={status:pending.length||source.recruitment_pool_available===false?"incomplete":"ok",
+    checked:pool.length-pending.length,eligible:eligible.length,...(pending.length?{unchecked_leader_ids:pending}:{})};
+  if(pending.length||source.recruitment_pool_available===false)page.candidate_readback_complete=false;
+  return page;
+}
 
 function toolResult(value: Record<string, unknown>, isError = false): CallToolResult {
   const result_scope=resultScope(value);
@@ -810,6 +835,8 @@ function failedTool(error: unknown, settings: Settings): CallToolResult {
       console.error(`stellaris-ai-player: ${error.status} (${error.message})`);
     }
     return toolResult({ status: error.status, data: { message: error.message, mp_supported:false, writes_allowed:false,
+      ...(error instanceof WritePreflightError?{reason:error.reason,submitted:false,stage:"before_dispatch",
+        next:{method:"get_session",params:{brief:true}}}:{}),
       ...(error.status==="multiplayer_unsupported"?{is_multiplayer:true,requires_confirmation:true}:{}),
       ...(error.status==="outcome_unknown"?{do_not_retry:true}:{}) } }, !normal);
   }
@@ -824,19 +851,48 @@ const waitToken = z.string().min(1).max(96).describe("Copy wait_token from the l
 const waitTimeout = z.number().int().min(100).max(60000).optional().describe("Wait budget, default 45000 ms. Use the returned value to drain a backlog promptly.");
 const waitGameDate = z.string().regex(/^\d{4,6}\.(0[1-9]|1[0-2])\.(0[1-9]|[12]\d|30)$/u).optional()
   .describe("Optional observation-only game-date deadline YYYY.MM.DD. Never changes pause, speed or orders and is not stored in wait_token. Pass it again on a continuation.");
-const waitInput = z.object({
+const waitPosition={
   wait_token:waitToken.optional(),
-  next_wait:z.object({wait_token:waitToken,timeout_ms:waitTimeout}).strict().optional(),
   level:z.literal("L0").optional(),
   ...context,
   since_revision:revision.optional(),
   event_cursor:revision.optional(),
   timeout_ms:waitTimeout,
   until_game_date:waitGameDate
+};
+// Publish the full field definitions once. Validate an echoed continuation
+// against exactly the same schema, without duplicating every threshold and
+// domain in every tool discovery response.
+const continuationInput=z.object({...waitPosition,watch:waitWatch.optional(),view:responseView}).strict();
+const echoedWait=z.record(z.unknown()).transform((v,ctx)=>{
+  const parsed=continuationInput.safeParse(v);
+  if(parsed.success)return parsed.data;
+  for(const issue of parsed.error.issues)ctx.addIssue(issue);
+  return z.NEVER;
+}).describe("Copy next_wait unchanged. Same wait_token or scoped pair, timeout_ms, until_game_date and watch as above.");
+const waitInput = z.object({
+  ...waitPosition,
+  next_wait:echoedWait.optional(),
+  watch:waitWatch.optional().describe("OR. Journal objects use IDs, source, type or keys. Thresholds with resource_key use stockpile, stockpile_max, stockpile_remaining, stockpile_ratio (1=full), capped, storage_limited or monthly_net, monthly_income, monthly_expense. Others use game_speed, is_paused, at_war, population, empire_size, owned_colony_count, naval_capacity_used, naval_capacity.used/.capacity/.remaining/.over_capacity or starbase_capacity.used/.capacity/.remaining. Boolean eq or changed. changed omits value and compares successive readings. rearm resets once.")
 }).strict();
 
-// Give the host a next-turn suggestion only after the caller's own budget
-// has ended. Never turn a short request into a longer blocking operation.
+function quietContinuation<T extends {status:string;data:Record<string,unknown>;revision?:number}>(r:T):T{
+  const d=r.data;
+  if(r.status!=="ok"||d.level!=="L0"||d.wake_reason!=="timeout"||d.has_more_events!==false||
+     !Array.isArray(d.events)||d.events.length||d.resync||d.resync_required||d.history_gap||
+     d.response_retry||!d.next_wait||d.stop_requested||d.requires_confirmation||d.aggregated_count)return r;
+  // Only omit redundant delivery instrumentation on a quiet compact turn.
+  // The full ledger (and the full tools mode) retains the original receipt.
+  const {qualified_request_ms,first_return_ms,model_delivery_ms,wait_budget_ms,quiet,
+    observed_event_cursor,observed_revision,duplicates_filtered,aggregated_count,...data}=d;
+  if(observed_event_cursor!==d.event_cursor)data.observed_event_cursor=observed_event_cursor;
+  if(duplicates_filtered)data.duplicates_filtered=duplicates_filtered;
+  if(r.revision!==observed_revision)data.observed_revision=observed_revision;
+  if(d.is_paused!==true&&!d.deadline)data.hint="无新事件，按 next_wait 续等。";
+  return {...r,data};
+}
+
+// Never turn a short caller request into a longer blocking operation.
 export function pausedContinuation<T extends {status:string;revision?:number;session_id?:string|null;player_id?:string|null;data:Record<string,unknown>}>(r:T):T{
   const d=r.data;
   if(r.status!=="ok"||!r.session_id||!r.player_id||!r.player_id.startsWith("observer-")||
@@ -852,7 +908,7 @@ export function pausedContinuation<T extends {status:string;revision?:number;ses
 export function registerTools(publicServer: McpServer, bridge: PipeClient, settings: Settings, lite = new LiteRuntime(settings),
     readOnly?:(name:string)=>void,hostAdmin=false) {
   const layer=modelLayer(publicServer,settings.toolMode==="full",readOnly);
-  const server=playerTools(layer.target,settings.toolMode==="full");
+  const server=playerTools(layer.target,settings.toolMode==="full",()=>lite.readVersion,bridge.continuity?.orderDirectory);
   let activeWaits = 0;
   const constructionNames = new Set(["get_planet_build_options", "queue_construction", "set_construction_mode",
     "release_construction_control", "get_construction_control_state"]);
@@ -863,6 +919,7 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
   const diagnostics = new Set(["get_session","get_capabilities","get_connection"]);
   const inventory = [
     ...registrations.map(({name,tool})=>({name,method:tool.method,changes_state:!!tool.changesState})),
+    {name:"ai_player_submit_orders",method:"submit_orders",changes_state:true},
     ...["execute_batch","get_events","wait_for_update"].map(method=>({name:"ai_player_"+method,method,changes_state:false}))
   ].map(entry=>({...entry,alias_of:entry.name.startsWith("ai_player_")?null:"ai_player_"+entry.method,
     mp_supported:false,diagnostic_only:diagnostics.has(entry.method)}));
@@ -884,7 +941,9 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
     const held=state==="held";
     const decision=held&&(c.empire_decision_pending===true||r.data.empire_decision_pending===true);
     const paused=held&&!decision&&(r.data.is_paused===true||c.is_paused===true);
-    const wait=held&&!decision?bridge.continuity?.soloStart(r.session_id,r.player_id):undefined;
+    const wait=held&&!decision&&bridge.continuity?.ready&&lite.waitReady?
+      bridge.continuity.soloStart(r.session_id,r.player_id):undefined;
+    if(wait)r.data.next_wait=wait;
     const pending=Array.isArray(c.unresolved_operations)?c.unresolved_operations:[];
     const receipt=pending.find(x=>typeof x?.operation_id==="string");
     const lookup={...scope,...(full?{}:{op:"state"})};
@@ -898,7 +957,7 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       ...(held?decision?{read_tool:full?"ai_player_get_pending_events":"ai_player_decisions",
         read:{...scope,...(full?{}:{op:"pending"})}}:
         {read_tool:"ai_player_get_status",read:{...scope,attention:true},
-         ...(wait?{wait_tool:"ai_player_wait_for_update",wait:{...scope,next_wait:wait}}:{}),
+         ...(wait?{wait_tool:"ai_player_wait_for_update",wait_field:"next_wait"}:{}),
          ...(paused?{recommended_wait_ms:45000}:{})}:{}),
       ...(receipt?{receipt_tool:full?"ai_player_get_control_state":"ai_player_control",
         receipt:{...lookup,operation_id:receipt.operation_id},unresolved_count:c.unresolved_count}:{}),
@@ -1043,14 +1102,31 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           throw new PipeError("multiplayer_unsupported","Session roster not verified.");
       }
       if(!diagnostic) lite.assertCurrent(epoch);
+      if(!changes&&reply.status==="session_changed"&&lite.mismatchedRequest(reply,args)){
+        Object.assign(reply.data,{reason:"request_scope_mismatch",native_status:reply.status,writes_allowed:false,
+          hint:"只读请求的标识与当前绑定不符。读 session 核对完整标识，保留原绑定与未读事件。"});
+        return {...reply,status:"invalid_request"};
+      }
+      const controlChange=changes&&(empire||method==="observe_empire"||method==="clear_observation"||
+        (method==="set_domain_control"&&args.parameters?.action===undefined)||
+        ["set_research_mode","set_construction_mode","release_research_control","release_construction_control"].includes(method));
+      if(reply.status==="ok"&&controlChange&&method!=="observe_empire"&&method!=="clear_observation")lite.resetReadScope();
       if(["session_changed","game_not_loaded","not_bound"].includes(reply.status) ||
          (method==="clear_observation" && reply.status==="ok")) lite.invalidate();
-      if(args.changesState&&args.operationId&&reply.data.build_id===buildId&&reply.data.operation_id==null)
-        reply.data.operation_id=args.operationId;
       if(reply.status==="outcome_unknown") {
-        lite.lost();
+        // Check the actual DLL receipt before adding any local fallback ID.
+        // Transport failures still freeze the writer in the catch below.
+        if(controlChange||!lite.pendingNativeOrder(reply,args))lite.lost();
+        else {
+          // The DLL explicitly reports submission on this single-player
+          // writer. This is neither a dropped connection nor a completion.
+          reply.data.same_writer_submission_verified=true;
+          reply.data.readback_required=true;
+        }
         reply.data.do_not_retry=true;
       }
+      if(args.changesState&&args.operationId&&reply.data.build_id===buildId&&reply.data.operation_id==null)
+        reply.data.operation_id=args.operationId;
       return reply;
     } catch(error) {
       if(error instanceof PipeError && error.status==="multiplayer_unsupported") lite.invalidate(true);
@@ -1061,13 +1137,23 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       throw error;
     }
   }};
-  const briefMethods=new Set(["get_session","get_status","get_control_state","get_identity","get_research","get_research_control_state","get_planet_build_options","get_construction_control_state","get_colonies"]);
+  const briefMethods=new Set(["get_session","get_capabilities","get_status","get_control_state","get_identity","get_research","get_research_control_state","get_planet_build_options","get_construction_control_state","get_colonies"]);
   const schema=(tool:ToolDefinition)=>{
-    const base=p0Input(tool.method,tool.changesState?tool.input.extend({operation_id:buildToken}):tool.input,buildToken);
+    let base=p0Input(tool.method,tool.changesState?tool.input.extend({operation_id:buildToken}):tool.input,buildToken);
+    // Some clients reuse affirmative commit from the preceding order. These
+    // two methods have no commit flag on the wire. Never accept a negative
+    // commit, or treat it as a substitute for any actual confirmation.
+    if(tool.method==="order_military_action"||tool.method==="propose_diplomatic_action")
+      base=base.extend({commit:z.literal(true).optional()});
+    if(tool.method==="get_leaders")base=base.extend({
+      available_only:z.boolean().optional().describe("On roster pages keep only candidates with a positive native hire check. Current leaders remain visible.")});
+    if(tool.method==="get_planets")base=base.extend({detail:z.literal(true).optional()
+      .describe("A single owned colony's management view. Use section to select a tab.")});
     return briefMethods.has(tool.method)?base.extend({brief:z.boolean().optional()
-      .describe("In SP use true for compact decision fields. Omit to read all details. Cards: choose area and limit=3. Options: limit=2. No effect in MP.")}):base;
+      .describe("Legacy summary when available.")}):base;
   };
-  async function invoke(tool:ToolDefinition,args:ToolArguments,signal:AbortSignal,world?:string,approvedReplacement?:boolean,requireBusy=false,inspectRead=false):Promise<CallToolResult>{
+  async function invoke(tool:ToolDefinition,args:ToolArguments,signal:AbortSignal,world?:string,approvedReplacement?:boolean,requireBusy=false,context?:PlayerReadContext):Promise<CallToolResult>{
+    const inspectRead=context?.inspectRead??false;
       // A simultaneous top-level session probe invalidates Lite's epoch.
       // Only validated recipe subcalls have an internal world fence.
       // Normalize the explicit new-ID alias before fingerprinting the draft.
@@ -1082,11 +1168,42 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       if(args.player_id&&args.player_id===args.session_id)
         return toolResult({status:"invalid_request",data:{reason:"player_id_equals_session_id",submitted:false,
           hint:"不要把 session_id 填入 player_id。查 session(brief=true)，逐字复制当前绑定的 player_id，单人以 observer- 开头。核对本局和目标后才可下单。不要为纠正参数而重新绑定。"}},true);
-      // Both surfaces share the P0 confirmation field. A redundant true on
-      // an explicit SP commit conveys no additional authority. Leave control,
-      // replacement, cancellation and paired confirmations untouched.
+      if((tool.method==="propose_diplomatic_action"||tool.method==="order_military_action")&&args.commit===true){
+        args={...args};delete args.commit;
+      }
+      // Zero is the native empty source post, not an object ID. A holder
+      // and any explicit source ID still require the usual paired fields.
+      if(tool.method==="set_domain_control"&&args.previous_location_type===0&&args.previous_location_id===undefined&&
+          ["assign_governor","assign_general","assign_council"].includes(String(args.action))){
+        args={...args};delete args.previous_location_type;
+      }
+      const rosterAssignments=tool.method==="get_leaders"&&args.assignments===true&&args.leader_id==null;
+      const availableHires=tool.method==="get_leaders"&&args.available_only===true;
+      if(tool.method==="get_leaders"&&(args.available_only!==undefined||rosterAssignments)){
+        if(availableHires&&args.leader_id!==undefined)
+          return toolResult({status:"invalid_request",data:{reason:"available_only_requires_recruitment_pool",
+            hint:"Omit leader_id to filter the hiring pool. Use assignments=true with a hired leader for individual posts."}},true);
+        args={...args};delete args.available_only;
+        if(rosterAssignments)delete args.assignments;
+        if(availableHires||rosterAssignments)args.check_choices=true;
+      }
+      if(tool.method==="get_status"&&args.attention===true&&Number(args.limit)>48)args={...args,limit:48};
+      if(tool.method==="get_diplomatic_actions"){
+        // The native action page always includes validity. Preserve the
+        // underlying cursor for larger requested page sizes.
+        args={...args};delete args.check_choices;
+        if(Number(args.limit)>32)args.limit=32;
+      }
+      if(tool.method==="get_planets"&&args.detail===true){
+        if((args.planet_id===undefined)===(args.colony_id===undefined))
+          return toolResult({status:"invalid_request",data:{reason:"colony_detail_requires_one_colony_or_planet_id"}},true);
+        args={...args,management:true};delete args.detail;
+      }
+      // A redundant paired confirmation is common on SP diplomacy and fleet
+      // actions, including ones with no commit field. The action's own commit,
+      // replacement and cancellation checks still apply on the native route.
       if(missionMethods.has(tool.method)&&tool.method!=="set_domain_control"&&args.p0!==true&&
-         args.commit===true&&args.confirm===true&&args.player_id?.startsWith("observer-")&&
+         args.confirm===true&&args.player_id?.startsWith("observer-")&&
          args.session_id?.startsWith("sp-")&&typeof args.operation_id==="string"){
         args={...args};delete args.confirm;
       }
@@ -1144,9 +1261,12 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       }
       if(tool.method==="get_special_expansion_options"){
         if(args.menu_only===false){args={...args};delete args.menu_only;}
+        if(args.menu_only===true&&Number(args.site_offset??0)===0){
+          args={...args};delete args.site_limit;delete args.site_offset;
+        }
         if(args.menu_only===true&&(args.fleet_id===undefined&&args.ship_id===undefined||args.append_queue||args.replace_current||
           [args.target_system_id,args.planet_id,args.toward_system_id,args.station_type,args.site_offset,args.site_limit].some(v=>v!==undefined)))
-          return toolResult({status:"invalid_request",data:{reason:"builder_menu_needs_fleet_or_ship_without_target_or_site_page"}},true);
+          return toolResult({status:"invalid_request",data:{reason:"builder_menu_needs_fleet_or_ship_without_target_or_site_page",hint:"menu_only=true takes fleet_id or ship_id. Omit site_limit, site_offset and target filters until selecting a site."}},true);
         if(args.station_type!==undefined&&(args.type!==undefined||args.toward_system_id!==undefined))
           return toolResult({status:"invalid_request",data:{reason:"orbital_station_uses_planet_and_station_type"}},true);
       }
@@ -1159,7 +1279,7 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
         const history=args.market_view==="history",exact=args.trade_id!=null;
         if(Number(args.limit??1)>32||args.before_posting!=null&&!history||
            history&&(Number(args.offset??0)!==0||[args.price,args.amount,args.trade_side,args.resource_key,args.multiplier].some(v=>v!=null))||
-           exact&&(args.market_view==="quotes"||Number(args.offset??0)!==0||[args.resource_key,args.trade_side,args.multiplier].some(v=>v!=null))||
+           exact&&(args.market_view==="quotes"||Number(args.offset??0)!==0||args.multiplier!=null)||
            args.market_view==="monthly"&&(args.multiplier!=null||args.amount!=null&&!exact)||
            args.amount!=null&&!exact&&(args.resource_key==null||args.trade_side==null))
            return toolResult({status:"invalid_request",data:{reason:"market_order_or_history_fields_mismatch"}},true);
@@ -1193,7 +1313,7 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       }
         if(tool.method==="get_government"&&((args.civic_key!==undefined||args.add_civics!==undefined||args.remove_civics!==undefined||args.authority_key!==undefined||args.authorities===true)&&args.civics!==true||args.civics===true&&
            ["position_id","edicts","edict_key","agendas","agenda_key","relics","relic_key","group_key","option_key","policy_offset","option_offset","check_choices"].some(key=>args[key]!==undefined)))
-          return toolResult({status:"invalid_request",data:{reason:"civic_filters_require_separate_civics_read"}},true);
+          return toolResult({status:"invalid_request",data:{reason:"civic_filters_require_separate_civics_read",hint:"Use execute_batch with two separate get_government queries for civics and edicts."}},true);
         if(tool.method==="get_government"&&((args.authorities===true&&args.civic_key!==undefined)||
            (args.add_civics!==undefined||args.remove_civics!==undefined||args.authority_key!==undefined)&&
            (args.civic_key!==undefined||args.authorities===true||args.offset!==undefined||args.limit!==undefined)))
@@ -1298,7 +1418,11 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
          return toolResult({status:"invalid_request",data:{reason:"diplomatic_view_fields_mismatch"}},true);
       if(tool.method==="get_planet_build_options"){
         const error=constructionSelectorError(args);
-        if(error)return toolResult({status:"invalid_request",data:{reason:error}},true);
+        if(error)return toolResult({status:"invalid_request",data:{reason:error,
+          ...(error==="zone_slot_id_only_for_zone_construction"?{
+            hint:"A zone_slot_id identifies the slot, not the zone occupying it. Read zones, then use zone_id for a building or zone_slot_id for a zone.",
+            next:{method:"get_planets",params:{planet_id:args.planet_id,management:true,section:"zones",
+              ...(args.zone_slot_id!==undefined?{zone_slot_id:args.zone_slot_id}:{})}}}:{})}},true);
       }
       // A section and one explicit target identify a management read. Never
       // guess the target or change binding, country, or the SP/P0 route.
@@ -1341,6 +1465,8 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           args.decision_key!==undefined&&args.section!==undefined&&args.section!=="decisions"):
           (args.section!==undefined||args.decision_key!==undefined)))
         return toolResult({status:"invalid_request",data:{reason:"colony_management_requires_management_true_and_one_colony_id_or_planet_id"}},true);
+      if(tool.method==="get_fleets"&&args.fleet_id!=null&&args.composition===undefined&&
+          (args.ship_roster===true||args.queued_items===true))args={...args,composition:true};
       if(tool.method==="get_fleets"&&(args.retrofit_options===true?
          args.composition!==undefined||args.role!==undefined||args.megastructure_offset!==undefined||
          args.ship_roster!==undefined||args.queued_items!==undefined||args.list_key!==undefined||
@@ -1374,15 +1500,19 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       if(invalid)return toolResult({status:"invalid_request",data:{reason:invalid,submitted:false,
         ...(invalid==="upgrade_building_fields_mismatch"?
           {hint:"普通 district 或 building 省略 building_id 和 commit。仅建筑需要 zone_id。升级、替换或修理建筑须带 building_id、zone_id、operation_id 和 commit=true。联机另需 confirm=true 和 operation_id。已受理或状态未知时只查原单。"}:
+          invalid==="singleplayer_full_strategy_confirmation_and_id_required"?
+          {required:{commit:true,confirm:true},missing:["session_id","player_id","operation_id","confirm","commit"].filter(k=>args[k]==null),
+            discover:{method:tool.method,action:args.action},hint:"SP business requires the current full_strategy hold and operation_id. Omit domain and enabled. confirm and commit are action fields."}:
+          invalid==="domain_action_fields_mismatch"&&args.action?{discover:{method:"set_domain_control",action:args.action}}:
           invalid==="p0_cursor_requires_scope"?{hint:"单人 changes 只传 session_id、player_id、after_revision，不传 event_cursor。L0 确认游标仍用 wait_for_update。"}:
           invalid==="p0_scope_required"&&!tool.changesState&&args.player_id?.startsWith("observer-")?
           {scope:"singleplayer_observer",check_identity:true,hint:"先查 ai_player_control(op=identity) 核实本局和目标。单人只读沿用现有 session_id、player_id，省略 p0 和 country_id。若国家不一致，停止查询，不得自动重绑。"}:
+          args.player_id?.startsWith("observer-")&&invalid==="p0_required"&&missionMethods.has(tool.method)?
+          {hint:"Single player uses the action's commit and operation_id, without P0 fields. For required fields query get_status.discover by method.",method:tool.method}:
           args.player_id?.startsWith("observer-")&&invalid.startsWith("p0_")?
           {hint:"该 player_id 是单人绑定。单人科研与普通建设省略 p0、confirm、country_id、expected_control_version 和 expected_world_id。查 session 确认，已发送的只查原单。"}:{})}},true);
       if(accepting&&world===undefined&&explicitStop)accepting.controller.abort();
       const { session_id, player_id, list_key, list_offset, brief, ...parameters } = args as ToolArguments;
-      if(tool.method==="get_leaders"&&parameters.assignments===true&&parameters.leader_id==null)
-        return toolResult({status:"invalid_request",data:{reason:"leader_assignments_require_leader_id"}},true);
       if(tool.method==="get_star_systems"){
         const {purpose,from_system_id,max_jumps,body_start,deposit_start,resource,species_id,window_id,available_only,route_fleet_id}=parameters;
         const route=route_fleet_id!==undefined;
@@ -1401,9 +1531,12 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
              body_start!=null&&!["bodies","colonizable","deposit"].includes(String(purpose))||
              deposit_start!=null&&(purpose!=="deposit"||body_start==null)||
              available_only!=null&&purpose!=="outpost"&&purpose!=="colonizable"&&!(purpose==="unsurveyed"&&parameters.science_fleet_id!=null)))
-          return toolResult({status:"invalid_request",data:{reason:"map_query_fields_mismatch"}},true);
+          return toolResult({status:"invalid_request",data:{reason:"map_query_fields_mismatch",...(route?{hint:"Use route_fleet_id + system_id alone for the route. Use a second batch item with system_id and detail=true for the system."}:{})}},true);
       }
       if(tool.method==="get_status"){
+        // An explicit attention request is the targeted status view. A redundant
+        // L1 from the previous digest must not turn this into two native reads.
+        if(parameters.attention===true&&parameters.level==="L1")delete parameters.level;
         const {attention,attention_id,window_id,offset,limit,outliner,level,diagnostics,after_revision}=parameters;
         if((attention||outliner||level||diagnostics)&&(!session_id||!player_id))
           return toolResult({status:"not_bound",data:{reason:"empire_status_requires_session_and_player"}},true);
@@ -1615,7 +1748,8 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
              (parameters.detail_version!==undefined&&parameters.detail_receipt_offset===undefined))
             return toolResult({status:"invalid_request",data:{reason:"one_original_receipt_view_required"}},true);
         }
-        let reply=parameters.p0===true?await p0.request(tool.method,request,world,approvedReplacement,requireBusy):await readL2(client,tool.method,request);
+        let reply=parameters.p0===true?await p0.request(tool.method,request,world,approvedReplacement,requireBusy,context?.receiptOnly):await readL2(client,tool.method,request);
+        if(parameters.p0===true&&tool.changesState&&["set_domain_control","set_construction_mode","set_research_mode","release_construction_control","release_research_control"].includes(tool.method)&&parameters.action===undefined)lite.resetReadScope();
         if(observerDesign&&reply.status==="ok"){
           if(reply.session_id!==session_id||reply.player_id!==player_id||reply.country_id!==designCountry)
             return toolResult({status:"invalid_request",data:{reason:"observer_design_scope_changed",submitted:false,
@@ -1648,7 +1782,19 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           Object.assign(reply.data,{pairing_check:{target,ready,reason,probes,control_granted:false,
             hint:"仅准备连接。后续查 session 核对真实角色、成员、C 与动作资格。未经当局授权不得接管。"}});
         }
-        if (!tool.changesState) reply=pageReply(tool.method,reply,list_key?{...parameters,list_key,list_offset}:parameters,inspectRead);
+        if(tool.method==="set_empire_control_mode"&&reply.status==="unavailable_action"&&
+           reply.data.reason==="strategy_controller_or_hooks_unavailable"&&reply.data.submitted===false){
+          reply.data.check_readiness={tool:settings.toolMode==="full"?"ai_player_get_control_state":"ai_player_control",
+            arguments:{...(settings.toolMode==="full"?{}:{op:"state"}),session_id,player_id,inspect_method:"set_empire_control_mode"}};
+          reply.data.hint="Check readiness on the same binding after a state change. The probe is read-only. Do not replace a full hold with a hybrid hold.";
+        }
+        if(reply.status==="ok"&&(rosterAssignments||availableHires))
+          reply={...reply,data:leaderPage(reply.data,rosterAssignments,availableHires)};
+        if (!tool.changesState) {
+          const filters=rosterAssignments||availableHires?{...parameters,...(rosterAssignments?{assignments:true}:{}),
+            ...(availableHires?{available_only:true}:{})}:parameters;
+          reply=pageReply(tool.method,reply,list_key?{...filters,list_key,list_offset}:filters,inspectRead);
+        }
         if(tool.method==="validate_ship_design"&&reply.status==="ok"&&reply.data.valid===true&&
            reply.data.submitted===false&&parameters.expected_version===undefined)
           reply.data.save_as_new={method:"create_ship_design",compact:{tool:"ai_player_save_design",op:"create"},
@@ -1691,16 +1837,22 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           Object.assign(reply.data,catalog,{bridge_build_id,bridge_build_matches:bridge_build_id===buildId,
             bridge_milestone_matches:reply.data.milestone==="M5.6"});
           reply.data.runtime_lite = { default_wait_ms:45000, max_wait_ms:50000, read_only_resync:true, requires_driver:false };
-          reply.data.mcp_batch_queries = { methods: batchMethods, maximum: 8, atomic: false };
+          reply.data.mcp_batch_queries = { methods: batchMethods, maximum: 8, atomic: false,
+            view:"decision",queries:"bound reads with method, op, params, tag and optional content",track:true,
+            since_view:"reuse tracked filters for changes",refresh_view:"reuse tracked filters for current facts",
+            read_index:"one tracked item",batch_cursor:"copy next_batch",from_index:"continue at next_index with the same queries" };
         }
-        if(brief===true&&!world&&!list_key&&!parameters.detail)reply=briefRead(tool.method,reply);
-        // The bound read is projected and paged by inspect before reaching the transport.
-        if(inspectRead&&!tool.changesState)return {content:[],structuredContent:{...reply,result_scope:resultScope(reply)}};
+        if(brief===true&&!world&&!list_key&&!parameters.detail){
+          if(tool.method==="get_capabilities"){
+            const keys=["bridge_build_id","bridge_build_matches","build_id","tool_mode","mcp_tool_count","mp_supported","control_scope","runtime_lite","mcp_batch_queries"];
+            reply={...reply,data:{brief:true,...Object.fromEntries(keys.filter(k=>Object.hasOwn(reply.data,k)).map(k=>[k,reply.data[k]])),discover:{method:"get_status",params:{discover:{}}}}};
+          }else reply=briefRead(tool.method,reply);
+        }
         if(tool.changesState||tool.method==="get_control_state"&&parameters.operation_id!==undefined){
           const id=reply.data.operation_id??parameters.operation_id;
           const follow=nextReceipt(id);
-          if(follow&&tool.method==="get_control_state"&&Array.isArray(reply.data.operations)&&reply.data.operations.length===1){
-            const op=reply.data.operations[0];
+          const op=reply.data.operation??(Array.isArray(reply.data.operations)&&reply.data.operations.length===1?reply.data.operations[0]:undefined);
+          if(follow&&tool.method==="get_control_state"&&op&&op.operation_id===id){
             for(const key of ["army_receipt","diplomatic_receipt","detail_receipt"]){
               const page=op?.[key],next=page?.next_offset;
               if(Number.isSafeInteger(next)&&next>Number(page.offset??parameters[key+"_offset"]??0))
@@ -1712,6 +1864,8 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           if(follow&&!(tool.method==="clear_observation"&&reply.status==="ok"))
             reply.data.next_receipt=follow;
         }
+        // Batch and decision projections need the same exact continuation as a single receipt.
+        if(inspectRead&&!tool.changesState)return {content:[],structuredContent:{...reply,result_scope:resultScope(reply)}};
         const accepted = ["ok", "accepted", "effect_observed", "response_confirmed", "completed", "submitted", "queued", "preference_queued", "replacement_queued", "waiting_for_selection", "already_researching", "partial_success"];
         const constructionAccepted = tool.method === "queue_construction" &&
           ["construction_pending", "waiting_for_native_decision", "claimed_by_track", "submitted", "queued", "completed"].includes(reply.status);
@@ -1739,7 +1893,7 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
         tool.method === "claim" || tool.method === "propose_diplomatic_action" || tool.method === "respond_diplomatic_offer" ||
         tool.method === "declare_war" || tool.method === "offer_peace" || tool.method==="set_construction_mode" ||
         tool.method === "set_empire_control_mode" || tool.method === "set_domain_control", openWorldHint: false }
-    }, (args,ctx)=>invoke(tool,args,ctx.signal,undefined,undefined,false,(ctx as PlayerReadContext).inspectRead));
+    }, (args,ctx)=>invoke(tool,args,ctx.signal,undefined,undefined,false,ctx as PlayerReadContext));
   }
 
   server.registerTool("ai_player_execute_batch", {
@@ -1796,6 +1950,7 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           (args.limit!==undefined&&args.page_cursor.limit!==undefined&&args.page_cursor.limit!==args.limit)))
         return toolResult({status:"invalid_cursor",data:{reason:"event_page_query_changed"}},true);
       let baseline: Record<string, unknown> | undefined;
+      let sampled:Response|undefined;
       if (!paired&&!args.page_cursor) {
         const changeReply = await client.request("get_changes", {
           ...scope, parameters: { after_revision: args.event_cursor?.revision ?? 0 }
@@ -1805,7 +1960,10 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           throw new PipeError("invalid_pipe_response", "The event journal returned a different scope.");
         }
         baseline = eventChanges(changeReply, args.event_cursor?.revision);
-        if (args.event_cursor) return toolResult({ ...changeReply, data: baseline });
+        if (args.event_cursor) return toolResult({ ...changeReply, data: {
+          build_id:changeReply.data.build_id,session_generation:changeReply.data.session_generation,...baseline
+        }});
+        sampled=changeReply;
       }
       const page={offset:args.page_cursor?.offset??0,limit:args.page_cursor?.limit??args.limit};
       const reply = paired?await p0.pairedRead("get_events",{...scope,changesState:false,
@@ -1814,6 +1972,11 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       if (reply.session_id !== args.session_id || reply.player_id !== (paired?"paired-read-"+args.session_id:args.player_id)) {
         throw new PipeError("invalid_pipe_response", "The events page returned a different scope.");
       }
+      // The open-event journal and the visible page are separate reads.
+      // A different revision is useful evidence, never one atomic sample.
+      if(sampled&&(sampled.country_id!==reply.country_id||sampled.data.build_id!==reply.data.build_id||
+          sampled.data.session_generation!==reply.data.session_generation||sampled.revision>reply.revision))
+        return toolResult({status:"session_changed",data:{reason:"event_baseline_scope_changed"}},true);
       if(args.page_cursor&&(args.page_cursor.revision!==reply.revision||
          args.page_cursor.country_id!==undefined&&args.page_cursor.country_id!==reply.country_id))
         return toolResult({status:"invalid_cursor",data:{reason:"event_page_snapshot_changed",revision:reply.revision}},true);
@@ -1828,7 +1991,8 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
         next = parsed.data;
       }
       return toolResult({ ...reply, data: {
-        ...reply.data, ...baseline, next_page_cursor: next,...(paired?{journal_available:false,scope:"paired_snapshot"}:{}),
+        ...reply.data, ...baseline, ...(sampled&&sampled.revision!==reply.revision?
+          {event_baseline_revision:sampled.revision,scan_revision_changed:true}:{}), next_page_cursor: next,...(paired?{journal_available:false,scope:"paired_snapshot"}:{}),
         state_changed_since_cursor: args.page_cursor !== undefined && args.page_cursor.revision !== reply.revision
       } });
     } catch (error) {
@@ -1837,41 +2001,57 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
   });
 
   server.registerTool("ai_player_wait_for_update", {
-    description: "L0 变化、待办和原单结果。读取本页后原样传回 next_wait，或只传其中的 wait_token。用上一轮的输入可重取未确认页。首次与重连从当前授权或 session 回执取 next_wait。兼容同页的 since_revision 和 event_cursor 双参数。换档或 resync_required 先只读核对战局和原单。暂停、空闲及等次日订单默认长等 45000 ms。可选 until_game_date=YYYY.MM.DD 仅观察等待到该游戏日期或提前受阻（不改暂停/速度，不写入 wait_token）；查 deadline.met/observed_game_date/cause 与 game_date_blocked 的证据，未到目标和时钟不前进时保留同一参数续等。attention_links 是只读详情入口，读取详情不会确认交付；只有按原对续等才确认。",
+    description: "L0 只读等变化、待办与原单，默认 45 秒，不改暂停或速度。授权或 session 回执取 next_wait，读完原样传回确认并续等，原输入重读未确认页。裸 wait_token 不带条件。until_game_date (YYYY.MM.DD) 看 deadline.met/cause。watch 选领域、事件名、对象、数值阈值或字段变化，任一命中即提醒，紧迫事件仍返回。看 watch.matches/unavailable。attention_links 只读不确认。换档或 resync_required 先核对战局与原单。",
     inputSchema: waitInput,
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async (request, { signal }) => {
     if(accepting)return busy();
     const ledger=bridge.continuity;
+    if(signal.aborted)return toolResult({status:"cancelled",data:{events:[],confirmation_advanced:false}},true);
+    // Receipts predating tokens (and clients without a persistent ledger)
+    // can carry a complete legacy position under next_wait. Never stitch a
+    // position from different pages or let an inner scope shadow an outer one.
+    const nested=request.next_wait;
+    if(nested?.wait_token&&(request.wait_token!==undefined||request.since_revision!==undefined||request.event_cursor!==undefined))
+      return toolResult({status:"invalid_request",data:{reason:"choose_wait_token_or_legacy_pair",confirmation_advanced:false}},true);
+    if(nested&&(request.wait_token!==undefined||request.since_revision!==undefined||request.event_cursor!==undefined||
+       (["level","session_id","player_id"] as const).some(k=>request[k]!==undefined&&nested[k]!==undefined&&request[k]!==nested[k])))
+      return toolResult({status:"invalid_request",data:{reason:"conflicting_wait_positions",confirmation_advanced:false}},true);
+    const level=request.level??nested?.level,session_id=request.session_id??nested?.session_id,
+      player_id=request.player_id??nested?.player_id;
+    const {since_revision,event_cursor}=nested??request;
     const token=request.next_wait?.wait_token??request.wait_token;
     const timeout_ms=request.timeout_ms??request.next_wait?.timeout_ms;
+    const until_game_date=request.until_game_date??request.next_wait?.until_game_date;
+    const watch=request.watch??request.next_wait?.watch;
     let args:WaitInput;
     if(token!==undefined){
-      if((request.next_wait&&request.wait_token)||request.since_revision!==undefined||request.event_cursor!==undefined)
+      if(since_revision!==undefined||event_cursor!==undefined)
         return toolResult({status:"invalid_request",data:{reason:"choose_wait_token_or_legacy_pair"}},true);
       const resolved=ledger?.resolveWaitToken(token,timeout_ms);
-      if(!resolved||(request.level!==undefined&&resolved.level!==request.level)||
-         (request.session_id!==undefined&&request.session_id!==resolved.session_id)||
-         (request.player_id!==undefined&&request.player_id!==resolved.player_id))
+      if(!resolved||(level!==undefined&&resolved.level!==level)||
+         (session_id!==undefined&&session_id!==resolved.session_id)||
+         (player_id!==undefined&&player_id!==resolved.player_id))
         return toolResult({status:"resync_required",data:{reason:"wait_token_scope_mismatch",events:[],
           confirmation_advanced:false,writes_allowed:false,hint:"从当前 session 或授权回执取 next_wait，重读未确认页。"}},true);
-      args={...resolved,...(request.until_game_date!==undefined?{until_game_date:request.until_game_date}:{})};
+      args={...resolved,until_game_date,watch};
     }else{
-      const {level,session_id,player_id,since_revision,event_cursor}=request;
       if(!session_id||!player_id||since_revision===undefined||event_cursor===undefined)
         return toolResult({status:"invalid_request",data:{reason:"wait_token_or_bound_pair_required"}},true);
-      args={level,session_id,player_id,since_revision,event_cursor,timeout_ms:timeout_ms??45000,
-        until_game_date:request.until_game_date};
+      args={level,session_id,player_id,since_revision,event_cursor,timeout_ms:timeout_ms??45000,until_game_date,watch};
     }
+    if(watch&&args.level!=="L0"&&!args.player_id.startsWith("p0-"))
+      return toolResult({status:"invalid_request",data:{reason:"watch_requires_l0",confirmation_advanced:false,
+        hint:"使用原 L0 next_wait 传入 watch。旧游标对需明确 level=L0，不混用两个流。"}},true);
     if (activeWaits >= 4)
       return toolResult({ status: "server_busy", data: { message: "Too many pending long polls." } }, true);
     activeWaits++;
     try {
       if(args.player_id.startsWith("p0-")){
-        const result=await p0.waitForUpdate(args,signal);
+        const result=continueObservation(await p0.waitForUpdate(args,signal),args);
         return toolResult({...attentionLinks(result,settings.toolMode==="full",true)},result.status!=="ok");
       }
-      if(ledger?.hasScope && !ledger.ready){
+      if(ledger?.hasScope && (!ledger.ready||!lite.waitReady)){
         const check=await lite.session(signal,bridge);
         if(check.status!=="ok"||check.data.writes_allowed!==true)
           return toolResult({...check,status:check.status==="ok"?"session_changed":check.status,
@@ -1896,8 +2076,18 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           next_wait:undefined,
           stop_requested:{operation_id:stop.id,send_attempted:stop.sent,previously_confirmed:stop.confirmed},
           hint:"停止已请求。本页只读，勿续调经营或新增订单。按原号核实交还和在途，结束对应 Goal。"}});
-      return toolResult({...attentionLinks(pausedContinuation(result),settings.toolMode==="full")},result.status==="resync_required");
+      const continuation=continueObservation(pausedContinuation(result),args);
+      return toolResult({...attentionLinks(settings.toolMode==="full"?continuation:quietContinuation(continuation),settings.toolMode==="full")},
+        result.status==="resync_required"||result.status==="session_changed");
     } catch (error) {
+      if(signal.aborted||(error instanceof PipeError&&error.status==="cancelled")){
+        const stop=ledger?.handback(args.session_id,args.player_id);
+        if(stop)return toolResult({status:"ok",session_id:args.session_id,player_id:args.player_id,
+          data:{events:[],writes_allowed:false,wake_reason:"stop_requested",stop_requested:{
+            operation_id:stop.id,send_attempted:stop.sent,previously_confirmed:stop.confirmed},
+            hint:"已停止新增。按原号核对交还和在途，勿重发。"}});
+        return toolResult({status:"cancelled",data:{events:[],hint:"等待取消。按原输入续查，不跳过未读页。"}},true);
+      }
       return failedTool(error, settings);
     } finally {
       activeWaits--;

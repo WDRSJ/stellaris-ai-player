@@ -1336,7 +1336,7 @@ private:
                 (k=="check_choices"&&v.is_boolean())))continue;
             if(method=="get_traditions"&&k=="tradition_kind"&&(v=="tradition"||v=="ascension_perk"||v=="tree"))continue;
             if(method=="get_traditions"&&(k=="definition_key"||k=="tree_key")&&v.is_string()&&!v.get_ref<const std::string&>().empty()&&v.get_ref<const std::string&>().size()<=256)continue;
-            if(method=="get_traditions"&&(k=="available_only"||k=="check_choices"||k=="prerequisite_only")&&v.is_boolean())continue;
+            if(method=="get_traditions"&&(k=="available_only"||k=="check_choices"||k=="prerequisite_only"||k=="native_detail")&&v.is_boolean())continue;
             return StateReply(id,"invalid_request");
         }
         const bool researchLedger=method=="get_research"&&p.contains("research_view");
@@ -1934,6 +1934,14 @@ private:
         if(observe)ReportRandom(request,before,mp);
         return reply;
     }
+    const char* StrategyIssue(std::uint32_t country,m56::solo::Generation generation,const authority::Connection& writer,
+                              std::shared_ptr<const m56::solo::Binding>* prepared) {
+        if(!m56::strategy::available())return m56::strategy::reason();
+        if(const auto why=m56::solo::bindingIssue(image,country,generation,prepared))return why;
+        return !fleet_native::FrameReady(image)?"fleet_frame":!construction_hooks::Available()?"construction_hooks":
+            !managed_events::Installed()?"event_hooks":!managed_events::Ready(image)?"event_frame":
+            !players.Authorizes(writer)?"writer_binding":nullptr;
+    }
     Json DispatchRequest(const Json& request,const authority::Connection& writer) {
         players.Refresh();
         const auto& query=request.at("method");
@@ -2087,6 +2095,18 @@ private:
             return StateReply(id, "ok", Identity());
         }
         if (method == "get_identity" || method == "get_control_state") {
+            if(!session->multiplayer&&method=="get_control_state"&&params.contains("inspect_method")&&
+               params.at("inspect_method")=="set_empire_control_mode"){
+                if(params.size()!=1)return StateReply(id,"invalid_request",{{"reason","inspect_strategy_separately"}});
+                if(!player||!players.BoundActorLive()||request.at("session_id")!=session->id||request.at("player_id")!=player->player_id)
+                    return StateReply(id,"not_bound");
+                const auto c=player->country_id;
+                const char* why=m56::solo::active()?"strategy_already_active_read_control_state":StrategyIssue(c,session->generation,writer,nullptr);
+                Json probe={{"method","set_empire_control_mode"},{"mode","full_control"},{"scope","full_strategy"},
+                    {"ready_now",!why},{"read_only",true}};
+                if(why)probe["unavailable_component"]=why;
+                return StateReply(id,"ok",{{"full_strategy",m56::solo::status(c)},{"inspected_action",std::move(probe)}});
+            }
             if(method=="get_control_state" && params.contains("operation_id")){
                 if(!player || !players.BoundActorLive() || request.at("session_id")!=session->id || request.at("player_id")!=player->player_id)
                     return StateReply(id,"not_bound");
@@ -2455,12 +2475,20 @@ private:
                 if(m56::solo::active())return StateReply(id,"invalid_request",{{"reason","strategy_already_active_read_control_state"}});
                 if(!m56::strategy::available())return StateReply(id,"unavailable_action",
                     {{"reason",m56::strategy::reason()},{"submitted",false}});
-                prepared=m56::solo::prepare(image,c,session->generation);
-                if(!prepared||!fleet_native::FrameReady(image)||!construction_hooks::Available()||
-                   !managed_events::Installed()||!managed_events::Ready(image)||!players.Authorizes(writer))
-                    return StateReply(id,"unavailable_action",{{"reason","strategy_controller_or_hooks_unavailable"},{"submitted",false}});
+                const char* missing=StrategyIssue(c,session->generation,writer,&prepared);
+                if(missing)return StateReply(id,"unavailable_action",{{"reason","strategy_controller_or_hooks_unavailable"},
+                    {"unavailable_component",missing},{"submitted",false}});
             }
-            const Json policy=acquire?Json{{"mode","full_control"}}:params;
+            Json policy=acquire?Json{{"mode","full_control"}}:params;
+            // Hybrid selects individual domains only. The optional confirmation
+            // and country identify this bound actor, never a full-strategy Hold.
+            if(empire&&!acquire&&params.value("mode","")=="hybrid"){
+                if((params.contains("country_id")&&Unsigned(params,"country_id",0xfffffffeU)!=c)||
+                    (params.contains("confirm")&&!m56::yes(params,"confirm")))
+                    return StateReply(id,"invalid_request",{{"reason","hybrid_bound_country_or_confirmation_mismatch"},{"submitted",false}});
+                policy.erase("country_id");
+                policy.erase("confirm");
+            }
             auto result = method == "set_fleet_control" ? fleet_orders.Manage(c, policy)
                 : actions::Apply(players, fleet_orders, c, Actions(), method, policy,
                     release?actions::Metrics{}:actions::Evaluate(image,c,Actions(),true));
@@ -3382,7 +3410,7 @@ private:
                     (k=="project_id"&&Unsigned(params,k.c_str(),0xfffffffeu))||(k=="projects"&&v==true)))continue;
                 if(method=="get_traditions"&&k=="tradition_kind"&&(v=="tradition"||v=="ascension_perk"||v=="tree"))continue;
             if(method=="get_traditions"&&(k=="definition_key"||k=="tree_key")&&v.is_string()&&!v.get_ref<const std::string&>().empty()&&v.get_ref<const std::string&>().size()<=256)continue;
-                if(((method=="get_traditions"&&(k=="available_only"||k=="prerequisite_only"))||k=="check_choices")&&v.is_boolean())continue;
+                if(((method=="get_traditions"&&(k=="available_only"||k=="prerequisite_only"||k=="native_detail"))||k=="check_choices")&&v.is_boolean())continue;
                 return StateReply(id,"invalid_request");
             }
         }

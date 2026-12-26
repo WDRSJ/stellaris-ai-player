@@ -12,7 +12,8 @@ void DescribeTraditions(std::uintptr_t image,std::uintptr_t country,std::uint32_
     const auto kind=params.value("tradition_kind","");
     const bool exact=!keyFilter.empty(),available=params.value("available_only",false);
     const bool preOnly=params.value("prerequisite_only",false);
-    const bool probe=params.value("check_choices",false)||available||preOnly||!kind.empty()||!treeFilter.empty()||exact;
+    const bool nativeDetail=params.value("native_detail",false);
+    const bool probe=params.value("check_choices",false)||nativeDetail||available||preOnly||!kind.empty()||!treeFilter.empty()||exact;
     auto unavailable=[&](const char* why){
         page["eligibility_reason"]=why;
         page["next_definition_offset"]=nullptr;
@@ -54,7 +55,8 @@ void DescribeTraditions(std::uintptr_t image,std::uintptr_t country,std::uint32_
         const auto target=owned[cursor++-prior];
         const auto key=DefinitionKey(target);
         if(key.empty()||row.at("key")!=key)return unavailable("tradition_roster_changed");
-        tq::Label(image,country,target,key,row,false,heldKind=="tree");
+        const bool tree=heldKind=="tree";
+        tq::Label(image,country,target,key,row,tree,tree);
         if(heldKind=="tree")row["tree_progress"]=roster.progress(target,false);
         if(heldKind=="tradition"){
             const auto group=Pointer(target+0x88);
@@ -75,7 +77,7 @@ void DescribeTraditions(std::uintptr_t image,std::uintptr_t country,std::uint32_
     page["definition_count"]=count;
     Json keys=Json::array(),choices=Json::array();
     auto next=exact?0u:(std::min)(offset,count);
-    const auto cap=std::clamp(limit,1u,probe?24u:100u);
+    const auto cap=std::clamp(limit,1u,nativeDetail&&!exact?8u:probe?24u:100u);
     const auto end=exact?count:(std::min)(count,next+(probe?192u:384u));
     bool found=false;
     std::size_t bytes{};
@@ -103,13 +105,18 @@ void DescribeTraditions(std::uintptr_t image,std::uintptr_t country,std::uint32_
             }
             if(available&&choice.at("selectable")!=true)continue;
             if(preOnly&&(choice.at("prerequisite_met")!=true||reason||frequency[key]!=1))continue;
+            // Resolve country swaps and active modifier branches only after
+            // visibility and the requested filters. Exact reads already did
+            // this in Choice. Do not repeat rejection probes on a batch.
+            if(nativeDetail&&!exact)tq::DetailText(image,country,obj,choice);
             if(!perk&&roster.categories.contains(group)){
                 choice["automatic_reward"]=Pointer(group+0x198)==obj&&!roster.member(group,obj);
                 if(opener||exact){
                     choice["tree_progress"]=roster.progress(group,exact);
                     Json label=Json::object();
-                    tq::Label(image,country,group,DefinitionKey(group),label,false,true);
+                    tq::Label(image,country,group,DefinitionKey(group),label,nativeDetail||exact,true);
                     if(label.contains("name"))choice["tree_name"]=label.at("name");
+                    if(label.contains("native_description"))choice["tree_description"]=label.at("native_description");
                 }
             }
             bytes+=choice.dump().size()+key.size()+8;
@@ -125,6 +132,7 @@ void DescribeTraditions(std::uintptr_t image,std::uintptr_t country,std::uint32_
        Pointer(image+sdk::glob::TGameDatabase_CTraditionTypeDatabase_pInstance)!=db)
         return unavailable("tradition_scope_changed");
     if(exact)page["definition_found"]=found;
+    if(nativeDetail)page["native_detail_requested"]=true;
     if(probe){
         page["choices"]=std::move(choices);
         page["choice_eligibility"]="native_and_player_menu_recheck_on_commit";

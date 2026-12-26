@@ -75,9 +75,22 @@ export class Delivery {
   }
   get returned(){return this.issued?.cursor??this.confirmed;}
   get pending(){return !!(this.items.length || this.gaps.length || this.issued);}
+  // Under an explicit observation condition, keep heartbeats in the same
+  // unacknowledged queue until a decision, deadline or queue pressure. They
+  // remain independently visible if the caller explicitly requested them.
+  wakePending(match?:(edge:Edge)=>boolean){
+    return !!(this.issued||this.gaps.length||this.full||
+      this.items.some(({edge})=>!pulse(edge)||match?.(edge)));
+  }
   get full(){return this.pressure || this.items.length+this.gaps.length>=limit || this.size>=byteLimit;}
   get retry(){return this.issued;}
   get gapEnd(){return this.gaps.at(-1)?.to;}
+  // Match the exact raw occurrences selected for this page. A legitimate
+  // late field can be omitted by compact projection or the byte budget.
+  matchedCursors(match:(edge:Edge)=>boolean){
+    if(!this.issued)return undefined;
+    return [...this.issued.items].filter(i=>match(i.edge)).map(i=>i.edge.event_cursor);
+  }
   acknowledge(cursor:number,revision:number) {
     const sent=this.issued;
     if(!sent || sent.cursor!==cursor || sent.revision!==revision) return;
@@ -110,7 +123,7 @@ export class Delivery {
   }
   // Validate an entire DLL page before modifying the ledger. At high water
   // stop BEFORE the first unretained fact and re-read it after confirmation.
-  collect(r:Response,validate:(x:unknown)=>x is Edge) {
+  collect(r:Response,validate:(x:unknown)=>x is Edge,capture?:(e:Edge)=>boolean) {
     const d=r.data,from=this.collected,end=d.event_cursor;
     if(!uint(end) || end<this.head || r.revision<this.revision)
       throw new PipeError("session_changed","Journal head or revision moved backwards.");
@@ -140,7 +153,7 @@ export class Delivery {
     const now=this.now();
     let taken=0,stop=through;
     for(const edge of valid) {
-      if(!this.keep(edge)){this.skip(edge);continue;}
+      if(!this.keep(edge)&&!capture?.(edge)){this.skip(edge);continue;}
       const n=bytes(edge);
       if(this.items.length+this.gaps.length+Number(archive)>=limit || this.size+n>byteLimit) {
         stop=edge.event_cursor-1;this.pressure=true;break;
@@ -166,10 +179,12 @@ export class Delivery {
     let beat:Group|undefined;
     for(const item of this.items) {
       const e=item.edge,isPulse=pulse(e);
-      const existing=isPulse && beat?.body.event===e.event && beat.body.interval_days===e.interval_days && beat;
+      const existing=isPulse && beat?.body.event===e.event && beat.body.interval_days===e.interval_days &&
+        beat.items.length<32 && beat;
       if(existing) {
         existing.items.push(item);
-        Object.assign(existing.body,{count:existing.items.length,through_cursor:e.event_cursor,through_date:e.game_date??null});
+        Object.assign(existing.body,{count:existing.items.length,through_cursor:e.event_cursor,through_date:e.game_date??null,
+          event_cursors:existing.items.map(i=>i.edge.event_cursor)});
         existing.size=bytes(existing.body);
       } else {
         const body:Row={...this.compact(e),game_date:e.game_date??null,
@@ -182,7 +197,7 @@ export class Delivery {
         if(bytes(body)>eventBudget)return invalid("Single event exceeds L0 budget.");
         const g={body,items:[item],pulse:isPulse,size:bytes(body)};
         if(isPulse)beat=g;
-        else if(e.event.startsWith("war_"))beat=undefined;
+        else beat=undefined;
         groups.push(g);
       }
     }
@@ -191,7 +206,7 @@ export class Delivery {
   // Each page includes the oldest outstanding occurrence for progress. When
   // history is stale, reserve space for current decisions, then fill FIFO.
   // Holes stay in items until a later page. A maximum ID is never an ACK.
-  page(date:unknown,revision:number) {
+  page(date:unknown,revision:number,match?:(edge:Edge)=>boolean) {
     if(this.issued)return this.issued.page;
     const groups=this.groups(),chosen=new Set<Group>();
     let remaining=eventBudget;
@@ -200,6 +215,7 @@ export class Delivery {
     };
     if(groups.length) {
       add(groups[0]);
+      if(match)for(const g of groups)if(match(g.items[0].edge))add(g);
       const age=latency(groups[0].body.game_date,date).delivery_latency_game_days;
       if(this.gaps.length || groups.length>32 || (age??0)>30 ||
         groups.some(g=>g.items[0].at>groups[0].items[0].at)) {

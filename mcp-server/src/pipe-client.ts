@@ -15,6 +15,15 @@ export class PipeError extends Error {
   }
 }
 
+// Issued only before the current native write is sent. A failed readback
+// or uncertain IPC delivery must never be labelled as a rejected submission.
+export class WritePreflightError extends PipeError {
+  constructor(status:string,readonly reason:string,message:string){
+    super(status,message);
+    this.name="WritePreflightError";
+  }
+}
+
 const path = `\\\\.\\pipe\\${protocol.pipe_name}`;
 const maxQueued = 64;
 const decoder = new TextDecoder("utf-8", { fatal: true });

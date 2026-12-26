@@ -2,17 +2,19 @@ import { Delivery, gameDay, deadlineEvidence, nativeClockStalled, type Edge, typ
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { Settings } from "./config.js";
-import { PipeClient, PipeError, gameProcessPresent, replyProcessId } from "./pipe-client.js";
+import { PipeClient, PipeError, WritePreflightError, gameProcessPresent, replyProcessId } from "./pipe-client.js";
 import { buildId, multiplayer, singleplayer, type Response, type RequestArguments } from "./protocol.js";
 import type {P0Scope} from "./continuity.js";
 import { LiteSnapshot, type SnapshotScope } from "./lite-snapshot.js";
+import { WaitWatch, WatchMemory, attentionAttributes, singleEvents, type WatchInput } from "./wait-watch.js";
 
 type Row = Record<string,unknown>;
 type Cursor = {since_revision:number;event_cursor:number};
-type Wait = Cursor & {session_id:string;player_id:string;timeout_ms:number;level?:"L0";until_game_date?:string};
+type Wait = Cursor & {session_id:string;player_id:string;timeout_ms:number;level?:"L0";until_game_date?:string;watch?:WatchInput};
 type Read = Pick<PipeClient,"request"|"close">;
 type Recovery = { scan:LiteSnapshot; busy:boolean; reason:string };
 type Context = {delivery?:Delivery;scope:SnapshotScope; seen:Set<string>; recovery?:Recovery; cursor?:Cursor;
+  watchValues?:WatchMemory;interest?:(edge:Edge)=>boolean;blockedDeadline?:string;
   lastState?:string; lastStall?:boolean; popup?:boolean; lost:boolean;lastScanTo?:number};
 type Envelope = {request_id?:string|null;protocol_version?:number;status:string;data:Row;session_id?:string|null; player_id?:string|null;
   country_id?:number|null; revision?:number;game_date?:string|null};
@@ -68,7 +70,8 @@ const attentionFields=["event","event_cursor","country_id","attention_id","kind"
   "resolution_id","resolution_key","resolution_view","first_contact_id","ground_combat_id","deadline_hours","action_key","stage","position_id","faction_id",
   "network_id","spy_operation_id","history_index","operation_event_id",
   "federation_id","megastructure_id","diplomatic_view","resolutions","market","tech_key","agenda_key","civic_key","relic_key",
-  "empire_choices","discoveries","ideology_id","species_id","pop_group_id","event_definition_id","dialog_option"];
+  "empire_choices","discoveries","ideology_id","species_id","pop_group_id","event_definition_id","dialog_option",
+  ...attentionAttributes];
 const edgeFields=[
   "subject_kind","subject_id","subject_fleet_id","open_on_binding","dialog_history_complete","dialog_step",
   "duplicate_native_path_observed","resolution_confirmed","causal_attribution","accepted","submitted",
@@ -96,7 +99,13 @@ const edgeFields=[
   "queue_id","decision_key","decision_effect_returned","builder_attribution_confirmed","deposit_id","blocker_cleared",
   "source_district_id","district_id","district_level_before","district_level_after","source_level_before","source_level_after",
   "old_building_id","new_building_id","building_key_confirmed","ruin_cleared",
-  "paid_refit_count","verified_refit_count","physical_refit_confirmed","charge_confirmed","charge_raw"
+  "paid_refit_count","verified_refit_count","physical_refit_confirmed","charge_confirmed","charge_raw",
+  "game_speed","previous_game_speed","is_paused","game_clock_status","action","event_definition","species_id",
+  "new_species_id","megastructure_id","megastructure_state","starbase_id","leader_id",
+  "reinforcements_joined","reinforcements_ever_joined","queued_reinforcements_remaining","reinforcement_target_state",
+  "reinforcement_common_fleet_id","reinforcement_deliveries_witnessed","reinforcements_in_other_fleets",
+  "previous_tech_key","pending_tech_key","replacement_design_id","building_id","carrier_id","landing_colony_id",
+  "colony_carrier_ship_id","planet_controller_country_id","planet_owner_country_id","owner_country_id"
 ];
 // A cancellation after payment has two distinct operation IDs. Reserve
 // space for both and the strict refund verdict before projecting amounts.
@@ -110,7 +119,19 @@ const cancelFields=["event","event_cursor","operation_id","order_id","queue_id",
   "refund_step","execution_stage","submitted","completion_confirmed","operation_phase","status","do_not_retry",
   "game_date","planet_id","refund_raw","stockpile_delta_raw","charge_matches_quote","charge_window",
   "reconciliation_result"];
-const cancellationEdgeFields=Array.from(new Set([...cancelFields,...edgeFields]));
+// Long diplomatic terms and effect evidence must not consume the event and
+// order identity budget. A trimmed row must still name the original query.
+const ordinaryEdgeFields=Array.from(new Set(["event","event_cursor","country_id","operation_id","order_id",
+  "operation_phase","status","do_not_retry","completion_confirmed","charge_confirmed","urgent",...edgeFields]));
+const cancellationEdgeFields=Array.from(new Set([...cancelFields,...ordinaryEdgeFields]));
+const journalCatalog={fields:new Set([...cancellationEdgeFields,...attentionFields]),events:new Set([
+  ...important,...decisions,...clockOnly,...singleEvents,"resource_shortage","resource_shortage_resolved",
+  "construction_queued","construction_cancelled","research_action_failed","research_control_changed","research_hold_blocked",
+  "research_preference","research_preference_applied","research_readback","research_replacement_readback",
+  "research_slot_changed","research_started","army_roster_added","army_roster_removed","army_disband_completed",
+  "ship_design_added","ship_design_retired","economic_control_changed","event_choice_accepted","event_choice_forwarded",
+  "event_choice_recorded","fleet_order_reconfirmed","excavation_progress","starbase_construction_cancelled",
+  "planet_decision_cancelled","ship_cancelled","colony_ship_cancelled"])};
 function compactEdge(event:Row):Row {
   // Repeated session and player identifiers live on the enclosing response.
   // event_cursor identifies the occurrence even for reused script/event IDs.
@@ -120,7 +141,7 @@ function compactEdge(event:Row):Row {
     event.event==="ship_cancelled"||event.event==="colony_ship_cancelled"||event.event==="starbase_construction_cancelled"||
     event.event==="planet_decision_cancelled"||event.event==="queue_item_cancelled"||event.event==="reinforcement_items_cancelled";
   const attention=typeof event.event==="string"&&event.event.startsWith("attention_");
-  for(const k of attention?attentionFields:cancellation?cancellationEdgeFields:edgeFields) {
+  for(const k of attention?attentionFields:cancellation?cancellationEdgeFields:ordinaryEdgeFields) {
     if(!(k in event) || (event[k]==null&&!(cancellation&&(k==="refund_matches_debit"||k==="refund_raw"))))continue;
     const n=Buffer.byteLength(JSON.stringify({[k]:event[k]}));
     if(n>320 || bytes+n>1090) {row.readback_required=true;continue;}
@@ -190,6 +211,8 @@ export class LiteRuntime {
   private offline=false;
   private readonly shutdown=new AbortController();
   private epoch=0;
+  private readEpoch=0;
+  private pairedReadScope?:string;
   private mp=false;
   private needsConfirmation=false;
   private lastCountry?:number;
@@ -224,9 +247,16 @@ export class LiteRuntime {
     private readonly monotonic=()=>performance.now()) {}
   close(){this.stopListening();this.shutdown.abort();}
   get version() {return this.epoch;}
+  get waitReady(){return !this.mp&&!this.offline&&!this.needsConfirmation&&!this.shutdown.signal.aborted;}
+  // Read baselines also expire on control/visibility changes that leave the
+  // writer and the event stream intact. Never cancel a wait for a cache reset.
+  get readVersion(){return this.readEpoch;}
+  resetReadScope(){this.readEpoch++;}
   invalidate(mp=this.mp) {
     this.stopListening(undefined,false);
     this.epoch++;
+    this.resetReadScope();
+    this.pairedReadScope=undefined;
     this.mp=mp;
     this.needsConfirmation=true;
     this.contexts.clear();
@@ -275,10 +305,38 @@ export class LiteRuntime {
       this.invalidate(true);
       throw new PipeError("multiplayer_unsupported","P0 world, membership or authorized AI identity not verified.");
     }
+    const binding=JSON.stringify([session,player,c,p.world_id,p.a,p.b,p.hold_operation_id,
+      p.control_version,p.release_operation_id,p.connection_verified,p.authorized,p.hold_confirmed,
+      Array.isArray(p.granted_methods)?[...p.granted_methods].sort():null]);
+    if(this.pairedReadScope!==undefined&&this.pairedReadScope!==binding)this.resetReadScope();
+    this.pairedReadScope=binding;
     return {session_id:session,player_id:player,country_id:c,world_id:p.world_id};
   }
   assertP0(epoch:number){
     if(!this.mp||epoch!==this.epoch||this.shutdown.signal.aborted)throw new PipeError("session_changed",confirm);
+  }
+  // A rejected request can itself contain a truncated session ID. Preserve
+  // the listener only when the DLL independently returns the unchanged live
+  // binding. The bad request is never corrected, retried or authorized.
+  mismatchedRequest(r:Response,args:RequestArguments) {
+    if(this.mp||this.offline||this.needsConfirmation||!this.latest||multiplayer(r)||
+       r.data.build_id!==buildId||humanOrUnverified(r)||lifecycle(r.data)==="loading")return false;
+    const current=scopeOf(r), prior=scopeOf(this.latest);
+    return !!current&&!!prior&&same(prior,current)&&(
+      (args.sessionId!==undefined&&args.sessionId!==current.session_id)||
+      (args.playerId!==undefined&&args.playerId!==current.player_id));
+  }
+  // An acknowledged *submission* may still have an unknown game outcome.
+  // A dropped pipe throws instead. Never infer either success or permission
+  // to replay from the fact that a scoped native receipt arrived.
+  pendingNativeOrder(r:Response,args:RequestArguments) {
+    if(!this.waitReady||!this.latest||!args.changesState||!args.operationId||
+       r.status!=="outcome_unknown"||r.data.build_id!==buildId||r.data.submitted!==true||
+       r.data.do_not_retry!==true||r.data.operation_id!==args.operationId||
+       r.session_id!==args.sessionId||r.player_id!==args.playerId||
+       multiplayer(r)||humanOrUnverified(r)||lifecycle(r.data)==="loading")return false;
+    const current=scopeOf(r),prior=scopeOf(this.latest);
+    return !!current&&!!prior&&same(current,prior);
   }
   // The write preflight and the command use the same persistent pipe. The
   // bridge repeats all authorization checks on the simulation thread.
@@ -288,6 +346,8 @@ export class LiteRuntime {
     const observe=method==="observe_empire";
     const scope=scopeOf(r);
     const prior=this.latest && scopeOf(this.latest);
+    if(singleplayer(r)&&this.mismatchedRequest(r,args))
+      throw new WritePreflightError("invalid_request","request_scope_mismatch","request_scope_mismatch: 未提交。只读核对当前 session 的完整标识与原单，保留已有绑定。");
     // Stop remains available when the original writer has been recovered
     // by native get_session but a full L0 resync has not completed yet.
     const release=method==="set_empire_control_mode"&&args.parameters?.mode==="native"&&
@@ -308,22 +368,43 @@ export class LiteRuntime {
         // sp_strategy::status returns two zeros when no strategy was acquired.
         (c.full_strategy.generation===0&&c.full_strategy.solo_control_version===0&&
           String(c.session_generation)===String(r.data.session_generation)));
-    if(!singleplayer(r) || !args.sessionId || r.session_id!==args.sessionId ||
-       !/^[1-9]\d*$/u.test(String(r.data.session_generation)) || lifecycle(r.data)==="loading" ||
-       humanOrUnverified(r) || (!observe && (!scope || scope.player_id!==args.playerId ||
-        (!!prior && !same(prior,scope)) || (!release&&!detach&&(this.offline || this.needsConfirmation)) ||
-        ("writes_allowed" in r.data && r.data.writes_allowed!==true)))) {
+    // A previous unknown outcome froze this writer. A fresh preflight alone
+    // cannot authorize the next order, but must not destroy the saved cursor
+    // either. A scoped session read runs the normal recovery scan.
+    if(this.offline&&!this.needsConfirmation&&!observe&&!release&&!detach&&scope&&
+       singleplayer(r)&&r.data.build_id===buildId&&r.data.writes_allowed===true&&
+       scope.session_id===args.sessionId&&scope.player_id===args.playerId&&
+       !humanOrUnverified(r)&&lifecycle(r.data)!=="loading"){
+      const priorContext=this.contexts.get(key(scope.session_id,scope.player_id));
+      if(priorContext?.lost&&same(priorContext.scope,scope))
+        throw new WritePreflightError("resync_required","pending_session_recovery","未提交。先读 session 恢复原游标，按原号核对未决订单，勿重复下单。");
+    }
+    let reason:string|undefined;
+    if(!singleplayer(r))reason="singleplayer_unverified";
+    else if(!args.sessionId||r.session_id!==args.sessionId)reason="session_id_mismatch";
+    else if(!/^[1-9]\d*$/u.test(String(r.data.session_generation)))reason="session_generation_unavailable";
+    else if(lifecycle(r.data)==="loading")reason="session_loading";
+    else if(humanOrUnverified(r))reason="ai_identity_unverified";
+    else if(!observe){
+      if(!scope||scope.player_id!==args.playerId)reason="observer_mismatch";
+      else if(prior&&!same(prior,scope))reason="binding_changed";
+      else if(!release&&!detach&&this.offline)reason="connection_not_recovered";
+      else if(!release&&!detach&&this.needsConfirmation)reason="binding_confirmation_required";
+      else if("writes_allowed" in r.data&&r.data.writes_allowed!==true)reason="writes_unavailable";
+    }
+    if(reason){
       this.invalidate();
-      throw new PipeError(r.status==="game_not_loaded"?"game_not_loaded":"session_changed",confirm);
+      throw new WritePreflightError(r.status==="game_not_loaded"?"game_not_loaded":"session_changed",reason,confirm);
     }
     if(!observe && !detach && scope && this.contexts.get(key(scope.session_id,scope.player_id))?.recovery &&
        !(method==="set_empire_control_mode" && args.parameters?.mode==="native"))
-      throw new PipeError("resync_required","Readback pending. Verify current state before ordering.");
+      throw new WritePreflightError("resync_required","pending_readback","Readback pending. Verify current state before ordering.");
   }
   lost() {
     if(this.latest)this.gamePid=replyProcessId(this.latest)??this.gamePid;
     this.stopListening(undefined,false);
     this.epoch++;
+    this.resetReadScope();
     this.sample=undefined;
     this.offline=true;
     // Freeze unconfirmed facts until a scoped reconnect verifies the same
@@ -333,7 +414,8 @@ export class LiteRuntime {
     const prior=id?this.contexts.get(id):undefined;
     this.contexts.clear();
     this.latest=undefined;
-    if(previous && id) this.contexts.set(id,{scope:previous,cursor:prior?.cursor,delivery:prior?.delivery,seen:new Set(),lost:true});
+    if(previous && id) this.contexts.set(id,{scope:previous,cursor:prior?.cursor,delivery:prior?.delivery,
+      watchValues:prior?.watchValues,interest:prior?.interest,seen:new Set(),lost:true});
   }
   private bind(r:Response) {
     const scope=scopeOf(r);
@@ -378,13 +460,20 @@ export class LiteRuntime {
     this.lastCountry=c.scope.country_id;
     this.latest=r;
     if(uint(r.data.event_cursor)) {
-      c.cursor={since_revision:r.revision,event_cursor:r.data.event_cursor};
-      c.delivery=this.delivery(r.data.event_cursor,r.revision);
+      // Continuity replays any persisted, unacknowledged page first. The
+      // collector resumes after that page, not at the new observation head.
+      const p=r.data.resume_pair;
+      const resumed=object(p)&&uint(p.event_cursor)&&uint(p.since_revision)&&
+        p.event_cursor<=r.data.event_cursor&&p.since_revision<=r.revision?
+        {since_revision:p.since_revision,event_cursor:p.event_cursor}:undefined;
+      c.cursor=resumed??{since_revision:r.revision,event_cursor:r.data.event_cursor};
+      c.delivery=this.delivery(c.cursor.event_cursor,c.cursor.since_revision,!!resumed);
       c.delivery.sampleDate(r.game_date);
       if(this.settings.toolMode==="compact")this.watch(c);
     }
   }
   private startRecovery(c:Context,reason:string) {
+    if(!c.recovery)this.resetReadScope();
     c.recovery??={scan:new LiteSnapshot(c.scope),busy:false,reason};
   }
   private async recover(c:Context,client:Read,signal:AbortSignal,deadline:number,onSample?:(r:Response)=>void) {
@@ -404,9 +493,24 @@ export class LiteRuntime {
       }},signal,deadline);
       abort(signal);
       if(result.complete && c.recovery===job) {
+        const id=key(c.scope.session_id,c.scope.player_id),flow=c.delivery,end=result.cursor_end;
+        if(flow&&uint(end)){
+          // One owner collects the journal. Capture changes made while the
+          // live registry was scanned without moving a single receipt.
+          const canCollect=!!onSample||(!this.foreground.has(id)&&!this.watching.has(id));
+          if(canCollect&&!flow.full&&flow.collected<end&&performance.now()+125<deadline){
+            const r=await this.pump(client,signal,version,c.scope,flow,c,0,deadline);
+            if(terminal.has(r.status))throw new PipeError(r.status,confirm);
+            if(r.status==="ok")onSample?.(r);
+          }
+          result.journal={through:end,collected:flow.collected,pending:flow.collected<end,
+            confirmed:flow.confirmed,unread:flow.pending||flow.collected<end};
+        }
+        this.resetReadScope();
         c.recovery=undefined;
         c.lost=false;
         if(uint(result.cursor_end)) c.lastScanTo=result.cursor_end;
+        if(this.settings.toolMode==="compact")this.watch(c);
       }
       return {reason:job.reason,...result};
     } catch(e) {
@@ -469,6 +573,7 @@ export class LiteRuntime {
         hint:state==="loading"?"正在切换或加载战局，等待只读核验。":"已退回主菜单，停止写入，结束本次游玩。"}};
     }
     if(!singleplayer(r) || humanOrUnverified(r)) {
+      delete d.next_wait;
       this.invalidate();
       return {...r,status:r.status==="ok"?"session_changed":r.status,data:{...d,writes_allowed:false,
         requires_confirmation:true,lifecycle_state:"session_changed",events:[],hint:confirm}};
@@ -492,6 +597,7 @@ export class LiteRuntime {
     d.lifecycle_state=uncertain?"session_changed":reconnect?"reconnected":state;
     if(uncertain || state==="multiplayer_unsupported") {
       if(epoch===this.epoch) this.invalidate();
+      delete d.next_wait;
       d.writes_allowed=false;
       d.requires_confirmation=true;
       d.hint=confirm;
@@ -501,6 +607,7 @@ export class LiteRuntime {
     }
     if(state==="loading" || !context) d.writes_allowed=false;
     if(state==="loading") {
+      delete d.next_wait;
       this.invalidate();
       return r;
     }
@@ -581,10 +688,14 @@ export class LiteRuntime {
       await delay(350,undefined,{signal,ref:false});
       const client=this.open(this.settings);
       try {
+        let idlePause=false;
         while(!signal.aborted && epoch===this.epoch && this.contexts.get(id)===c && !c.delivery!.full) {
           const before=performance.now();
           let r:Response;
-          try {r=await this.pump(client,signal,epoch,c.scope,c.delivery!,c,1000,before+1800);}
+          // Native pause/resume, popup and urgent edges wake the DLL's
+          // condition variable immediately. Extend only a quiet paused read.
+          const interval=idlePause?Math.min(6000,Math.max(1000,(this.settings.requestTimeoutMs??10000)-250)):1000;
+          try {r=await this.pump(client,signal,epoch,c.scope,c.delivery!,c,interval,before+interval+800);}
           catch(e) {
             if(e instanceof PipeError && ["request_timeout","pipe_busy"].includes(e.status)){
               await delay(300,undefined,{signal,ref:false});continue;
@@ -595,6 +706,8 @@ export class LiteRuntime {
             if(terminal.has(r.status))this.invalidate();
             return;
           }
+          idlePause=r.data.is_paused===true&&r.data.wake_reason==="timeout"&&
+            Array.isArray(r.data.events)&&!r.data.events.length;
           // No polling spin on immediate / busy or very noisy sources.
           if(performance.now()-before<80)await delay(80,undefined,{signal,ref:false});
         }
@@ -608,12 +721,13 @@ export class LiteRuntime {
     this.watching.set(id,{abort:ctl,task});
   }
   private async pump(client:Read,signal:AbortSignal,epoch:number,who:{session_id:string;player_id:string},
-      flow:Delivery,ctx:Context|undefined,ms:number,deadline:number,foreground=false) {
+      flow:Delivery,ctx:Context|undefined,ms:number,deadline:number,foreground=false,
+      capture?:(edge:Edge)=>boolean,returnUnread=false) {
     const id=key(who.session_id,who.player_id);
     abort(signal);this.assertCurrent(epoch);
     const r=await client.request("wait_for_update",{sessionId:who.session_id,playerId:who.player_id,
       parameters:{event_cursor:flow.collected,since_revision:flow.revision,timeout_ms:Math.max(100,Math.floor(ms)),
-        ...(ms===0?{poll_only:true}:{}),...(foreground?{foreground_wait:true}:{})},
+        ...(ms===0?{poll_only:true}:returnUnread?{return_unread:true}:{}),...(foreground?{foreground_wait:true}:{})},
       changesState:false,deadline,signal});
     abort(signal);this.assertCurrent(epoch);
     if(multiplayer(r)){this.invalidate(true);throw new PipeError("multiplayer_unsupported",multiplayerHint);}
@@ -629,7 +743,7 @@ export class LiteRuntime {
     live.delivery=flow;
     this.latest??=r;
     this.lastCountry=b.country_id;
-    flow.collect(r,(x):x is Edge=>scopedEvent(x,b));
+    flow.collect(r,(x):x is Edge=>scopedEvent(x,b),foreground?capture:live.interest);
     if(flow.gapEnd!==undefined && flow.gapEnd>(live.lastScanTo??0))this.startRecovery(live,"resync_required");
     return r;
   }
@@ -639,7 +753,8 @@ export class LiteRuntime {
     const prior=this.latest && scopeOf(this.latest);
     if(prior && key(prior.session_id,prior.player_id)!==id)
       return {status:"session_changed",data:{events:[],writes_allowed:false,requires_confirmation:true,hint:confirm}};
-    if(this.foreground.has(id))return {status:"server_busy",data:{reason:"wait_in_progress",events:[]}};
+    if(this.foreground.has(id)||this.contexts.get(id)?.recovery?.busy)
+      return {status:"server_busy",data:{reason:"wait_in_progress",events:[]}};
     const ctl=new AbortController();
     this.foreground.set(id,ctl);
     const signal=AbortSignal.any([cancel,this.shutdown.signal,ctl.signal]);
@@ -651,6 +766,11 @@ export class LiteRuntime {
     const safe=()=>({event_cursor:flow.confirmed,since_revision:flow.revision});
     const until=input.until_game_date;
     const target=until!==undefined?gameDay(until):undefined;
+    const latches=c?.watchValues??new WatchMemory();
+    const watch=input.watch?new WaitWatch(input.watch,latches,journalCatalog):undefined;
+    const observing=!!watch||target!=null;
+    const pending=()=>observing?flow.wakePending(watch?.matchesEvent):flow.pending;
+    let first=true,from=flow.collected;
     let startDate:string|undefined,observedDate:string|undefined,blocked:"paused"|"date_stalled"|undefined;
     const evidence=(cause:DeadlineCause,pauseSource?:unknown)=>{
       if(until===undefined)return undefined;
@@ -672,19 +792,28 @@ export class LiteRuntime {
           ...(until!==undefined?{deadline:deadlineEvidence(until,startDate??null,live.game_date,"resync_required")}:{})}};
       }
       flow.acknowledge(input.event_cursor,input.since_revision);
+      from=flow.confirmed;
+      if(c)c.interest=watch?.matchesEvent;
       let r:Response,days=0,scanUntil=0,reads=0,wake:string|undefined,reached=false;
       do {
         const before=performance.now(),left=deadline-before;
-        const short=flow.pending || !!c?.recovery || !!scanUntil;
-        const duration=short?0:Math.min(9000,Math.max(100,left-Math.min(180,budget*0.1)));
+        const short=pending() || !!c?.recovery || !!scanUntil;
+        // Prime explicit date/threshold requests with one journal snapshot.
+        // Only game-clock-dependent conditions need an intermediate sample.
+        const initial=first&&(target!=null||watch?.thresholds||watch?.unavailableOnly);
+        first=false;
+        const interval=(target!=null||watch?.needsEconomy)&&c?.lastState!=="paused"?1250:9000;
+        const duration=short||initial?0:Math.min(interval,Math.max(100,left-Math.min(180,budget*0.1)));
         r=await this.pump(client,signal,epoch,input,flow,c,duration,
-          Math.min(deadline,scanUntil || (short?before+1000:deadline)),true);
+          Math.min(deadline,scanUntil || (short?before+1000:deadline)),true,watch?.matchesEvent,watch?.observesEdges);
         if(r.status!=="ok"){
           if(terminal.has(r.status))this.invalidate();
           return r;
         }
         c??=this.contexts.get(id);
         if(!c)throw new PipeError("session_changed",confirm);
+        c.interest=watch?.matchesEvent;
+        c.watchValues=latches;
         if(uint(r.data.game_days_advanced))days+=r.data.game_days_advanced;
         const rawState=this.clock(r),native=rawState==="date_stalled"&&nativeClockStalled(r.data);
         // With a date deadline, the local unchanged-date heuristic is not a
@@ -699,22 +828,42 @@ export class LiteRuntime {
         if(c.lastState==="date_stalled" && state==="running" &&
            (target===undefined || (c.lastStall===true && rawState==="running")))wake="date_advanced";
         c.lastState=state;c.lastStall=state==="date_stalled"&&native;c.popup=popup;
+        if(!flow.retry&&!c.recovery)watch?.observeClock(r);
+        if(watch?.needsEconomy&&!wake&&!pending()&&!c.recovery&&performance.now()+100<deadline){
+          const scope=c.scope;
+          await watch.sample(r,async(offset,limit)=>{
+            abort(signal);this.assertCurrent(epoch);
+            const q=await client.request("get_economy",{sessionId:scope.session_id,playerId:scope.player_id,
+              parameters:{offset,limit},changesState:false,signal,deadline});
+            abort(signal);this.assertCurrent(epoch);
+            const b=scopeOf(q);
+            if(multiplayer(q)){this.invalidate(true);throw new PipeError("multiplayer_unsupported",multiplayerHint);}
+            if(q.status==="ok"&&(!b||!same(scope,b)||humanOrUnverified(q)||
+              ("country_id" in q.data&&q.data.country_id!==scope.country_id)||lifecycle(q.data)==="loading"))
+              throw new PipeError("session_changed",confirm);
+            return q;
+          });
+        }
         if(target!=null){
           // Observe the native date only. Never resume the clock or change pause.
           const seen=gameDay(r.game_date);
-          if(seen!==null&&seen>=target){reached=true;break;}
+          if(seen!==null&&seen>=target){reached=true;c.blockedDeadline=undefined;break;}
           if(state==="paused"||state==="date_stalled"){
             blocked=state==="date_stalled"?"date_stalled":"paused";
-            break;
-          }
-        }
+            const mark=JSON.stringify([target,r.game_date,state,r.data.pause_source]);
+            // Notify once immediately. Copying the continuation while the
+            // clock is still stopped must not create a model polling loop.
+            if(c.blockedDeadline!==mark){c.blockedDeadline=mark;break;}
+          }else{blocked=undefined;c.blockedDeadline=undefined;}
+        }else c.blockedDeadline=undefined;
         if(flow.collected<flow.head && !flow.full) {
           // Drain sparse archive pages AND the contiguous suffix before
           // spending the remaining budget on the live registry scan.
           scanUntil||=Math.min(deadline,performance.now()+750);
           if(++reads<10 && performance.now()+125<scanUntil)continue;
         }
-        if(short || flow.retry || flow.pending || wake || c.recovery || performance.now()+165>=deadline)break;
+        if(short || flow.retry || pending() || wake || c.recovery || watch?.triggered ||
+           watch?.unavailableOnly || performance.now()+165>=deadline)break;
         if(performance.now()-before<20)await delay(Math.min(40,Math.max(0,deadline-performance.now())),undefined,{signal});
       } while(performance.now()<deadline);
       let responseDate=r.game_date;
@@ -726,11 +875,14 @@ export class LiteRuntime {
       if(this.contexts.get(id)!==c || c.delivery!==flow)throw new PipeError("session_changed",confirm);
       if(typeof responseDate==="string"&&gameDay(responseDate)!==null)observedDate=responseDate;
       const retry=flow.retry;
-      const page=flow.page(responseDate,r.revision);
+      const page=flow.page(responseDate,flow.revision,watch?.matchesEvent);
       const events=page.events as Row[];
+      const report=watch?.result(events,from,flow.matchedCursors(watch.matchesEvent));
       if(events.some(e=>e.event==="managed_event_pending"))wake="managed_event_pending";
       else if(events.some(e=>e.pause_source==="event_popup"))wake="event_popup";
-      else if(!wake && events.length)wake=events.every(e=>String(e.event).endsWith("_heartbeat"))?
+      else if(!wake&&report?.matches.length)wake="watch_matched";
+      else if(!wake&&watch?.unavailableOnly)wake="watch_unavailable";
+      else if(!wake&&events.length&&(!observing||events.some(e=>!String(e.event).endsWith("_heartbeat"))))wake=events.every(e=>String(e.event).endsWith("_heartbeat"))?
         String(events.at(-1)!.event):"urgent_event";
       const reason=resync || page.history_gap?"resync_required":wake??(reached?"game_date_reached":blocked?"game_date_blocked":"timeout");
       const d=r.data;
@@ -740,12 +892,13 @@ export class LiteRuntime {
       const dl=evidence(cause,d.pause_source);
       return {status:"ok",request_id:r.request_id,protocol_version:r.protocol_version,
         session_id:r.session_id,player_id:r.player_id,country_id:r.country_id,game_date:responseDate,
-        revision:retry?.revision??r.revision,
+        revision:retry?.revision??flow.revision,
         data:{level:"L0",session_generation:d.session_generation,lifecycle_state:c.lastState,
           is_paused:d.is_paused,pause_source:d.pause_source,game_speed:d.game_speed,at_war:d.at_war,
           game_days_advanced:days,wake_reason:reason,quiet:reason==="timeout"||reason==="game_date_reached",wait_budget_ms:budget,
           ...(dl?{deadline:dl}:{}),
-          ...page,observed_event_cursor:flow.head,observed_revision:r.revision,
+          ...(report?{watch:report}:{}),
+          ...page,observed_event_cursor:flow.head,observed_revision:flow.revision,
           has_more_events:page.has_more_events || flow.head>Number(page.event_cursor),
           ...(corrected?{cursor_corrected:true,requested_cursor:input.event_cursor,resumed_from:flow.confirmed}:{}),
           ...(retry?{response_retry:true}:{}),allow_historical_replay:false,
@@ -761,8 +914,12 @@ export class LiteRuntime {
       abort(signal);
       if(e instanceof PipeError && e.status==="request_timeout"){
         const dl=evidence("timeout");
-        return {status:"ok",session_id:input.session_id,player_id:input.player_id,revision:flow.revision,
+        const retry=input.event_cursor===flow.confirmed?input.since_revision:flow.revision;
+        return {status:"ok",session_id:input.session_id,player_id:input.player_id,country_id:c?.scope.country_id,
+          revision:retry,game_date:observedDate,
           data:{...safe(),level:"L0",events:[],continue_from_cursor:flow.confirmed,
+            since_revision:retry,read_status:"request_timeout",session_generation:c?.scope.session_generation,
+            ...(watch?{watch:watch.result([],from,[],false)}:{}),
             wake_reason:dl?.met?"game_date_reached":"timeout",
             has_more_events:flow.pending || flow.head>flow.collected,resync_required:!!c?.recovery,
             ...(dl?{deadline:dl}:{}),hint:noEnd}};
@@ -771,7 +928,7 @@ export class LiteRuntime {
     } finally {
       client.close();
       if(this.foreground.get(id)===ctl)this.foreground.delete(id);
-      if(c && !signal.aborted && epoch===this.epoch)this.watch(c);
+      if(c&&!ctl.signal.aborted&&epoch===this.epoch&&(!cancel.aborted||this.settings.toolMode==="compact"))this.watch(c);
     }
   }
 

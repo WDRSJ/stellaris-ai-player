@@ -1,3 +1,5 @@
+import { identifier, playerId, sessionId } from "./protocol.js";
+import { receiptLayout, responseView } from "./decision-text.js";
 import { pairedMandate } from "./lite-instructions.js";
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -8,7 +10,7 @@ export const groups:Group[]=[
   {name:"session",ops:{connection:"get_connection",session:"get_session",capabilities:"get_capabilities"},
     description:"Connection, game session and clock, or capabilities. MP diagnostics include separate Host P0 qualification."},
   {name:"control",ops:{identity:"get_identity",state:"get_control_state",changes:"get_changes"},
-    description:"Read the bound empire, control status or original operation_id. For a ship series supply ship_count with the first operation_id. For embark_all copy army_receipt.next_offset as army_receipt_offset with the same operation ID. For long orders use next_receipt with the original operation_id. Deals use diplomatic_receipt_offset. Other details use detail_receipt_offset plus detail_version. Restarted pages replace earlier pages. changes reads after_revision. P0 state needs p0=true, country_id and paired identity. After a hot join, read prior_pair_operation_ids using the current pair. Never replay old orders or infer control from them. After release check live tail_confirmed and tail_turn before sealing."},
+    description:"Read identity, control or original operation_id. SP op=state with inspect_method=set_empire_control_mode checks full-control readiness. For op=state use batch_id, operation_ids or resume_orders=true to reconcile a set. For a ship series supply ship_count with the first operation_id. For embark_all copy army_receipt.next_offset as army_receipt_offset with the same operation ID. For long orders use next_receipt with the original operation_id. Deals use diplomatic_receipt_offset. Other details use detail_receipt_offset plus detail_version. Restarted pages replace earlier pages. changes reads after_revision. P0 state needs p0=true, country_id and paired identity. After a hot join, read prior_pair_operation_ids using the current pair. Never replay old orders or infer control from them. After release check live tail_confirmed and tail_turn before sealing."},
   {name:"decisions",ops:{pending:"get_pending_events",details:"get_event_details"},
     description:"AI decisions. Details require event_instance_id with event_token from pending, or network_id and spy_operation_id from an espionage operation. Check selection_available, selection_kind and allowed. After a dialog_only choice refresh pending for the next token and read details for dialog_response and updated choices."},
   {name:"designs",ops:{owned:"get_ship_designs",catalog:"get_ship_design_options"},
@@ -48,7 +50,7 @@ export const groups:Group[]=[
   {name:"space",ops:{systems:"get_star_systems",galaxy:"get_galaxy",expansion:"get_expansion"},
     description:"In galaxy, overview=true gives visible totals. map=true pages known systems. Select a radius with center_system_id and jumps. In systems, route_fleet_id and system_id return a fleet-specific path. Search by purpose=unsurveyed, outpost, colonizable, deposit, or bodies, projects and debris (with system_id). Use science_fleet_id or constructor_fleet_id for native eligibility. Copy next_page even when a search page is empty."},
   {name:"society",ops:{government:"get_government",leaders:"get_leaders",species:"get_species",traditions:"get_traditions"},
-     description:"Government positions, leaders, species or traditions. Government discoveries=astral_actions|artifact_actions pages actions with cost and availability. Supply action_key and a known system_id for a targeted astral action. Use empire_choices=shroud|tenets|ideology for exact choices. Species rights=true reads resident rights; use species_id, right_group and right_key for exact options. Page resident species and templates with modification=true. Add species_id for traits, points and picks. Government civics=true uses civic_key for an individual condition or add_civics/remove_civics for a read-only native combined draft check. Government edicts=true reads edicts, optionally filtered by edict_key. SP check_choices=true checks policies, leader hiring or traditions. For traditions use available_only, prerequisite_only, definition_key or tree_key. Follow next_definition_offset even on empty pages."}
+     description:"Government positions, leaders, species or traditions. Government discoveries=astral_actions|artifact_actions pages actions with cost and availability. Supply action_key and a known system_id for a targeted astral action. Use empire_choices=shroud|tenets|ideology for exact choices. Species rights=true reads resident rights; use species_id, right_group and right_key for exact options. Page resident species and templates with modification=true. Add species_id for traits, points and picks. Government civics=true uses civic_key for an individual condition or add_civics/remove_civics for a read-only native combined draft check. Government edicts=true reads edicts, optionally filtered by edict_key. SP check_choices=true checks policies, leader hiring or traditions. For traditions use available_only, prerequisite_only, definition_key or tree_key. Add native_detail for effects. leaders: assignments=true lists current posts or choices for one leader_id. available_only filters hire checks. Follow next_definition_offset even on empty pages."}
 ];
 
 export function groupedRoute(method:string){
@@ -90,8 +92,8 @@ const summaries:Record<string,string>={
   set_domain_control:"SP control uses domain and enabled. Business requires action + commit + confirm + operation_id with an SP full strategy hold or P0 set_domain_control grant. Use starbase_upgrade_platforms with starbase_id for all eligible defense platforms, after reviewing platform_upgrade. For starbase_construction and starbase_dismantle use shipyard military starbase_management=true. Supply starbase_id, category, construction_key and slot_index except for upgrade and platform. For platform use the quoted design ID as a decimal construction_key. Dismantle needs the installed key. Use get_government edicts=true for edict_add or edict_remove with edict_key. For market_trade or monthly_trade_add/update/remove read get_economy market=true. A monthly update without price clears the per-unit limit. auto_ship_design uses auto_generate boolean and may regenerate designs. policy uses group_key and option_key, hire_leader uses leader_id, cancel_queue/raise_queue/lower_queue use queue_item_id, tradition or ascension_perk use the exact action and tradition_key from choices, situation uses situation_id and approach_key. Use track_event_chain or pin_event_chain with chain_key and selected from get_situations(event_chains=true). Use get_leaders with leader_id and assignments=true for fleet, envoy and other post options. For fleet transfers include previous_fleet_id. Use a hired leader_id with assign_council(position_id), assign_governor(colony_id) or assign_general(army_id). For a transfer include previous_location_type and previous_location_id. To replace an incumbent include replace_leader_id. To vacate use unassign_council, unassign_governor or unassign_general with the exact incumbent and post ID. Check cooldown and read back both slots. Use the quoted community action and targets from contacts. A recorded ballot is separate from the outcome. P0 cast_vote needs its existing grant, resolution_id and vote.",
   set_empire_control_mode:"SP whole strategy requires full_control, scope=full_strategy, confirm=true and bound country_id. Native releases holds. Verify release_readback.confirmed. Never replay.",
   get_events:"P0 reads a current page for C only. Use decisions for options, diplomacy for offers, and wait_for_update for P0 changes.",
-  execute_batch:"Up to 8 reads per observation. Optional SP brief per batch or query. Use get_research with area, get_planet_build_options with planet_id, get_control_state with operation_id. P0 uses p0.player_id, country_id and p0=true. Resume at next_index. Revisions may differ.",
-  wait_for_update:"L0 变化与原单结果。读完本页，传回 next_wait 或其中的 wait_token。用上一轮输入重读未确认页。授权和重连时从回执取 next_wait。换档或 resync_required 先只读核对。可选 until_game_date（YYYY.MM.DD）仅观察等待到该游戏日期或受阻，不改暂停/速度；按 deadline.met/cause 判断，未到则保留同一参数续等。attention_links 只读，不确认交付。"
+  execute_batch:"Up to 8 reads as queries=[{method,op?,params?,tag?,include?,content?}]. Use view=decision or records (JSON Lines), track=true. With a page token omit queries: since_view for changes or refresh_view for fresh facts, read_index selects one item. Continue with next_batch, or from_index=next_index and queries. P0 needs p0=true + country_id.",
+  wait_for_update:"L0 读完本页传 next_wait，原输入重读未确认页。until_game_date 只等不调速。watch 选 domains、events、objects 或 thresholds，紧急事件保留。decision_limit 可随唤醒带回专项数据，include_content 可附定义。resync_required 先只读对账。"
 };
 // A compact operation must be able to reach every atomic value. For example,
 // navigate.move and navigate.survey have completely different action enums.
@@ -155,7 +157,25 @@ export function modelLayer(server:McpServer,full:boolean,readOnly?:(name:string)
     function add(name:string,spec:Spec,handler:Handler,methods:string[]){
       const read=spec.annotations.readOnlyHint;
       if(read)readOnly?.(name);
-      const input=spec.inputSchema,shape=input.shape;
+      let input=spec.inputSchema;
+      // Scoped reads and batches already render their own projections. The
+      // other endpoints can use the same wire presentation without allowing
+      // a display parameter into a native command or its idempotency key.
+      if(!Object.hasOwn(input.shape,"view")){
+        const original=handler;
+        input=input.extend({view:responseView});
+        handler=async({view,...args},extra)=>receiptLayout(await original(args,extra),view);
+      }
+      // One shared explanation in MCP instructions. Keep the exact validator
+      // (including its UTF-8 byte limit), and retain full hints in discover.
+      const fields:z.ZodRawShape={};
+      for(const [key,documented] of [["session_id",sessionId],["player_id",playerId]] as const){
+        const original=input.shape[key];
+        if(original===documented)fields[key]=identifier;
+        else if(original instanceof z.ZodOptional&&original.unwrap()===documented)fields[key]=identifier.optional();
+      }
+      if(Object.keys(fields).length)input=input.extend(fields);
+      const shape=input.shape;
       // On shared tools, country_id is a P0 argument. A single-player
       // binding always derives its actor from the bridge. Keep an object
       // shape on the Zod v3 refinement so SDK discovery can list all fields.
@@ -220,7 +240,12 @@ export function modelLayer(server:McpServer,full:boolean,readOnly?:(name:string)
       }
       if(used.has(name))continue;
       const method=name.replace(/^ai_player_/,"");
-      add(name,full?spec:{...spec,description:summaries[method]??spec.description},handler,[method]);
+      // Full mode also exposes the historical unprefixed construction names.
+      // Reuse the entire registered route so new filters, menus and validation
+      // cannot drift between an alias and the prefixed method.
+      const alias=full&&!name.startsWith(prefix)?entries.get(prefix+name):undefined;
+      if(alias)add(name,alias.spec,alias.handler,[method]);
+      else add(name,full?spec:{...spec,description:summaries[method]??spec.description},handler,[method]);
     }
     Object.assign(catalog,{tool_mode:full?"full":"compact",compatibility_count:entries.size,
       internal_method_count:[...entries.keys()].filter(n=>n.startsWith(prefix)).length});

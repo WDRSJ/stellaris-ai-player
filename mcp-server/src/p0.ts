@@ -5,7 +5,8 @@ import {missionMethods,missionError,eventReads,queueMissions,unsupportedVariant}
 import {actionDefinition,actions as playerActions} from "./player-actions.js";
 import {setTimeout as wait} from "node:timers/promises";
 import {gameDay, deadlineEvidence, nativeClockStalled, type DeadlineCause} from "./l0-delivery.js";
-import type {P0Scope} from "./continuity.js";
+import type {P0Scope,WaitInput} from "./continuity.js";
+import {WaitWatch,WatchMemory} from "./wait-watch.js";
 import type {LiteRuntime} from "./lite.js";
 import {PipeError, type PipeClient} from "./pipe-client.js";
 import {buildId, objectId, type RequestArguments, type Response} from "./protocol.js";
@@ -119,7 +120,7 @@ export const domainActions={
 } as const;
 const postFields=["replace_leader_id","previous_location_type","previous_location_id"];
 const civicFields=playerActions.reform_government_civics.optional;
-const actionFields=[...new Set<string>([...Object.values(domainActions).flat(),"all_species","price","project_key","link_index","target_planet_class",...postFields,...civicFields,...playerActions.create_species_template.optional,...playerActions.apply_species_template.optional,...playerActions.assign_envoy.optional,...playerActions.assign_fleet_leader.optional,
+const actionFields=[...new Set<string>([...Object.values(domainActions).flat(),"all_species","price","currency_key","project_key","link_index","target_planet_class",...postFields,...civicFields,...playerActions.create_species_template.optional,...playerActions.apply_species_template.optional,...playerActions.assign_envoy.optional,...playerActions.assign_fleet_leader.optional,
   ...playerActions.delete_ship_design.optional,...playerActions.activate_astral_action.optional,...playerActions.reroll_tenets.optional])];
 const scriptKey=z.string().min(1).max(256).refine(k=>!k.includes("\0")&&Buffer.byteLength(k)<=256);
 function checkDomainAction(args:Fields){
@@ -167,7 +168,8 @@ function checkDomainAction(args:Fields){
         args.previous_location_type!==1&&args.previous_location_type!==3))return "assignment_slot_mismatch";
     if(args.replace_leader_id===args.leader_id&&args.leader_id!==undefined)return "cannot_replace_same_leader";
   }
-  if(actionFields.some(k=>!(reset&&(k==="species_id"||k==="all_species"))&&!(k==="slot_index"&&newSlot)&&!(k==="price"&&limitAllowed)&&!(k==="project_key"&&args.action==="start_special_project")&&
+  const exactTrade=args.action==="monthly_trade_update"||args.action==="monthly_trade_remove";
+  if(actionFields.some(k=>!(exactTrade&&(k==="resource_key"||k==="trade_side"||k==="currency_key"))&&!(reset&&(k==="species_id"||k==="all_species"))&&!(k==="slot_index"&&newSlot)&&!(k==="price"&&limitAllowed)&&!(k==="project_key"&&args.action==="start_special_project")&&
        !(terraform&&(k==="link_index"||k==="target_planet_class"))&&
        !special?.optional?.includes(k)&&
       !(appointment&&postFields.includes(k))&&required.includes(k)!==(args[k]!==undefined)))return "domain_action_fields_mismatch";
@@ -191,7 +193,7 @@ export function p0Input(method:string,base:z.AnyZodObject,token:z.ZodTypeAny){
   if(queries.has(method))return base.extend({...scopeFields,operation_id:token});
   if(!writes.has(method))return base;
   const shape:z.ZodRawShape={...scopeFields,confirm:yes,expected_control_version:objectId.optional(),
-    expected_world_id:z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/).optional().describe("Use the same world on every continuation; never carry a grant across sessions.")};
+    expected_world_id:z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/).optional()};
   if(controls.has(method))shape.domains=domainNames.optional();
   if(method==="queue_construction"){
     shape.construction_type=z.enum(["district","replace_district","building","zone","upgrade_building","replace_building","repair_building","clear_deposit_blocker"]).describe("For a blocker use planet_id and deposit_id from the clearing option. Other types use construction_key and the selected slot where applicable.");
@@ -226,8 +228,8 @@ export function p0Input(method:string,base:z.AnyZodObject,token:z.ZodTypeAny){
       name==="all_species"?z.literal(true).optional().describe("Reset individual species overrides to the empire defaults. Omit species_id."):
       name==="chain_key"?scriptKey.optional().describe("Use get_situations(event_chains=true). Set selected to the requested tracking or pin state."):
       name==="slot_index"||name==="link_index"?z.number().int().min(0).max(65535).optional():
-      name==="previous_location_type"?z.union([z.literal(1),z.literal(3),z.literal(9)]).optional()
-      .describe("Existing source post of the leader being transferred. 1 = governor, 3 = general, 9 = council. Include previous_location_id."):
+      name==="previous_location_type"?z.union([z.literal(0),z.literal(1),z.literal(3),z.literal(9)]).optional()
+      .describe("Existing source post: 1 governor, 3 general, 9 council. Include previous_location_id. For an empty post omit both or use 0 alone."):
       name==="previous_location_id"?objectId.optional().describe("Existing source colony_id, army_id or position_id. Pair with previous_location_type."):
       name==="replace_leader_id"?objectId.optional().describe("Exact incumbent of an occupied destination. Omit for an empty post."):
       name.endsWith("_id")?objectId.optional():
@@ -543,7 +545,8 @@ export class P0 {
       inspect_field:"inspect_method",
       hint:"按帝国待办和局势自主决策。用 inspect_method 查询已授权方法的 granted_actions 及实时资格，目标与费用另查原生选项。接单后查原号及效果，再读新状态决策。中止时调用 stop_tool 的 stop_action。"};
   }
-  async waitForUpdate(input:{session_id:string,player_id:string,since_revision:number,event_cursor:number,timeout_ms:number,until_game_date?:string},signal:AbortSignal){
+  private pairedWatch?:{binding:string;values:WatchMemory;blockedDeadline?:string;paused?:boolean};
+  async waitForUpdate(input:WaitInput,signal:AbortSignal){
     const deadline=performance.now()+Math.min(input.timeout_ms,50000);
     const until=input.until_game_date, target=until!==undefined?gameDay(until):undefined;
     const session=await this.bridge.request("get_session",{changesState:false,parameters:{},signal,deadline});
@@ -555,6 +558,16 @@ export class P0 {
     const scope=this.lite.enterP0(this.lite.version,session,args);
     const epoch=this.lite.version;
     return this.bridge.continuity.p0Wait(scope,input,async()=>{
+      const binding=JSON.stringify([scope.session_id,scope.world_id,scope.country_id,p.hold_operation_id,epoch]);
+      if(this.pairedWatch?.binding!==binding)this.pairedWatch={binding,values:new WatchMemory()};
+      const state=this.pairedWatch;
+      const watch=input.watch?new WaitWatch(input.watch,state.values):undefined;
+      let lastPaused=state.paused,blockedDeadline=target==null?undefined:state.blockedDeadline;
+      const commitClock=()=>{
+        if(signal.aborted)throw new PipeError("cancelled","Paired wait cancelled.");
+        state.paused=lastPaused;
+        state.blockedDeadline=blockedDeadline;
+      };
       let startDate:string|undefined,observedDate:string|undefined;
       const note=(date:unknown)=>{
         if(gameDay(date)===null)return;
@@ -577,7 +590,7 @@ export class P0 {
         if(!validReply(r,scope,p))throw new PipeError("session_changed","P0 scope changed.");
         if(r.status!=="ok")return r;
         const {state_revision,events,world_id,continue_from_cursor,has_more_events,wake_reason,writes_allowed}=r.data;
-        const remaining=deadline-performance.now();
+        let remaining=deadline-performance.now();
         if(target!=null)note(r.game_date);
         const p0=row(r.data.p0)?r.data.p0:undefined;
         if(!p0||p0.hold_operation_id!==p.hold_operation_id||
@@ -589,28 +602,68 @@ export class P0 {
         const stopped=!!p0.release_operation_id||!!this.bridge.continuity?.p0Stop(scope,p.hold_operation_id);
         const disconnected=p0.connection_verified!==true;
         const serverWake=typeof wake_reason==="string"&&wake_reason!==""?wake_reason:undefined;
-        const generic=serverWake===undefined||["heartbeat","timeout","none"].includes(serverWake);
-        if(target!=null||stopped||disconnected||!generic){
+        // A P0 simulation_day is a real journal occurrence. Re-query the
+        // original position while it is the only pending kind; never advance
+        // the P0 pair internally, and flush before filling the 16-row page.
+        const pulses=(!!watch||target!=null)&&events.length>0&&events.length<16&&has_more_events!==true&&
+          events.every(e=>row(e)&&e.event==="simulation_day"&&!watch?.matchesEvent(e));
+        const generic=serverWake===undefined||["heartbeat","timeout","none"].includes(serverWake)||
+          (pulses&&serverWake==="p0_change");
+        const pausedNow=r.data.is_paused??p0.is_paused;
+        const resumed=lastPaused===true&&pausedNow===false;
+        if(typeof pausedNow==="boolean")lastPaused=pausedNow;
+        const clockReading=typeof pausedNow==="boolean"||r.data.game_clock_available===false?
+          {is_paused:typeof pausedNow==="boolean"?pausedNow:null,game_speed:r.data.game_speed??null,
+            game_clock_available:r.data.game_clock_available,clock_scope:r.data.clock_scope}:{};
+        if(target!=null||watch||stopped||disconnected||!generic||resumed){
           // Observation only: never change pause, speed or any control state.
-          const attention=events.length>0;
-          const paused=r.data.is_paused===true||p0.is_paused===true;
+          const attention=events.length>0&&!pulses;
+          const paused=pausedNow===true;
           const stalled=nativeClockStalled(r.data);
           const pauseSource=r.data.pause_source??r.data.pause_reason??p0.pause_source;
           const observedDay=gameDay(r.game_date);
           const reached=target!=null&&observedDay!==null&&observedDay>=target;
+          const blocked=target!=null&&!reached&&(paused||stalled)?
+            JSON.stringify([target,r.game_date,paused,stalled,pauseSource]):undefined;
+          if(!blocked)blockedDeadline=undefined;
+          if(!stopped&&!disconnected)watch?.observeClock(r);
+          if(watch&&!stopped&&!disconnected&&remaining>350){
+            const read=async(method:"get_wars"|"get_economy",parameters:Fields)=>{
+              const q=await this.pairedRead(method,{...args,deadline,
+                parameters:{...args.parameters,...parameters}},scope.world_id);
+              this.lite.assertP0(epoch);
+              if(signal.aborted)throw new PipeError("cancelled","Paired wait cancelled.");
+              const held=q.data.p0;
+              if(!row(held)||held.hold_operation_id!==p.hold_operation_id||held.control_version!==p.control_version||
+                  q.data.stop_requested||this.bridge.continuity?.p0Stop(scope,p.hold_operation_id))
+                throw new PipeError("resync_required","Hold changed during readback. Check the original control receipt.");
+              return q;
+            };
+            if(watch.needsWar)await watch.samplePairedWar(r,events,()=>read("get_wars",{}));
+            if(watch.needsEconomy&&generic&&!attention&&!resumed&&deadline-performance.now()>350)
+              await watch.sample(r,(offset,limit)=>read("get_economy",{offset,limit}));
+            remaining=deadline-performance.now();
+          }
           let cause:DeadlineCause|undefined;
-          if(attention||!generic)cause="attention";
-          else if(stopped)cause="stop_requested";
+          if(stopped)cause="stop_requested";
           else if(disconnected)cause="resync_required";
+          else if(attention||!generic||resumed||watch?.triggered||watch?.unavailableOnly)cause="attention";
           else if(reached)cause="reached";
-          else if(paused)cause="paused";
-          else if(stalled)cause="date_stalled";
+          else if(blocked&&(remaining<350||blockedDeadline!==blocked)){
+            blockedDeadline=blocked;
+            cause=paused?"paused":"date_stalled";
+          }
           else if(remaining<350)cause=observedDay===null?"date_unavailable":"timeout";
           if(cause!==undefined){
+            if(!stopped&&!disconnected)commitClock();
             const extra:Fields={};
-            if(generic){
+            const report=watch?.result(events,input.event_cursor,undefined,!stopped&&!disconnected);
+            if(cause==="stop_requested"||cause==="resync_required")extra.wake_reason=cause;
+            else if(resumed)extra.wake_reason="game_resumed";
+            else if(report?.matches.length)extra.wake_reason="watch_matched";
+            else if(generic){
               if(attention)extra.wake_reason="urgent_event";
-              else if(cause==="stop_requested"||cause==="resync_required")extra.wake_reason=cause;
+              else if(watch?.unavailableOnly)extra.wake_reason="watch_unavailable";
               else if(cause==="reached")extra.wake_reason="game_date_reached";
               else if(cause==="paused"||cause==="date_stalled")extra.wake_reason="game_date_blocked";
               else extra.wake_reason="timeout";
@@ -618,22 +671,25 @@ export class P0 {
             const dl=evidence(cause,pauseSource);
             return {...r,revision:Number(state_revision),data:{events,world_id,continue_from_cursor,has_more_events,
               wake_reason:extra.wake_reason??serverWake,server_wake_reason:serverWake??null,...(dl?{deadline:dl}:{}),
+              ...clockReading,...(watch?.pairedWar?{at_war:watch.pairedWar.value}:{}),...(report?{watch:report}:{}),
               writes_allowed:!!writes_allowed&&!stopped&&!disconnected,
               ...(disconnected?{connection_verified:false,resync_required:true}:{}),
               ...(stopped?{stop_requested:true}:{}),hold_operation_id:p.hold_operation_id,
               goal_next:stopped||disconnected?undefined:this.next(scope,p0),is_multiplayer:true,mp_supported:false}};
           }
         }
-        if(events.length||remaining<350)
+        if((events.length&&!pulses)||remaining<350){
+          commitClock();
           return {...r,revision:Number(state_revision),data:{events,world_id,continue_from_cursor,has_more_events,
-            wake_reason:events.length?"urgent_event":"timeout",server_wake_reason:serverWake??null,
+            wake_reason:events.length?"urgent_event":"timeout",server_wake_reason:serverWake??null,...clockReading,
             hold_operation_id:p.hold_operation_id,writes_allowed:!!writes_allowed&&!stopped,
             goal_next:row(r.data.p0)?this.next(scope,r.data.p0):undefined,is_multiplayer:true,mp_supported:false}};
-        await wait(Math.min(1250,remaining-250),undefined,{signal});
+        }
+        await wait(Math.min(pausedNow===true?2500:1250,remaining-250),undefined,{signal});
       }
     },p.hold_operation_id,{connected:p.connection_verified===true,releasing:!!p.release_operation_id});
   }
-  async request(method:string,args:RequestArguments,world?:string,approvedReplacement?:boolean,requireBusy=false):Promise<Response>{
+  async request(method:string,args:RequestArguments,world?:string,approvedReplacement?:boolean,requireBusy=false,receiptOnly=false):Promise<Response>{
     if(p0Reads.has(method)&&!args.changesState)return this.pairedRead(method,args,world);
     const gettingControl=method==="set_construction_mode"&&args.parameters?.scope==="full_strategy"&&!world;
     const qualified=gettingControl?await this.qualify(args):undefined;
@@ -669,7 +725,9 @@ export class P0 {
       if(method==="get_identity"){
         const r=await inspect({p0:true,country_id:scope.country_id});
         const x=r.data.p0;
-        return {...r,data:{build_id:buildId,is_multiplayer:true,experiment:"p0",mp_supported:false,
+        if(r.status!=="ok")return r;
+        return {...r,data:{build_id:r.data.build_id,session_generation:r.data.session_generation,
+          is_multiplayer:true,experiment:"p0",mp_supported:false,
           writes_allowed:false,p0:x,goal_next:row(x)?this.next(scope,x):undefined}};
       }
       if(method==="get_changes"){
@@ -715,7 +773,9 @@ export class P0 {
               country_id:scope.country_id,p0:true,operation_id:child};
         }
       }
-      if(next?.state==="goal"&&id&&row(r.data.operation)&&
+      // Internal batch reconciliation needs the original receipt only. A player
+      // opening one receipt still gets the customary status and research summary.
+      if(!receiptOnly&&next?.state==="goal"&&id&&row(r.data.operation)&&
            r.data.operation.control_version===state.control_version&&
            r.data.operation.execution_stage!=="dual_site_archive"&&r.data.operation.execution_stage!=="dual_spy_archive"&&
            !row(r.data.operation.army_receipt)&&!row(r.data.operation.diplomatic_receipt)&&!row(r.data.operation.detail_receipt)&&

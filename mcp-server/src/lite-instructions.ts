@@ -4,9 +4,12 @@ const constructionReceipt = "同一局持续经营时，在同一有效 Goal 下
 
 const mandate = "用户明确全权经营独立 AI 帝国后，一次授权覆盖全部当前支持的玩家业务和关联子权限，包含外交、战争、舰队、造舰、设计、改装、经济、内政、事件、科研与建设。由你按局势自主选择。confirm、commit、cancel_confirm 等是调用参数，无需逐项向用户请示。仅用户明确限权时按其范围执行。遵守原生规则与情报范围，不代控真人。";
 export const pairedMandate = "Omit p0_accept for ongoing control. Omit granted_methods for all jointly supported player actions and subpermissions including diplomacy, war, fleet, shipbuilding, design, economy and domestic affairs. Only supply a subset for an explicitly limited mandate. No per-order user approval is needed within scope. Check granted_methods and inspect_method for granted_actions. Only p0_accept=true runs the one-shot research and construction handback drill.";
-const compressedRead="仅当本次游戏回包出现 save-token 压缩标记、且允许使用 save_token_expand 时，用标记中的 id 展开本次原始结果。不要因为摘要缺字段而循环重查、重发订单或猜测结果。";
+const compressedRead="启用 Token Saver 时，对候选列表、联机状态、长事件或多项批读优先 view=records，其余用 decision。save-token 无损或已有依据就直接使用。压缩丢字段或旧引用不在时优先 refresh_view 加 read_index 定向重取，缺令牌按对象或原单号查。必要时才展开。不要用 PowerShell 翻回包。写入未知只查原单。";
+const efficientReads="优先 execute_batch(view=decision,track=true)，queries 最多 8 个 {method,op?,params?,tag?,include?,content?}，身份只在外层。include 可选字段或组。content={} 按本页对象查本机定义，静态说明不替代原生资格和费用。单独读也可 view=decision、include_content=true。表格 fields 对应 rows，common 为同行共有值，extra 是本行附加值。p0_same_as_index 复用同页对应项的 p0。view=records 为逐行 [路径,值,可选数组起点]，同一路径合并。view=full 读明细。";
+const changes="保留每页 view_token。execute_batch 传 since_view=令牌取变化，或 refresh_view=令牌重取当前数据。可省略 queries 复用已跟踪项，read_index 选原页某项，source_index 对应原序号。按展开后的 data 路径应用 changes，absent 仅表示本次未见。令牌失效按当前绑定重新查询。各项按游标续读，批次直接传 next_batch 或原 queries 加 from_index=next_index。跨 revision 非同一快照。无事用 next_wait 长等，watch 选条件，decision_limit 本次唤醒附专项材料。";
+const batches="逐字复制本局 session_id 和 player_id，跨局不沿用 expected_world_id 或权限。每笔唯一 operation_id，build_token 绑定同一订单。同一授权下可用 submit_orders 依次提交独立业务，传 batch_id 和 orders，每项含 method、可选 op、唯一 operation_id、params。after 列出必须确认完成的前序原单。翻查原单按 next_receipt 的 order_cursor 续读。批次不整体回滚，按项查执行、扣费与效果。接管、交还、改权限单独操作。";
 export const instructions = [
-  mandate,
+  mandate,efficientReads,changes,batches+" 原单用 get_control_state 的 operation_ids、batch_id 或 resume_orders=true。",
   compressedRead,
   "result_scope 单人 singleplayer、联机 multiplayer 或未知 unknown 仅标识回包范围，不授予权限。已受理、入队、扣费与完工分开报告。单人不得代替双端执行与效果。charge_matches_quote 严格比较全部资源；quoted_amounts_match 仅比较报价项，unquoted_delta_raw 列其他变化。报价项符合不能改写严格结果。",
   "单人绑定后必须从观察回执或 get_session(brief=true) 原样复制以 observer- 开头的 player_id，禁止用 session_id 代替。",
@@ -39,7 +42,7 @@ export const instructions = [
 ].join("\n");
 
 export const compactInstructions = [
-  mandate,
+  mandate,efficientReads,changes,batches+" 原单用 control(op=state) 的 operation_ids、batch_id 或 resume_orders=true。",
   compressedRead,
   "补员原单看 delivery_preview，出厂后按 ship_id 和 current_fleet_id 核对归队。需要更多舰或完整明细时按 next_receipt 翻页。查总览用 get_status(level=L1,brief=true)。按原号查施工进度用 control(op=state,operation_id,brief=true)。control(op=changes) 按 after_revision 查增量。单人不传 event_cursor。",
   "仅在用户授权经营时启动或复用当前原生 Goal。先读 session，再用 list_empires(session_id,empire_name) 跨页查重。确认独立 AI 后绑定同局身份。单人沿用观察回执中的 observer-… player_id。换局、身份丢失或人类接手立即停写。",

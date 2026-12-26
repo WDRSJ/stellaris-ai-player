@@ -86,4 +86,6 @@ jobs:
             exit 0
           fi
           gh release create "$TAG" --target "$GITHUB_SHA" --draft --title "$TITLE" --notes-file notes.md \
-            "$PREFIX-Setup.exe" "$PREFIX-Launcher.zip" "$PREFIX-Source.zip"
+            "$PREFIX-Setup.exe" "$PREFIX-Launcher.zip" "$PREFIX-Source.zip" \
+            "Stellaris-AI-Player-$TAG-Guide-zh-CN.pdf" "Stellaris-AI-Player-$TAG-Guide-EN.pdf" \
+            "MCP-Quickstart.md" "MCP-Quickstart-EN.md"

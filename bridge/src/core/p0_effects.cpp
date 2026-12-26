@@ -2493,7 +2493,7 @@ const char* prepare(Ptr image,Id c,Id source,const std::string& id,const std::st
             rights::handles(rights::kind(p))?(mine(rights::kind(p))&&rights::prepare(c,p,command,out,true)):
             edicts::handles(edicts::kind(p))?edicts::prepare(c,p,command,out):
             management::handles(management::kind(p))?management::prepare(c,p,command,out):
-            exchange::handles(exchange::kind(p))?exchange::prepare(c,p,command,out):domestic::prepare(c,p,command);
+            exchange::handles(exchange::kind(p))?exchange::prepare(c,normalized,command,out):domestic::prepare(c,p,command);
         if(assignmentFailure)return assignmentFailure;
     }else if(method=="build_military_ship"||method=="build_colony_ship"){
         if((method=="build_colony_ship")!=(num(p,"species_id")!=InvalidId)||

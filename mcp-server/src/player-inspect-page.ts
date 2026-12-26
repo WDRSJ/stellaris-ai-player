@@ -47,7 +47,7 @@ export function inspectFragments(page:Row){
   return fragments;
 }
 
-const context=["method","status","list","country_id","game_date","revision","result_scope","source_rows","matched_on_page","readback_complete"];
+const context=["method","status","list","country_id","game_date","revision","result_scope","source_rows","matched_on_page","readback_complete","view_reset"];
 const survey=["fleet_id","native_valid","native_append_valid","can_start","reason","unavailable_reason","native_explanation","append_reason","append_native_explanation","current_task","estimated_days_raw","reachable"];
 const identity=["system_id","fleet_id","planet_id","colony_id","country_id","name","display_name","localized_name","role","key","operation_id","operation_phase","status","action","native_valid","currently_available","surveyed","owner_id","survey_check","native_route"];
 const pick=(value:Row,keys:string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));

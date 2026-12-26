@@ -131,12 +131,12 @@ internal sealed class InstallPlugin {
     }
     InstallPlugin(){
         Require(Environment.Is64BitOperatingSystem,"需要 Windows x64");
-        string docs=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        Require(Path.IsPathRooted(docs)&&Directory.Exists(docs),"Windows 文档目录不可用");
         string custom=Environment.GetEnvironmentVariable("STL_PLUGINS_DIR");
-        if(String.IsNullOrEmpty(custom))
+        if(String.IsNullOrEmpty(custom)){
+            string docs=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            Require(Path.IsPathRooted(docs)&&Directory.Exists(docs),"Windows 文档目录不可用");
             plugins=PathOf(docs,"Paradox Interactive","Stellaris","plugins");
-        else{
+        }else{
             // Match the launcher's existing override. Never create an
             // arbitrary parent, follow a junction, or set the variable.
             Require(Regex.IsMatch(custom,@"\A[A-Za-z]:[\\/]"),"STL_PLUGINS_DIR 需要已存在的本地绝对目录");

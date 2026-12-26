@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { gameDay } from "./l0-delivery.js";
 import { isDeepStrictEqual } from "node:util";
 
 type Row=Record<string,unknown>;
@@ -28,7 +29,7 @@ type Search={
   kind:"search";scope:Scope;query:Row;revision:unknown;total:unknown;pages:number;offset:number;
   matched:number;unnamed:number;partial:boolean;targets:Row[];seen:number;
 };
-type View={kind:"view";scope:Scope;query:Row;revision:unknown;rows:Row[]};
+type View={kind:"view";scope:Scope;query:Row;revision:number;day:number|null;rows:Row[]};
 type State=Search|View;
 function identityQuery({track,since_view,resume_name,expected_revision,expected_count,...q}:Query){return q;}
 // A token references read-only, projected information within one MCP process.
@@ -97,15 +98,17 @@ export class PlayerViews{
   prepareDelta(q:Query,v:Row,page:Row):{page:Row;commit?:()=>void}{
     if(!Array.isArray(page.rows))return {page};
     const scope=readScope(v),query=identityQuery(q),prior=q.since_view?this.saved.get(q.since_view):undefined;
-    if(scope.generation==null||scope.build==null||page.response_incomplete===true||page.readback_complete===false)
+    if(scope.generation==null||scope.build==null||!Number.isSafeInteger(v.revision)||page.response_incomplete===true||page.readback_complete===false)
       return {page:{...page,view_reset:"source_incomplete"}};
-    const state:View={kind:"view",scope,query,revision:v.revision,rows:page.rows};
+    const state:View={kind:"view",scope,query,revision:v.revision as number,day:gameDay(v.game_date),rows:page.rows};
     if(size(state)>262144)return {page:{...page,view_reset:"view_too_large"}};
     const token=randomUUID();
     const commit=()=>{if(!this.saved.has(token))this.keep(state,token);};
     if(!q.since_view)return {page:{...page,view_token:token},commit};
     if(!prior||prior.kind!=="view"||!isDeepStrictEqual(prior.scope,scope)||!isDeepStrictEqual(prior.query,query))
       return {page:{...page,view_token:token,view_reset:"scope_query_or_cache_changed"},commit};
+    if(prior.revision>state.revision||prior.day!=null&&state.day!=null&&prior.day>state.day)
+      return {page:{...page,view_token:token,view_reset:"time_changed"},commit};
     const changes:Row[]=[];
     page.rows.forEach((row,index)=>{
       if(!isDeepStrictEqual(prior.rows[index],row))changes.push({index,row});

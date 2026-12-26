@@ -1,6 +1,8 @@
 // Keep the JSON usable by a model. Never trim a submitted command into a false failure.
 import { READ_BUDGET, legacyField, researchNext } from "./l2.js";
 export { READ_BUDGET };
+export { decisionTables, expandDecisionTables } from "./brief-tables.js";
+export { decisionView } from "./brief-decision.js";
 type Row=Record<string,unknown>;
 const size=(x:unknown)=>Buffer.byteLength(JSON.stringify(x),"utf8");
 const record=(v:unknown):v is Row=>!!v && typeof v==="object" && !Array.isArray(v);
@@ -73,6 +75,12 @@ const cancellationFields="cancel_operation_id cancelled_by_operation_id original
   "queue_cancellations_truncated template_cancellations_truncated "+
   "template_linked_item_count template_unlinked_item_count template_linkage_complete template_queue_conflicts refund_scope refund_window";
 const siteEventFields="spy_hold_operation_id spy_option_basis network_id spy_operation_id spy_stage spy_archive_confirmed spy_archive_step spy_archive_hours spy_selection_submitted spy_selection_can_continue spy_selection_step spy_selection_hours spy_selection_operation_id spy_selection_state site_hold_operation_id site_option_basis site_id event_instance_id option_index event_definition site_stage archive_operation_id archive_sequence site_archive_confirmed site_archive_step site_archive_hours site_selection_submitted site_selection_can_continue site_selection_step site_selection_hours site_selection_operation_id site_selection_state resolution_confirmed original_operation_id".split(" ");
+// Batch summaries and the detailed fallback must recognize the same native
+// evidence, especially two-stage events, cancellations and paired receipts.
+export const receiptFieldNames: ReadonlySet<string> = new Set([
+  ...commandProof.split(" "), ...effectFields.split(" "), ...cancellationFields.split(" "),
+  ...siteEventFields, ...diplomaticProof,
+]);
 const textFields=/^(?:.*_)?(?:reason|message|description|tooltip|name|title|explanation|hint|blocker|blockers)$/;
 export function cleanText(value:unknown,display=false):unknown {
   if (typeof value==="string") {
@@ -644,10 +652,53 @@ export function pageReply<T extends {status:string,data:Row}>(method:string,repl
   }
   return reply;
 }
+// A wait token may acknowledge this exact page. Keep its events, predicates
+// and continuation together, even when the page also contains an order or a
+// large paired control directory. Never send a token for events we dropped.
+function boundedWait(safe:Row,d:Row):Row {
+  const {events,event_cursor,wake_reason,lifecycle_state,session_generation,resync_required,has_more_events,history_gap,
+    next_wait,watch,confirmation_advanced,reason,resume_from,resume_pair,stop_requested,deadline,attention_links,
+    level,history_gaps,observed_event_cursor,continue_from_cursor,confirmed_cursor,response_retry,
+    build_id,mode,is_multiplayer,world_id,control_version,p0_resume_pair,unacknowledged_pair,
+    requires_confirmation,since_revision}=d;
+  // Keep explicit 0, false and null. A timed-out read does not imply that
+  // the game was paused, and a shared clock can be unavailable.
+  const clock=Object.fromEntries(["is_paused","game_speed","clock_scope","game_clock_available","game_clock_status",
+    "game_clock_stalled","game_days_advanced","pause_source","pause_reason","at_war","read_status"]
+    .filter(key=>Object.hasOwn(d,key)).map(key=>[key,d[key]]));
+  const pair=record(d.p0)?d.p0:undefined;
+  const p0=pair&&Object.fromEntries(["player_id","country_id","world_id","hold_operation_id","release_operation_id",
+    "control_version","hold_confirmed","release_confirmed","connection_verified","world_verified","members_verified",
+    "owner_verified","execution_fault","release_requested","stop_requested"]
+    .filter(key=>Object.hasOwn(pair,key)).map(key=>[key,pair[key]]));
+  const identity={status:safe.status,session_id:safe.session_id,player_id:safe.player_id,country_id:safe.country_id,
+    revision:safe.revision,game_date:safe.game_date};
+  const compact={...identity,data:{level,events,event_cursor,wake_reason,lifecycle_state,session_generation,
+    next_wait,watch,confirmation_advanced,reason,resume_from,resume_pair,stop_requested,has_more_events,deadline,attention_links,
+    continue_from_cursor,confirmed_cursor,resync_required:resync_required===true||!!d.resync,history_gap,history_gaps,
+    observed_event_cursor,response_retry,build_id,mode,is_multiplayer,world_id,control_version,p0,p0_resume_pair,
+    unacknowledged_pair,requires_confirmation,
+    ...clock,since_revision,writes_allowed:false,response_incomplete:true,readback_required:true,
+    allow_historical_replay:false}};
+  if(size(compact)<=READ_BUDGET-64)return compact;
+  if(attention_links){
+    const page={...compact,data:{...compact.data,attention_links:undefined,attention_links_omitted:true}};
+    if(size(page)<=READ_BUDGET-64)return page;
+  }
+  const retry={...identity,status:next_wait||watch?"resync_required":identity.status,data:{
+    events:[],writes_allowed:false,resync_required:true,response_incomplete:true,wake_reason:"resync_required",
+    allow_historical_replay:false,reason:"response_size_limit",
+    hint:next_wait?"L0 本页未交付。先只读核对当前战局、待办与在途原单。":undefined}};
+  const withClock={...retry,data:{...retry.data,...clock}};
+  const withDeadline={...withClock,data:{...withClock.data,deadline}};
+  if(size(withDeadline)<=READ_BUDGET-64)return withDeadline;
+  return size(withClock)<=READ_BUDGET-64?withClock:retry;
+}
+
 export function bounded(value:Row):Row {
   const safe=cleanText(value) as Row;
   if(size(safe)<=READ_BUDGET-64) return safe;
-  if(record(safe.data) && Array.isArray(safe.data.mcp_tools)) {
+  if(record(safe.data)&&Array.isArray(safe.data.mcp_tools)&&!record(safe.data.watch)&&!record(safe.data.next_wait)) {
     const {build_id,bridge_build_id,mcp_build_id,bridge_build_matches,experimental_eligibility,control_scope,mcp_tools,mcp_tool_count,tool_mode,compatibility_count,internal_method_count,mcp_server_version,mcp_milestone,bridge_milestone_matches,mp_supported,milestone,verification_status,runtime,runtime_lite,control_domains,military_commands,armies,ship_designer,pending_event_access}=safe.data;
     const catalog={...safe,data:{build_id,bridge_build_id,mcp_build_id,bridge_build_matches,experimental_eligibility,control_scope,mcp_tools,mcp_tool_count,tool_mode,compatibility_count,internal_method_count,mcp_server_version,mcp_milestone,bridge_milestone_matches,mp_supported,milestone,verification_status,runtime,runtime_lite,control_domains,military_commands,armies,ship_designer,pending_event_access,
       other_capabilities_omitted:true}};
@@ -664,6 +715,8 @@ export function bounded(value:Row):Row {
       action_lookup:"get_control_state(inspect_method)"}};
     if(size(reduced)<=READ_BUDGET-64)return reduced;
   }
+  if(record(d.watch)||(record(d.next_wait)&&Array.isArray(d.events)))
+    return boundedWait(safe,d);
   if(original&&record(original.detail_receipt)){
     const exact={...safe,data:{operation_id:original.operation_id,operation_phase:original.operation_phase,
       operations:[original],operation_count:1,session_generation:d.session_generation,build_id:d.build_id,
@@ -738,25 +791,11 @@ export function bounded(value:Row):Row {
       writes_allowed:false,response_incomplete:true,readback_required:true,budget_reason:"response_size_limit"}};
     if(size(concise)<=READ_BUDGET-64)return concise;
   }
-  if(Array.isArray(d.events)) {
-    const {events,event_cursor,wake_reason,lifecycle_state,session_generation,resync_required,has_more_events,history_gap,
-      next_wait,confirmation_advanced,reason,resume_from,resume_pair,stop_requested,deadline,attention_links}=d;
-    const compact={status:safe.status,session_id:safe.session_id,player_id:safe.player_id,country_id:safe.country_id,
-      revision:safe.revision,game_date:safe.game_date,data:{events,event_cursor,wake_reason,lifecycle_state,session_generation,
-      next_wait,confirmation_advanced,reason,resume_from,resume_pair,stop_requested,has_more_events,deadline,attention_links,
-      continue_from_cursor:d.continue_from_cursor,confirmed_cursor:d.confirmed_cursor,resync_required:resync_required===true || !!d.resync,history_gap,
-      ...(d.level==="L0"?{level:d.level,history_gaps:d.history_gaps,observed_event_cursor:d.observed_event_cursor,
-        continue_from_cursor:d.continue_from_cursor,response_retry:d.response_retry}:{}),
-      writes_allowed:false,response_incomplete:true,readback_required:true,allow_historical_replay:false}};
-    if(size(compact)<READ_BUDGET-64) return compact;
-    return {...compact,status:next_wait?"resync_required":compact.status,data:{events:[],writes_allowed:false,deadline,
-      resync_required:true,response_incomplete:true,wake_reason:"resync_required",allow_historical_replay:false,
-      reason:"response_size_limit",hint:next_wait?"L0 本页未交付。先只读核对当前战局、待办与在途原单。":undefined}};
-  }
+  if(Array.isArray(d.events))return boundedWait(safe,d);
   if(record(d.action_capabilities)) {
     const {mode,bound,action_capabilities,managed_actions,unsupported_actions,control_domains,session_generation,native_ai_suppressed,release_readback}=d;
     const state={...safe,data:{mode,bound,action_capabilities,managed_actions,unsupported_actions,control_domains,
-      goal_next:d.goal_next,operation_id:d.operation_id,operation_phase:d.operation_phase,full_strategy:d.full_strategy,
+      goal_next:d.goal_next,next_wait:d.next_wait,operation_id:d.operation_id,operation_phase:d.operation_phase,full_strategy:d.full_strategy,
       unresolved_count:d.unresolved_count,unresolved_operations:d.unresolved_operations,
       readback_confirmed:d.readback_confirmed,stop_checkpoint_error:d.stop_checkpoint_error,build_id:d.build_id,
       session_generation,native_ai_suppressed,release_readback,research_slots:d.research_slots,
@@ -769,7 +808,7 @@ export function bounded(value:Row):Row {
      "next_wait","deadline","attention_links","goal_next","unacknowledged_pair","stop_requested","full_strategy","stop_checkpoint_error",
      ...siteEventFields,"site_selection_next","site_selection_lookup","spy_selection_next","spy_selection_lookup",
     "lease_until_game_hour","event_resolution_active","exclusive","event_instance_id","event_token","option_index","resolution_confirmed","army_id","fleet_id","ship_id","cost_complete","cost_incomplete_reasons","revision_mode","design_version","queue_item_id","build_token","delivery_confirmed","loss_confirmed"];
-  const data=Object.fromEntries(keep.filter(k=>k in d && size(d[k])<1024).map(k=>[k,d[k]]));
+  const data=Object.fromEntries(keep.filter(k=>d[k]!==undefined && (k==="next_wait"||size(d[k])<1024)).map(k=>[k,d[k]]));
   if(record(d.operation)&&d.operation.method==="resolve_event"&&d.operation.site_id!=null){
     const op=d.operation;
     data.operation=Object.fromEntries([...siteEventFields,"method","operation_id","operation_phase","status","sequence","source",
@@ -869,7 +908,10 @@ export function frontMatter(v:Row):Row {
     summary.operation_id=cancellation.operation_id;
     summary.cancel_operation_id=cancellation.cancel_operation_id;
   }
-  if(record(d.next_wait))summary.next_wait_ms=d.next_wait.timeout_ms;
+  if(record(d.next_wait)){
+    summary.next_wait_ms=d.next_wait.timeout_ms;
+    if(d.next_wait.until_game_date!==undefined)summary.until_game_date=d.next_wait.until_game_date;
+  }
   else if(record(d.goal_next)&&d.goal_next.recommended_wait_ms)summary.next_wait_ms=d.goal_next.recommended_wait_ms;
   if(stop){
     summary.release_confirmed=stop.confirmed;
@@ -992,7 +1034,7 @@ export function briefRead<T extends {status:string;data:Row}>(method:string,repl
     }
     return out;
   };
-  const core=pick(d,"next_wait build_id session_generation event_cursor readback_complete is_paused pause_source research_slots offset next_offset has_more returned_count reason");
+  const core=pick(d,"next_wait watch build_id session_generation event_cursor readback_complete is_paused pause_source research_slots offset next_offset has_more returned_count reason");
   const data:Row={...core,brief:true};
   if(method==="get_status"&&d.level==="L1"&&!d.l0_delivery&&d.delta!==true){
     Object.assign(data,pick(d,"level country_id country_type game_date game_speed game_clock_status idle_areas observed_event_cursor orders construction research economy situation_log military contacts diplomacy leaders expansion society population_raw empire_size_raw detail_queries"));
@@ -1000,9 +1042,9 @@ export function briefRead<T extends {status:string;data:Row}>(method:string,repl
     data.full_detail="Omit brief for stats and the complete outliner.";
   }else if(method==="get_session"||method==="get_control_state"||method==="get_identity"){
     const state=record(d.control_readback)?d.control_readback:d;
-    Object.assign(data,pick(d,"mode bound is_multiplayer mp_supported writes_allowed lifecycle_state game_clock_status is_human_controlled writer_resumed resume_pair unacknowledged_pair stop_requested operation_count more_operations empire_name display_name empire_type controller_type unresolved_count unresolved_operations"));
+    Object.assign(data,pick(d,"mode bound is_multiplayer mp_supported writes_allowed lifecycle_state game_clock_status is_human_controlled writer_resumed resume_pair unacknowledged_pair stop_requested operation_count more_operations empire_name display_name empire_type controller_type unresolved_count unresolved_operations inspected_action"));
     if(record(state.full_strategy))data.full_strategy=pick(state.full_strategy,"active country_id owner generation fault new_orders_allowed_by_strategy daily_passes_suppressed");
-    if(record(d.goal_next))data.goal_next=pick(d.goal_next,"state recommended_wait_ms stop_tool stop_action read_tool read wait_tool wait receipt_tool receipt unresolved_count hint");
+    if(record(d.goal_next))data.goal_next=pick(d.goal_next,"state recommended_wait_ms stop_tool stop_action read_tool read wait_tool wait wait_field receipt_tool receipt unresolved_count hint");
     if(Array.isArray(d.operations)){
       if(method==="get_session"&&d.operations.length>1){
         data.operation_count=d.operation_count??d.operations.length;

@@ -35,6 +35,8 @@ Use DSH or another client that supports local MCP (stdio) and tool calls. In mul
 
 使用发布者提供的 `*-Setup.exe` 可直接安装到当前用户的游戏文档插件目录。已有社区启动器也可从 `*-Launcher.zip` 安装。包内含 Node.js 和生产依赖，Peer 无需另装 DSH。按照[社区启动器插件规范](https://github.com/Yidhar/stellaris-launcher/blob/v0.1.15/docs/PLUGINS.md)，DLL 由启动器按当前播放集加载，安装器不会代为启用。可先运行安装器的 `--check` 只读核对文件。请查看[玩家说明](m56/unified/README.zh-CN.md)和[现场操作单](m56/package/现场操作单.md)。
 
+当前源码配套文档 · [中文版 MCP 接入与长局用法](docs/MCP-Quickstart.md) · [English MCP setup and long-session tips](docs/MCP-Quickstart-EN.md)。已发布版本请使用对应 Release 的手册。
+
 ## 从源码构建
 
 在 Windows x64 上准备 Visual Studio 2022 的 C++ 桌面开发工具和 CMake 组件、Windows .NET Framework 4.7.2 或更高版本、PowerShell 7.3 或更高版本、Node.js 22 x64 与 npm、Python 3.12 或更高版本。MinHook 和 nlohmann/json 源码随项目提供。

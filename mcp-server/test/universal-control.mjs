@@ -36,9 +36,12 @@ try {
     ["queue_construction", "queue_construction", { planet_id: 4, construction_type: "building", construction_key: "building_test", zone_id: 2 }]
   ]) {
     for (const extra of [{}, { force: false }]) {
-      const result = await client.callTool({ name, arguments: { ...scope, ...input, ...extra } });
+      const output=extra.force===false?{view:"records"}:{};
+      const result = await client.callTool({ name, arguments: { ...scope, ...input, ...extra, ...output } });
       assert.ok(!result.isError);
       const call = calls.at(-1);
+      assert.equal(call.args.parameters.view,undefined);
+      if(output.view)assert.ok(result.content[0].text.startsWith("[["));
       assert.equal(call.method, method);
       // Omitted research force retains the native selection default. A standalone
       // cancellation shares this schema and must not synthesize force.

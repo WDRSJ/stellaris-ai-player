@@ -52,6 +52,17 @@ void GameClock::Decorate(Json& data) const {
     if (data.is_object() && fields_.is_object()) data.update(fields_);
 }
 
+void GameClock::SharedReading(std::uintptr_t image, Json& data) {
+    Controls raw{};
+    std::uintptr_t idler{};
+    const bool known = ReadControls(image, idler, raw) &&
+        engine::Pointer(image + sdk::glob::g_CurrentInGameIdler) == idler;
+    data["clock_scope"] = "shared_game_clock";
+    data["game_clock_available"] = known;
+    data["is_paused"] = known ? Json(raw.paused != 0) : Json(nullptr);
+    data["game_speed"] = known && raw.speed >= 0 && raw.speed <= 4 ? Json(raw.speed + 1) : Json(nullptr);
+}
+
 void GameClock::Sample(std::uintptr_t image, const PlayerManager& players, Json& events,
                        Json& snapshot, Clock::time_point now) {
     const auto& session = players.CurrentSession();

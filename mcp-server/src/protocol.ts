@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 
-export const buildId="M5.6-p0-20261225.4";
+export const buildId="M5.6-p0-20261226.3";
 
 export const protocol = z.object({
   protocol_version: z.literal(1),
@@ -14,7 +14,7 @@ export const protocol = z.object({
 
 export const objectId = z.number().int().min(0).max(0xfffffffe);
 export const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-const identifier = z.string().min(1).max(128)
+export const identifier = z.string().min(1).max(128)
   .refine(value => Buffer.byteLength(value, "utf8") <= 128, "Identifiers must fit in 128 UTF-8 bytes.");
 export const sessionId = identifier.describe("Opaque string. Copy the complete session_id in JSON double quotes.");
 export const playerId = identifier.describe("Copy the exact current player_id, never session_id. SP returns an observer-… string. Recover via session(brief=true).");

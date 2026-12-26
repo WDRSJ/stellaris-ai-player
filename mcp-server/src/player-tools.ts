@@ -11,6 +11,9 @@ import { objectId, revision } from "./protocol.js";
 import { additionalStages, stageChanges } from "./design-input.js";
 import { bilateralTrade, federationDraft, proxyAttackers, subjectAgreement } from "./diplomacy-input.js";
 import { PlayerViews, readScope } from "./player-view.js";
+import { BatchOrders } from "./batch-orders.js";
+import { Observations } from "./observation.js";
+import { decisionRecords, layout } from "./decision-text.js";
 import { PlayerOrders, resolveHints } from "./player-orders.js";
 import { ShipSeries } from "./ship-series.js";
 import { FleetMoves } from "./fleet-moves.js";
@@ -18,16 +21,11 @@ import { combatArgs, playerMenu } from "./player-menu.js";
 import { legacyField } from "./l2.js";
 import { inspectBytes as bytes, inspectFragments, inspectSummary } from "./player-inspect-page.js";
 
-type Row=Record<string,unknown>;
-export type PlayerReadContext={signal:AbortSignal;inspectRead?:boolean};
-type Handler=(args:Row,ctx:PlayerReadContext)=>Promise<CallToolResult>;
-type Entry={spec:Spec;handler:Handler};
+import { type Row, type PlayerReadContext, type Entry, type Handler, record, word, pick, scope,
+  compact, unprefix, result, problem, matchesObserver, readScopeMatches, resolveCall, scopedRead } from "./player-dispatch.js";
+export type { PlayerReadContext } from "./player-dispatch.js";
 type Sink={registerTool(name:string,spec:Spec,handler:Handler):unknown};
-const record=(x:unknown):x is Row=>!!x&&typeof x==="object"&&!Array.isArray(x);
-const pick=(r:Row,keys:readonly string[])=>Object.fromEntries(keys.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]]));
-const word=z.string().regex(/^[a-z][a-z0-9_]{0,79}$/);
 const path=z.string().max(192).regex(/^[a-zA-Z_0-9]+(?:\.[a-zA-Z_0-9]+){0,7}$/);
-const scope=["session_id","player_id","country_id","p0"];
 const value=z.union([z.string().max(4096),z.boolean(),z.number().finite(),z.null()]);
 const readParam=z.union([value,z.array(z.string().min(1).max(256)).max(128),z.array(objectId).max(256),
   bilateralTrade,subjectAgreement,federationDraft,proxyAttackers,stageChanges.sections.unwrap(),stageChanges.slots.unwrap(),
@@ -48,8 +46,8 @@ const request=z.object({
   descending:z.boolean().optional(),expected_revision:revision.optional(),expected_count:revision.optional()
 }).strict();
 const extra={
-  discover:z.object({method:word.optional(),op:word.optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(20).optional()}).strict().optional()
-    .describe("Use {} for paged read and action routes. Supply any tool or method with or without ai_player_ to inspect every op, or add op to select one."),
+  discover:z.object({method:word.optional(),op:word.optional(),action:word.optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(20).optional()}).strict().optional()
+    .describe("Use {} for paged read and action routes. Use method and op for a group, or set_domain_control and action for one business command."),
   inspect:z.array(request).min(1).max(8).optional()
     .describe("Up to eight bound read-only queries with their own sample and native cursor. Use next_inspect for a split result."),
   inspect_token:z.string().uuid().optional().describe("Resume a split inspect result. Copy data.next_inspect directly as the tool arguments.")
@@ -98,8 +96,6 @@ const readsByAction:Record<string,string[]>={
   assign_general:["get_armies","get_leaders"],cancel_queue:["get_planet_build_options","get_construction_control_state"],
   raise_queue:["get_planet_build_options"],lower_queue:["get_planet_build_options"]
 };
-const compact=(method:string)=>groups.find(g=>g.name===method);
-const unprefix=(method:string)=>method.replace(/^ai_player_/u,"");
 const specialFields={
   build:{required:["session_id","player_id","fleet_id","target_system_id","type"],exactly_one:["planet_id","toward_system_id"],
     omit:["action","native_order_id","ship_id"],optional:{commit:true},at_most_one_true:["append_queue","replace_current"],
@@ -133,11 +129,6 @@ function fieldInfo(t:z.ZodTypeAny):Row{
     :x instanceof z.ZodObject?{type:"object",fields:Object.fromEntries(Object.entries(x.shape as z.ZodRawShape).map(([k,v])=>[k,fieldInfo(v)]))}:{};
   return {required:!t.isOptional(),...type,hint:t.description??x.description};
 }
-function result(v:Row):CallToolResult{
-  const value=cleanText(v) as Row;
-  const text=JSON.stringify(value);
-  return {content:[{type:"text",text}],structuredContent:value,...(v.status==="ok"?{}:{isError:true})};
-}
 function get(v:unknown,path:string):unknown{
   for(const k of path.split(".")){
     if((!record(v)&&!Array.isArray(v))||!Object.hasOwn(v,k))return undefined;
@@ -156,10 +147,6 @@ type InspectFragmentPage={page:Row;parts:ReturnType<typeof inspectFragments>;off
 type PendingInspect={who:Row;queries:Query[];index:number;scope:ReadScope;detail?:InspectFragmentPage;ready?:{page:Row;commit?:()=>void};expires:number};
 const inspectLimit=READ_BUDGET-1024;
 const detailLimit=7000;
-const readScopeMatches=(prior:ReadScope,current:ReadScope)=>prior.session===current.session&&prior.player===current.player&&
-  prior.country===current.country&&prior.build===current.build&&prior.generation===current.generation&&
-  (prior.world==null||current.world==null||prior.world===current.world)&&
-  (prior.control==null||current.control==null||prior.control===current.control);
 function pageRows(q:Query,v:Row){
   const d=v.data as Row;
   const subpage=q.method==="get_ship_designs"&&q.params?.layout_view!=null||q.method==="get_research"&&q.params?.research_view!==undefined||q.method==="get_fleets"&&(q.params?.composition===true||q.params?.retrofit_options===true)||
@@ -367,9 +354,6 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
     menu_scope:"visible_arguments_only_check_active_binding_and_current_conditions",
     menu_hint:"调用 tool 时展开 params，保留 op 和当前绑定，补齐 missing。原生资格以 evidence 为准。"};
 }
-function problem(reason:string,data:Row={}){
-  return result({status:"invalid_request",data:{reason,...data,submitted:false}});
-}
 function enrich(method:string,args:Row,res:CallToolResult,full:boolean){
   const v=res.structuredContent;
   if(!v||!record(v.data)||!Object.hasOwn(related,method))return res;
@@ -479,10 +463,21 @@ function enrich(method:string,args:Row,res:CallToolResult,full:boolean){
   if(bytes(revised)>READ_BUDGET-64)return res;
   return {...res,structuredContent:revised,content:[{type:"text" as const,text:JSON.stringify(revised)}]};
 }
-export function playerTools(target:McpServer,full:boolean):McpServer{
+export function playerTools(target:McpServer,full:boolean,readVersion:()=>number=()=>0,orderDirectory?:string):McpServer{
   const entries=new Map<string,Entry>();
-  const views=new PlayerViews();
+  const observations=new Observations(entries,readVersion);
+  const batches=new BatchOrders(entries,readVersion,orderDirectory);
+  let views=new PlayerViews(),inspectEpoch=readVersion();
   const pendingInspect=new Map<string,PendingInspect>();
+  function refreshInspectionEpoch(){
+    const current=readVersion();
+    if(current!==inspectEpoch){
+      pendingInspect.clear();
+      views=new PlayerViews();
+      inspectEpoch=current;
+    }
+    return current;
+  }
   const orders=new PlayerOrders(entries,inspect,result);
   const ships=new ShipSeries(entries,result);
   const moves=new FleetMoves(entries,result);
@@ -491,6 +486,40 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
     const method=q.method&&unprefix(q.method),group=method?compact(method):undefined;
     const atomic=method?groupedRoute(method):undefined;
     if(method&&!group&&!entries.has(method))return problem("unknown_method",{method:q.method});
+    const selector=q.action??q.op;
+    if(method==="set_domain_control"&&selector&&Object.hasOwn(domainActions,selector)){
+      const special=actionDefinition(method,{action:selector});
+      const required=domainActions[selector as keyof typeof domainActions];
+      const appointment=["assign_governor","assign_general","assign_council"].includes(selector);
+      const exact=selector==="monthly_trade_update"||selector==="monthly_trade_remove";
+      const optional=[...new Set([...(special?.optional??[]),...(appointment?["previous_location_type","previous_location_id","replace_leader_id"]:[]),
+        ...(["monthly_trade_update","monthly_trade_add"].includes(selector)?["price"]:[]),
+        ...(exact?["resource_key","trade_side","currency_key"]:[]),
+        ...(selector==="starbase_construction"?["slot_index"]:[]),...(selector==="start_special_project"?["project_key"]:[])])];
+      const extra=selector==="reset_species_rights"?["species_id","all_species"]:special?.anyOf;
+      const fields=[...new Set([...required,...optional,...(extra??[])])];
+      const schema=entries.get(method)!.spec.inputSchema.shape;
+      const params={action:selector,commit:true};
+      return result({status:"ok",data:{routes:[{method,...route(method,full),read_only:false,action:selector,
+        singleplayer:{...params,...(special?.soloCommit?{}:{confirm:true})},
+        multiplayer:special?.singlePlayerOnly?null:{...params,p0:true,confirm:true},
+        identity:["session_id","player_id","operation_id"],multiplayer_identity:["country_id"],
+        required,optional,...(extra?selector==="reset_species_rights"?{exactly_one:extra}:{one_or_more:extra}:{}),
+        ...(appointment?{transfer_pair:["previous_location_type","previous_location_id"]}:{}),
+        ...(exact?{matching_only:["resource_key","trade_side","currency_key"]}:{}),
+        ...(selector==="starbase_construction"?{slot_index_required_for:["building","module"]}:{}),
+        parameters:Object.fromEntries(fields.filter(k=>schema[k]).map(k=>[k,fieldInfo(schema[k])])),
+        reads:readsByAction[selector]??related[method]}],scope:"registered_route_check_current_grant_and_native_conditions"}});
+    }
+    if(method==="set_empire_control_mode"&&selector&&["full_control","hybrid","native"].includes(selector)){
+      const mode=selector;
+      return result({status:"ok",data:{routes:[{method,...route(method,full),read_only:false,mode,
+        identity:["session_id","player_id","operation_id"],singleplayer:mode==="full_control"?
+          {mode,scope:"full_strategy",confirm:true,country_id:"current bound country_id"}:{mode},
+        ...(mode==="hybrid"?{managed_actions:fieldInfo(entries.get(method)!.spec.inputSchema.shape.managed_actions)}:{})}],
+        scope:"singleplayer_only",...(mode==="full_control"?{readiness:{method:"get_control_state",params:{inspect_method:"set_empire_control_mode"}}}:{}),hint:"Use scope=full_strategy only for explicit complete management. Hybrid only selects domain holds."}});
+    }
+    if(q.action)return problem("unknown_action",{method:q.method,action:q.action,hint:"Discover this method without action for its fields and choices."});
     if(q.op&&(group?!Object.hasOwn(group.ops,q.op):atomic?.op!==q.op))return problem("unknown_operation",{method:q.method,op:q.op,
       choices:group?Object.keys(group.ops).map(op=>({method:group.name,op})):atomic?[{method:atomic.group.name,op:atomic.op},{method}]:
         method?[{method}]:groups.filter(item=>Object.hasOwn(item.ops,q.op!)).map(item=>({method:item.name,op:q.op}))});
@@ -498,7 +527,8 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
     if(method&&selected.some(k=>!entries.has(k)))return problem("unknown_method",{method:q.method});
     const start=q.offset??0, page=selected.slice(start,start+(q.limit??12));
     const describe=(method:string)=>{
-      const {spec}=entries.get(method)!;
+      const registered=entries.get(method)!;
+      const {spec}=registered;
       const details=q.method?{description:spec.description,
         parameters:Object.fromEntries(Object.entries(spec.inputSchema.shape as z.ZodRawShape).map(([k,t])=>[k,fieldInfo(t)])),
         ...resolveHints(method),
@@ -567,17 +597,18 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
       next_offset:start+routes.length<selected.length?start+routes.length:null,
       scope:"registered_routes_only",hint:"目录只表示接口。用当前绑定读取候选和费用，核对可用条件。受理后以原单查实际结果。"}});
   };
-  async function inspect(args:Row,queries:Query[],ctx:PlayerReadContext,token?:string){
+  async function inspect(args:Row,queries:Query[],ctx:PlayerReadContext,token?:string,view?:unknown){
+    let epoch=refreshInspectionEpoch();
+    const footprint=(page:Row)=>view!=="records"?bytes(page):Math.max(bytes(page),
+      Buffer.byteLength(decisionRecords({data:{replies:[JSON.parse(JSON.stringify(page))]}})));
+    const resumed=token?pendingInspect.get(token):undefined;
+    if(token&&(!resumed||resumed.expires<=Date.now()))
+      return problem("inspect_snapshot_unavailable_restart",{readback_only:true,
+        hint:"Repeat the original inspection on the current binding, not the expired token."});
+    if(resumed&&!scope.some(k=>args[k]!==undefined))args=resumed.who;
     if(!args.session_id||!args.player_id)return problem("bound_identity_required");
     const who=pick(args,scope);
-    const resumed=token?pendingInspect.get(token):undefined;
-    const canUse=(v:Row)=>{
-      const d=v.data;
-      if(!record(d))return false;
-      const paired=who.player_id==="p0-"+who.session_id&&v.player_id==="paired-read-"+who.session_id&&record(d.p0)&&d.p0.player_id===who.player_id;
-      return v.session_id===who.session_id&&(paired||v.player_id===who.player_id)&&v.country_id!=null&&
-        (who.country_id===undefined||v.country_id===who.country_id);
-    };
+    const canUse=(v:Row)=>matchesObserver(who,v);
     if(token){
       if(!resumed||resumed.expires<=Date.now()||!isDeepStrictEqual(resumed.who,who))
         return problem("inspect_snapshot_unavailable_restart");
@@ -587,7 +618,7 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
       // Recheck the binding before disclosing the sampled detail. Ordinary
       // status does not acknowledge an L0 page or execute a command.
       const live=(await status.handler(parsed.data,{...ctx,inspectRead:true})).structuredContent;
-      if(!live||live.status!=="ok"||!canUse(live)||!readScopeMatches(resumed.scope,readScope(live)))
+      if(!live||live.status!=="ok"||!canUse(live)||readVersion()!==epoch||!readScopeMatches(resumed.scope,readScope(live)))
         return problem("inspect_scope_changed_restart");
       queries=resumed.queries;
     }
@@ -603,7 +634,7 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
         while(pendingInspect.size>=64)pendingInspect.delete(pendingInspect.keys().next().value!);
         const next=randomUUID();
         pendingInspect.set(next,{who,queries,index:i,scope:prior,detail,ready,expires:now+300000});
-        next_inspect={...who,inspect_token:next};
+        next_inspect={...who,inspect_token:next,...(view?{view}:{})};
       }
       const samples=new Set(replies.map(item=>`${item.game_date??""}/${item.revision??""}`));
       return result({status:"ok",...who,country_id:prior?.country,data:{next_inspect,replies,next_index:more?i:null,
@@ -636,26 +667,16 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
       if(i===first&&resumed?.ready){
         replies.push(resumed.ready.page);
         resumed.ready.commit?.();
-        used=bytes(resumed.ready.page);
+        used=footprint(resumed.ready.page);
         continue;
       }
       const query=queries[i];
       const {method:raw,op,...rest}=query;
-      const method=unprefix(raw),group=compact(method);
-      const chosen=op??query.params?.op;
-      if(group&&(typeof chosen!=="string"||!Object.hasOwn(group.ops,chosen)))
-        return stop(i,"compact_operation_required",{method:raw,ops:Object.keys(group.ops)});
-      if(!group&&op!==undefined&&groupedRoute(method)?.op!==op||op!==undefined&&query.params?.op!==undefined&&op!==query.params.op)
-        return stop(i,"operation_mismatch",{method:raw});
-      const q:Query={...rest,method:group?group.ops[String(chosen)]:method};
-      if(group&&q.params?.op!==undefined){q.params={...q.params};delete q.params.op;}
-      if(q.method==="get_planets"&&q.params?.section!==undefined&&q.params.management===undefined&&
-         (q.params.colony_id===undefined)!==(q.params.planet_id===undefined))q.params={...q.params,management:true};
+      const call=resolveCall(raw,op,query.params??{});
+      if("reason" in call)return stop(i,call.reason,{method:raw,ops:call.ops});
+      const q:Query={...rest,method:call.method,...(query.params?{params:call.params as Query["params"]}:{})};
       const entry=entries.get(q.method);
-      if(!entry?.spec.annotations.readOnlyHint||!Object.hasOwn(entry.spec.inputSchema.shape,"player_id")||
-        ["list_empires","wait_for_update","get_events","execute_batch"].includes(q.method))
-        return stop(i,"scoped_domain_read_required",{method:q.method});
-      if(scope.some(k=>Object.hasOwn(q.params??{},k)))return stop(i,"nested_identity_forbidden");
+      if(!scopedRead(q.method,entry))return stop(i,"scoped_domain_read_required",{method:q.method});
       if(q.name&&q.method==="get_star_systems"&&(q.params?.purpose!=null||q.params?.route_fleet_id!=null))
         return stop(i,"resolve_name_in_system_roster_before_map_search");
       if(q.resume_name&&!q.name)return stop(i,"missing_name");
@@ -676,7 +697,10 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
           return stop(i,String(v?.status??"unavailable_action"),{detail:record(v?.data)?v.data.reason:undefined});
         const d=v.data;
         const current=readScope(v);
-        if(!canUse(v)||prior&&!readScopeMatches(prior,current))
+        // Entering MP for the very first read may establish a new scope.
+        // Don't reuse even a same-session search or page after a release.
+        if(!prior&&!scan)epoch=refreshInspectionEpoch();
+        if(readVersion()!==epoch||!canUse(v)||prior&&!readScopeMatches(prior,current))
           return stop(i,"scope_changed");
         prior={...current,world:current.world??prior?.world,control:current.control??prior?.control};
         if(!q.name){
@@ -694,7 +718,7 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
           break;
         }
       }
-      const n=bytes(answerPage);
+      const n=footprint(answerPage);
       if(n>inspectLimit){
         const {view_token,...rest}=cleanText(answerPage) as Row;
         const detail={page:{...rest,view_token},parts:inspectFragments(rest),offset:0,commit};
@@ -713,6 +737,7 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
     if(method==="get_economy")spec={...spec,description:spec.description+" With market=true choose quotes, monthly or history in market_view. Exact trade_id selects one monthly order, add amount and optional price to preview its update. History is observed budget entries, paged by before_posting."};
     if(method==="get_traditions")spec={...spec,description:spec.description+" SP check_choices=true reads choices and native_valid. available_only=true filters valid choices. Use definition_key for exact native rejection text. Use action=ascension_perk only for perk keys.",
       inputSchema:spec.inputSchema.extend({
+        native_detail:z.boolean().optional().describe("Resolve country-specific descriptions and effects for visible choices. Continue via next_definition_offset."),
         tree_key:z.string().min(1).max(256).optional().describe("Choices in one tree. Continue from next_definition_offset even when a page is empty."),
         prerequisite_only:z.boolean().optional().describe("Unowned choices meeting native prerequisites. Check selectable before committing."),
         definition_key:z.string().min(1).max(256).optional().describe("One native definition and its current eligibility."),
@@ -741,9 +766,16 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
       ({spec,handler}=orders.wrap(method,{spec,handler}));
       ({spec,handler}=ships.wrap(method,{spec,handler}));
       ({spec,handler}=moves.wrap(method,{spec,handler}));
+      ({spec,handler}=observations.wrap(method,{spec,handler}));
+      if(method==="get_control_state")({spec,handler}=batches.wrapLookup({spec,handler}));
       entries.set(method,{spec,handler});
     }
     const sink=target as unknown as Sink;
+    if(method==="execute_batch"){
+      const batch=batches.entry();
+      entries.set("submit_orders",batch);
+      sink.registerTool("ai_player_submit_orders",batch.spec,batch.handler);
+    }
     // Expose the same bounded, scope-checked player menus on direct colony reads.
     // Keep the atomic handler in entries so inspect never calls itself.
     if(method==="get_planet_build_options"||method==="get_planets")
@@ -751,19 +783,35 @@ export function playerTools(target:McpServer,full:boolean):McpServer{
         description:spec.description+" With both IDs, menu=true returns the get_status inspect view of this page with native action arguments. Continue next_inspect through get_status.",
         inputSchema:spec.inputSchema.extend({menu:request.shape.menu})},async({menu,...args},ctx)=>{
           if(menu!==true)return handler(args,ctx);
-          const params=Object.fromEntries(Object.entries(args).filter(([k])=>!scope.includes(k)));
+          const params=Object.fromEntries(Object.entries(args).filter(([k])=>!scope.includes(k)&&k!=="view"));
           const query=request.safeParse({method,params,menu:true});
           if(!query.success)return problem("invalid_menu_filters");
-          return inspect(pick(args,scope),[query.data],ctx);
+          return layout(await inspect(pick(args,scope),[query.data],ctx,undefined,args.view),args.view);
         });
     if(method==="get_status")return sink.registerTool(name,{...spec,
       description:spec.description+" Use discover={} for routes or select a method and op. Use inspect with both IDs for up to eight reads. Set menu=true for row actions. For split results copy next_inspect to this tool.",
       inputSchema:spec.inputSchema.extend(extra)},async({discover,inspect:queries,inspect_token,...args},ctx)=>{
         if([discover,queries,inspect_token].filter(Boolean).length>1)return problem("choose_discover_inspect_or_continuation");
-        if((discover||queries||inspect_token)&&Object.keys(args).some(k=>!scope.includes(k)))return problem("status_filter_requires_plain_status");
-        if(discover)return catalog(discover as NonNullable<z.infer<typeof extra.discover>>);
-        if(typeof inspect_token==="string")return inspect(args,[],ctx,inspect_token);
-        if(queries)return inspect(args,queries as Query[],ctx);
+        const view=args.view;
+        if(discover||queries||inspect_token){
+          delete args.brief;
+          delete args.view;
+          if(typeof args.limit==="number"&&(queries||discover)){
+            const limit=args.limit;
+            if(discover&&record(discover)&&discover.limit===undefined)discover={...discover,limit:Math.min(20,limit)};
+            if(Array.isArray(queries))queries=queries.map((q:Query)=>{
+              const call=resolveCall(q.method,q.op,q.params??{});
+              if("reason" in call||call.params.limit!=null||!entries.get(call.method)?.spec.inputSchema.shape.limit)return q;
+              return {...q,params:{...q.params,limit}};
+            });
+            delete args.limit;
+          }
+          if(Object.keys(args).some(k=>!scope.includes(k)))return problem("status_filter_requires_plain_status",
+            {hint:"Put each read filter in inspect[].params. For plain status select one of attention, outliner or level."});
+        }
+        if(discover)return layout(await catalog(discover as NonNullable<z.infer<typeof extra.discover>>),view);
+        if(typeof inspect_token==="string")return layout(await inspect(args,[],ctx,inspect_token,view),view);
+        if(queries)return layout(await inspect(args,queries as Query[],ctx,undefined,view),view);
         return handler(args,ctx);
       });
     return sink.registerTool(name,spec,spec.annotations.readOnlyHint?handler:

@@ -200,19 +200,14 @@ inline bool NativeText(Ptr function,Ptr target,Ptr actor,void* output)noexcept{
     __try{return reinterpret_cast<void*(*)(Ptr,void*,Ptr)>(function)(target,output,actor)==output;}
     __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
-inline void Label(Ptr b,Ptr actor,Ptr target,const std::string& key,J& row,bool detail,bool tree=false){
-    const bool localized=engine::semantic_detail::Profile(b);
+// The same two guarded UI formatters serve exact reads and small, explicitly
+// requested choice pages. No command construction or extra validation here.
+inline void DetailText(Ptr b,Ptr actor,Ptr target,J& row){
+    if(!engine::semantic_detail::Profile(b))return;
     auto value=[&](Ptr method){
         choice_message::Buffer text(b);
-        return localized&&NativeText(b+method,target,actor,&text.data)?text.text():std::string{};
+        return NativeText(b+method,target,actor,&text.data)?text.text():std::string{};
     };
-    std::string label;
-    if(tree){
-        if(Pointer(b+0x1300c1f)==0x8b4890ff20fb1ce8ULL&&Pointer(b+0x510740)==0x54894820245c8948ULL)label=value(0x510740);
-    }else if(Pointer(b+0x1301576)==0xd88b48ff212c05e8ULL&&Pointer(b+0x514180)==0x74894808245c8948ULL)label=value(0x514180);
-    if(label.empty())label=engine::Localize(b,key);
-    if(!label.empty())row["name"]=std::move(label);
-    if(!detail||tree)return;
     if(Pointer(b+0x130173b)==0x488b90ff212d90e8ULL&&Pointer(b+0x5144d0)==0x74894808245c8948ULL){
         auto text=value(0x5144d0);
         if(!text.empty())row["native_description"]=std::move(text);
@@ -221,6 +216,32 @@ inline void Label(Ptr b,Ptr actor,Ptr target,const std::string& key,J& row,bool 
         auto text=value(0x515440);
         if(!text.empty())row["native_effects"]=std::move(text);
     }
+}
+inline void Label(Ptr b,Ptr actor,Ptr target,const std::string& key,J& row,bool detail,bool tree=false){
+    if(tree){
+        // The category UI formatter renders <key>_desc with country
+        // substitutions. The heading is the localized category key.
+        const auto title=engine::Localize(b,key);
+        if(!title.empty())row["name"]=title;
+        if(detail&&engine::semantic_detail::Profile(b)&&
+           Pointer(b+0x1300c1f)==0x8b4890ff20fb1ce8ULL&&Pointer(b+0x510740)==0x54894820245c8948ULL){
+            choice_message::Buffer text(b);
+            if(NativeText(b+0x510740,target,actor,&text.data)){
+                auto description=text.text();
+                if(!description.empty()&&description!=title)row["native_description"]=std::move(description);
+            }
+        }
+        return;
+    }
+    std::string label;
+    if(engine::semantic_detail::Profile(b)&&
+       Pointer(b+0x1301576)==0xd88b48ff212c05e8ULL&&Pointer(b+0x514180)==0x74894808245c8948ULL){
+        choice_message::Buffer text(b);
+        if(NativeText(b+0x514180,target,actor,&text.data))label=text.text();
+    }
+    if(label.empty())label=engine::Localize(b,key);
+    if(!label.empty())row["name"]=std::move(label);
+    if(detail)DetailText(b,actor,target,row);
 }
 inline J Choice(Ptr b,Ptr actor,Ptr target,const std::string& key,bool explain){
     Id kind{};

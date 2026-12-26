@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import version
+import guides
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "m56/unified"))
@@ -20,6 +21,10 @@ def notes(v, title):
                for p in change["changes"]):
         raise ValueError("changes.json requires Chinese and English pairs")
     lines = [f"# {title}", "", v["build"], ""]
+    docs = f"https://github.com/WDRSJ/stellaris-ai-player/releases/download/v{v['version']}/"
+    manual = f"{docs}Stellaris-AI-Player-v{v['version']}-Guide-"
+    lines.extend([f"[中文玩家手册]({manual}zh-CN.pdf) · [MCP 快速接入]({docs}MCP-Quickstart.md)",
+                  f"[English player guide]({manual}EN.pdf) · [MCP setup]({docs}MCP-Quickstart-EN.md)", ""])
     # GitHub-generated comparisons are linked rather than copying unchecked
     # commit bodies or private local history into the release.
     prior = subprocess.run(["git", "tag", "--list", "v*"], cwd=ROOT, text=True,
@@ -33,9 +38,11 @@ def notes(v, title):
     base = change["base"]
     if not re.fullmatch(r"\d+\.\d+\.\d+",base):
         raise ValueError("Expected previous release number")
-    if previous is None and parts(base) < parts(v["version"]):
+    # A local or shallow clone may be missing the latest published tag.
+    current_notes = change.get("target") == v["version"]
+    if (previous is None or (current_notes and parts(previous) < parts(base))) and parts(base) < parts(v["version"]):
         previous = base
-    changes = list(change["changes"]) if previous == base else []
+    changes = list(change["changes"]) if previous == base and ("target" not in change or current_notes) else []
     # A later release without curated notes still gets a bilingual summary of
     # the changed components, without publishing commit messages or local paths.
     if previous and prior and not changes:
@@ -96,6 +103,7 @@ def main():
             shutil.copyfile(original, folder/name)
             if original.read_bytes() != (folder/name).read_bytes():
                 raise ValueError(name)
+        guides.export(folder,v["version"])
         (folder/"notes.md").write_text(notes(v,title),encoding="utf8")
         (folder/"release.json").write_text(json.dumps(dict(**v,tag="v"+v["version"],title=title,prefix=prefix),indent=2)+"\n",encoding="utf8")
         dest.mkdir(exist_ok=True)
