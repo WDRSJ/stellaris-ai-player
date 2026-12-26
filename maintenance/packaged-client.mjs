@@ -45,14 +45,39 @@ export async function isolated(plugin,folder,fn) {
     });
   });
   const context={base,root,frames,build:json(join(plugin,"unified.json")).build_id,
-    game:handler=>native=handler,start,check:()=>{if(failed.length)throw failed[0];}};
-  async function start(mode="compact") {
+    game:handler=>native=handler,start,recover,check:()=>{if(failed.length)throw failed[0];}};
+  function environment(mode) {
     const env={...process.env,STELLARIS_AI_TOOL_MODE:mode,STELLARIS_AI_ISOLATED_GOAL:"1"};
     for(const name of ["HOME","USERPROFILE","APPDATA","LOCALAPPDATA","TEMP","TMP","TMPDIR"]){
       env[name]=join(base,name);
       mkdirSync(env[name],{recursive:true});
     }
     for(const name of ["NODE_OPTIONS","NODE_PATH","NODE_DEBUG","NODE_EXTRA_CA_CERTS"])delete env[name];
+    return env;
+  }
+  async function recover(lookup=false){
+    const child=spawn(join(root,"runtime/node.exe"),[join(root,"Host-Control.mjs"),"--interactive"],
+      {cwd:root,env:environment("full"),windowsHide:true,stdio:["pipe","pipe","pipe"]});
+    clients.add(child);
+    let output="",err="",sent=false;
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data",chunk=>{
+      output+=chunk;
+      if(!sent&&output.includes("Release to native AI [y/N]")){
+        sent=true;child.stdin.end("Y\n");
+      }
+    });
+    child.stderr.on("data",chunk=>err+=chunk);
+    const timer=setTimeout(()=>child.kill(),30000);
+    try{
+      const [status]=await once(child,"close");
+      assert.equal(status,0,output+err);
+      assert(sent===!lookup&&output.includes("Handback confirmed."),output);
+      return JSON.parse(output.match(/\{[^\r\n]*"confirmed":true[^\r\n]*\}/u)?.[0]??"null");
+    }finally{clearTimeout(timer);clients.delete(child);}
+  }
+  async function start(mode="compact") {
+    const env=environment(mode);
     const node=join(root,"runtime/node.exe");
     const child=spawn(node,[join(root,"mcp-server/dist/index.js")],{cwd:root,env,windowsHide:true,stdio:["pipe","pipe","pipe"]});
     clients.add(child);

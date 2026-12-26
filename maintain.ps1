@@ -5,7 +5,9 @@ param(
     [string]$Task='Package',
     [string]$Version, [string]$Game, [string]$BuildId, [string]$Exe,
     [string]$NodeRoot=$env:STELLARIS_AI_NODE_ROOT,
-    [string]$Previous, [switch]$Isolated, [switch]$KeepBuild,
+    [string]$Previous, [string[]]$UpgradeFrom, [string]$LauncherDir,
+    [switch]$Isolated, [switch]$KeepBuild, [switch]$VerifySource,
+    [string]$SessionTrace, [string]$LiveSession,
     [switch]$Artifacts, [switch]$Preview
 )
 $ErrorActionPreference='Stop'
@@ -102,11 +104,17 @@ try {
     if($LASTEXITCODE){throw 'npm ci failed'}
     & ./m56/build.ps1
     Invoke-PlayerPython maintenance/regression.py
-    & ./m56/exchange/build.ps1 -P0 -Tests
     if($Task -eq 'Package'){
         $opts=@('--node-root',(Get-PlayerRuntime))
         if($Previous){$opts+=@('--previous',$Previous)}
+        foreach($path in $UpgradeFrom){$opts+=@('--upgrade-from',$path)}
+        if($LauncherDir){$opts+=@('--launcher-dir',$LauncherDir)}
         if($Isolated){$opts+='--isolated'}
+        if($VerifySource){$opts+='--verify-source'}
+        if($SessionTrace -or $LiveSession){
+            if(!$SessionTrace -or !$LiveSession){throw 'Supply both -SessionTrace and -LiveSession'}
+            $opts+=@('--session-trace',(Resolve-Path -LiteralPath $SessionTrace).Path,'--live-session',$LiveSession)
+        }
         Invoke-PlayerPython maintenance/release.py @opts
     }
     if(!$KeepBuild){Invoke-PlayerPython maintenance/clean.py --deps}

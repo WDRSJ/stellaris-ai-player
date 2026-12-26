@@ -1,21 +1,28 @@
-# Stellaris AI Player 1.7.0 · MCP quick start
+# Stellaris AI Player 1.8.0 · MCP quick start
 
-Windows x64 · Stellaris 4.6.2 · Build M5.6-p0-20261226.3
+Windows x64 · Stellaris 4.6.2 · Build `M5.6-p0-20261226.4`
 
-Install the plugin with Setup.exe or import the extracted Launcher.zip folder in the stl community launcher. Allow DLL loading, enable Stellaris AI Player in the active playset and start the game from that launcher. Both players need the same build. Only the host connects a model. In single-player, connect it yourself.
+In single-player, connect your own model. Private multiplayer is available. Both players need the same build. Only the host connects a model. This version has not been tested on two physical PCs.
+
+## Load the plugin
+
+1. Exit the game. Run `Setup.exe`, or extract `Launcher.zip` and import the folder containing `stl-plugin.json` through the community launcher. Pick one method.
+2. Allow DLL plugins and enable **Stellaris AI Player** in your active playset. Start the game from that launcher. Use a copy of a save for your first session.
+3. Find the installed folder shown by Setup. The default under Documents is `Paradox Interactive\Stellaris\plugins\stellaris-ai-player`. Choose one connection method below.
 
 ## DeepSeek Harness (DSH)
 
-1. Finish DSH Desktop setup. Choose a model that can chat and call tools. If you already have a stellaris-ai-player service, check its paths below and reconnect it instead of adding another one.
-2. Open the folder shown by the installer. The default location under Documents is `Paradox Interactive\Stellaris\plugins\stellaris-ai-player`. Run `Host-DSH.cmd`.
-3. In DSH, choose Plugins → Add plugin. Select the installed plugin's `logs\DSH-registration` folder, confirm the import and enable the service. Reopen DSH if necessary.
-4. Alternatively, enable `manage_dsh_registration` under `[mcp]` in the launcher's plugin settings and enter a solo or hosted game. This optional auto-registration feature is off by default. Use one registration method only.
+1. Finish DSH Desktop setup. Choose a model that supports tool calls. If `stellaris-ai-player` is already registered, check the paths below and reconnect. Skip registration.
+2. Run `Host-DSH.cmd` in the installed plugin folder. It prepares the registration files. In DSH, open **Plugins → Add plugin**, select `logs\DSH-registration` inside that folder and enable the service. Reopen DSH if needed.
+3. To use automatic registration in place of step 2, enable `manage_dsh_registration` under `[mcp]` in the launcher's plugin settings. Enter a solo or hosted game. This option is off by default.
+
+**Optional DSH skill** — Extract the separate `-DSH-Skill.zip` into `.dsh\skills\` at the root of your DSH project. For a Git project, use the repository root. Check for `.dsh\skills\stellaris-ai-player\SKILL.md`. Start a new chat in that project and ask “Load the stellaris-ai-player skill and explain its capabilities only.” The skill needs no global settings changes. It grants no control and does not register MCP. The prompts below also work without a project skill.
 
 ## Other MCP clients
 
-Add a local **stdio** server named `stellaris-ai-player`. Use the full path to the bundled `runtime\node.exe` as the command. Pass the full path to `mcp-server\dist\index.js` as a single argument. Use the installed files. No separate Node.js installation or server URL is necessary.
+Add a local **stdio** server named `stellaris-ai-player`. Use the complete installed path to `runtime\node.exe` as the command and the path to `mcp-server\dist\index.js` as the only argument. The client starts the bundled runtime. No open port or separate Node.js installation is needed.
 
-For clients using the mcpServers format, merge this example into the existing configuration. Replace both paths with the actual paths on your PC. Keep your other servers.
+For clients using `mcpServers`, merge this entry with existing servers. Replace both paths with your installed paths.
 
 ```json
 {
@@ -28,30 +35,28 @@ For clients using the mcpServers format, merge this example into the existing co
 }
 ```
 
-## Connect, play and hand back
+## Query, authorize and hand back
 
-Load a game. In multiplayer, wait for both players to select different human empires. In a new chat with the service enabled, send this first.
+**Check the game.** In multiplayer, choose different human empires. Enter the game and send this from a new chat with the service enabled.
 
-> Use only the stellaris-ai-player MCP tools. Show the current plugin build, game date, game mode and eligible independent AI empires. Read only. Do not take control.
+> Use only the stellaris-ai-player MCP. Show the build, date, mode, current permissions and the names and IDs of eligible independent AI empires. Check pairing in multiplayer. Read only. Do not take control.
 
-Check the date and empire names against your game. A tool list alone doesn't confirm a live connection. Check the installed paths and reconnect the service if needed. DSH users can run Host-Status.cmd to check game_pipe_open and game_process_confirmed.
+Match the date, mode and empire list to your game. If only tool names appear, reconnect this service and try again. DSH users can run `Host-Status.cmd` to inspect `game_pipe_open` and `game_process_confirmed`. Verify the actual game reply.
 
-Replace EMPIRE NAME with the exact name. Keep the initial DSH goal command as written or use the text after it in your client's persistent task feature.
+**Grant control.** Replace EMPIRE NAME with one unique name. For duplicates, check the capital or another visible detail first. This grants all available player actions, including diplomacy and war. State any limits before granting control. In other clients, put the text after `/goal` into their persistent task feature.
 
-> /目标 In this game, take full control of the independent AI empire “EMPIRE NAME” until I ask you to stop. Use all supported player actions. Leave human empires under human control. In multiplayer use all permissions supported by both peers. Decide what to do based on current conditions. Track existing orders and never resend one if its result is uncertain.
+> /goal In this game only, take full control of the independent AI empire “EMPIRE NAME” until I stop you. Decide from visible conditions. In multiplayer use all jointly supported permissions. Leave human empires alone. Track original orders and never resend uncertain ones. Wait for relevant changes when idle. Stop on a game change.
 
-Let time advance. When finished, send this before exiting.
+DSH makes decisions and handles memory under your existing settings. The plugin supplies current observations, receipts and change notifications. Keep the client and goal active. You choose when to unpause the game. After a disconnect, verify the game, permissions and original orders. A new game, a reload or an identity change requires new authorization. Provider charges may apply.
 
-> Stop placing orders now. Keep paid projects in progress. Return the empire to the game's AI. Verify the handback on both sides in multiplayer, then end the goal.
+**Hand back before exiting.** Send this even if orders are pending.
 
-Keep both players connected until handback is confirmed. Closing the chat or pausing a task alone won't hand control back.
+> Stop new actions now. Preserve paid projects. Return this empire to the game AI. Verify release on both sides in multiplayer. Report release status and pending orders, then end this goal.
 
-## Fewer model calls during a campaign
+Wait for confirmation that the native AI has control. Both peers must confirm release on the same simulation step. Pausing a goal, closing a chat or disconnecting cannot establish release. If uncertain, stay stopped and check the original handback ID. See the player guide for upgrades and rollback.
 
-Use this with your existing goal. It changes how the agent reads the game and checks orders. You still choose the empire and the extent of control.
+**If DSH disconnects**, keep the game open. Pause any active DSH goal and disconnect this MCP service if needed. Run `Host-Control.cmd` from the installed folder. Check the game and `country_id`. At the prompt, press Enter to view only or type `Y` and press Enter to request handback. Look for “Handback confirmed.” It works for full single-player control and multiplayer `full_strategy` without a model. It cannot take control or change game speed. If release is unconfirmed, check the original release ID. Multiplayer still requires both peers to confirm.
 
-> Group related reads with execute_batch and request the fields needed for the next choice. Use the game and mod descriptions in content when available. Keep the view token for updates. When nothing needs a decision, wait for events and orders. Check unclear results by original order ID. Avoid polling and opening a large answer again just to find one field.
+## Upgrade or remove
 
-Token Saver is optional. For long lists or batches, use `view=records`. Each line gives a path, a value and an optional array offset. Use a compressed reply directly when it contains enough evidence. For a missing item, combine `refresh_view` with `read_index`. Check actual spending with your model provider.
-
-Set `track=true` on the first batch and keep each page’s `view_token`. Pass `next_batch` for a continuation and use `since_view` for changes. Follow `next_receipt` for orders. If a token expires, verify the game and empire before reading again with the original filters or order IDs.
+After handback, exit the game and close the plugin connection and Exchange. Back up any DSH memory separately using your client's available options. Plugin backups cover settings and operational records. Run the new installer, enter `U` to upgrade an existing unified package and keep the restore ID. To roll back, use `--list-backups` and follow its `--restore` instructions. Reconnect and check your game. To remove the plugin, delete a manual DSH registration in DSH. For managed registration, close Desktop and run `Remove-DSH.cmd` first. Then uninstall the plugin in the community launcher.

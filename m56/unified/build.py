@@ -29,8 +29,8 @@ import sys
 sys.path.insert(0, str(ROOT / "maintenance"))
 import version
 EXCHANGE = "exchange/Exchange.exe"
-HOST_MODULES = ("Host-DSH.mjs", "Host-Session.mjs", "Host-Presets.mjs", "Host-Design.mjs", "Host-Journal.mjs")
-UNIFIED_FILES = (*HOST_MODULES, "Host-DSH.cmd", "Remove-DSH.cmd", "Host-Status.cmd",
+HOST_MODULES = ("Host-Control.mjs", "Host-DSH.mjs", "Host-Session.mjs", "Host-Presets.mjs", "Host-Design.mjs", "Host-Journal.mjs")
+UNIFIED_FILES = (*HOST_MODULES, "Host-Control.cmd", "Host-DSH.cmd", "Remove-DSH.cmd", "Host-Status.cmd",
                  "3-Pair.cmd", "3a-Ticket.cmd", "4-Run.cmd", "README.zh-CN.md")
 MCP_FILES = ("P0.mjs", "package.json", "protocol.json", "package-lock.json")
 LICENSE_FILES = ("NOTICE.md", "Abseil-Apache-2.0.txt", "MinHook-AUTHORS.txt", "MinHook-BSD.txt",
@@ -160,7 +160,8 @@ def check_profile_layout():
     community = re.search(r'\bActions\s*\{([^}]+)\}', domain)
     boundary = re.search(r'\binitialCommunity\s*=\s*(\d+)', header)
     extra = re.findall(r'all\[i\+\+\]\s*=\s*"([A-Za-z0-9_]+)"', header)
-    check(community and boundary and extra == ["retrofit_fleet_template", "create_ship_design_from_hull"],
+    check(community and boundary and extra == ["retrofit_fleet_template", "create_ship_design_from_hull",
+                                               "set_home_base", "set_system_restriction", "auto_research"],
           "unknown native profile extension")
     # Add new bits after the extended community registry. Moving either
     # extension across the second loop would change the meaning of older bits.
@@ -370,7 +371,11 @@ def public_sources():
                   "docs/MCP-Quickstart.md", "docs/MCP-Quickstart-EN.md", "maintenance/guides.py",
                   "maintenance/version.py", "maintenance/compat.py", "maintenance/COMPAT.md",
                   "maintenance/regression.py", "maintenance/tests.json", "maintenance/live.py",
-                  "maintenance/release.py", "maintenance/clean.py", "maintenance/changes.json"})
+                  "maintenance/release.py", "maintenance/clean.py", "maintenance/changes.json",
+                  "maintenance/acceptance.py", "maintenance/session_receipts.py", "maintenance/acceptance.json", "maintenance/baseline-170.json", "maintenance/baseline.mjs",
+                  "docs/stellaris-ai-player/SKILL.md", "docs/actions/README.md", "docs/actions/ogas.json",
+                  "docs/upstream/README.md", "maintenance/native_checks.py", "docs/upstream/sources.json", "maintenance/installer_matrix.py", "maintenance/product.mjs",
+                  "maintenance/packaged-client.mjs", "maintenance/game-boundary.mjs"})
     paths.update("m56/unified/" + name for name in UNIFIED_FILES)
     paths.update("mcp-server/" + name for name in MCP_FILES)
     paths.update("THIRD-PARTY-LICENSES/" + name for name in LICENSE_FILES)

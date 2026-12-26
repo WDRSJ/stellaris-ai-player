@@ -1,0 +1,2549 @@
+[
+  {
+    "repository": "Yidhar/stellaris-mcp",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2",
+        "date": "2026-12-22T11:02:47Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/LICENSE",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0"
+      },
+      "stable": {
+        "ref": "v0.8.3",
+        "commit": "d435bf5f954d7bfb80f1fe46e1cd2c1fd8e8ecc6",
+        "date": "2026-12-09T16:45:59Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/Yidhar/stellaris-mcp/blob/d435bf5f954d7bfb80f1fe46e1cd2c1fd8e8ecc6/LICENSE",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+        "published": "2026-12-09T16:50:45Z",
+        "changedFiles": 4
+      },
+      "notice": {
+        "ref": "331d72df6bde733d2e5f5788ef2372ecc4f68a20",
+        "commit": "331d72df6bde733d2e5f5788ef2372ecc4f68a20",
+        "date": "2026-12-17T05:56:09Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/Yidhar/stellaris-mcp/blob/331d72df6bde733d2e5f5788ef2372ecc4f68a20/LICENSE",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+        "changedFiles": 3
+      }
+    },
+    "open": [
+      "https://github.com/Yidhar/stellaris-mcp/pull/5",
+      "https://github.com/Yidhar/stellaris-mcp/pull/4",
+      "https://github.com/Yidhar/stellaris-mcp/pull/3",
+      "https://github.com/Yidhar/stellaris-mcp/pull/2",
+      "https://github.com/Yidhar/stellaris-mcp/pull/1"
+    ],
+    "patches": [
+      {
+        "number": 1,
+        "repository": "PaperMan-AWa486/stellaris-mcp",
+        "commit": "236179a94c8860c314edc99b08c7e0296cd93eee",
+        "date": "2026-12-10T13:26:56Z",
+        "license": "MIT License",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+        "paths": [
+          "stellaris_bridge/include/society_manager.hpp",
+          "stellaris_bridge/src/leader_manager.cpp",
+          "stellaris_bridge/src/outliner_manager.cpp",
+          "stellaris_bridge/src/society_manager.cpp"
+        ]
+      },
+      {
+        "number": 2,
+        "repository": "PaperMan-AWa486/stellaris-mcp",
+        "commit": "cd0aa4f2d76b0e6f976f8f0975f1e4b4270454b0",
+        "date": "2026-12-13T13:20:08Z",
+        "license": "MIT License",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+        "paths": [
+          "stellaris_bridge/include/outliner_manager.hpp",
+          "stellaris_bridge/src/outliner_manager.cpp"
+        ]
+      },
+      {
+        "number": 3,
+        "repository": "PaperMan-AWa486/stellaris-mcp",
+        "commit": "29c1bcddb7e1126584bfb0222bac3eb9227f8e08",
+        "date": "2026-12-14T03:37:46Z",
+        "license": "MIT License",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+        "paths": [
+          "stellaris_bridge/include/fleet_manager.hpp",
+          "stellaris_bridge/include/outliner_manager.hpp",
+          "stellaris_bridge/include/sdk/stellaris_sdk.hpp",
+          "stellaris_bridge/include/society_manager.hpp",
+          "stellaris_bridge/src/fleet_manager.cpp",
+          "stellaris_bridge/src/leader_manager.cpp",
+          "stellaris_bridge/src/market_manager.cpp",
+          "stellaris_bridge/src/outliner_manager.cpp",
+          "stellaris_bridge/src/society_manager.cpp"
+        ]
+      },
+      {
+        "number": 4,
+        "repository": "PaperMan-AWa486/stellaris-mcp",
+        "commit": "3fc1246ed050abac60b1f472dcc5bb701a390843",
+        "date": "2026-12-15T14:29:59Z",
+        "license": "MIT License",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+        "paths": [
+          "stellaris_bridge/include/situation_log_manager.hpp",
+          "stellaris_bridge/src/situation_log_manager.cpp",
+          "stellaris_bridge/src/society_manager.cpp"
+        ]
+      },
+      {
+        "number": 5,
+        "repository": "PaperMan-AWa486/stellaris-mcp",
+        "commit": "ee0d9b2bc31907601d9ea6811873bbe391089959",
+        "date": "2026-12-16T09:31:24Z",
+        "license": "MIT License",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+        "paths": [
+          "scripts/test_mcp_archaeology_end_to_end.py",
+          "stellaris_bridge/include/event_manager.hpp",
+          "stellaris_bridge/include/sdk/stellaris_sdk.hpp",
+          "stellaris_bridge/src/empire_design_manager.cpp",
+          "stellaris_bridge/src/event_manager.cpp"
+        ]
+      }
+    ],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "ce612acc8f28bdaf9a5bcd1488e11f619475920b",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/README.md"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "plugin/stl-plugin.json",
+        "role": "source",
+        "head": {
+          "blob": "7cae273cfe8ea4dc1a57a35d4535338a44eb483d",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/plugin/stl-plugin.json"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "scripts/test_designer_verify.py",
+        "role": "test",
+        "head": {
+          "blob": "6a7b1893bd9e81ef355126ddf0bb016fa38d1573",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/scripts/test_designer_verify.py"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "scripts/test_events.py",
+        "role": "test",
+        "head": {
+          "blob": "b42df4baaef4fa99fc416a216aa65915fd4f6a47",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/scripts/test_events.py"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "scripts/test_fleet_pipeline.py",
+        "role": "test",
+        "head": {
+          "blob": "179c82ffa5da95b60ff851fd907a1b25e6cc19f2",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/scripts/test_fleet_pipeline.py"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "scripts/test_galaxy_pipeline.py",
+        "role": "test",
+        "head": {
+          "blob": "b4fdd184386addf2776da1f4df9e2c72ff3b4dd8",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/scripts/test_galaxy_pipeline.py"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "scripts/test_market_trade_complete.py",
+        "role": "test",
+        "head": {
+          "blob": "a1591e51d0042fa1da69f57de63d6d944896841e",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/scripts/test_market_trade_complete.py"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "scripts/test_mcp_fleet_end_to_end.py",
+        "role": "test",
+        "head": {
+          "blob": "464a088b2f6d9eee998ecda0ee61739a5473a9a7",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/scripts/test_mcp_fleet_end_to_end.py"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "scripts/test_ship_designer_pipeline.py",
+        "role": "test",
+        "head": {
+          "blob": "3f535e44ad8cb5c1a19ca693b58e0c2eb423f7af",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/scripts/test_ship_designer_pipeline.py"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/include/sdk/stellaris_sdk.hpp",
+        "role": "source",
+        "head": {
+          "blob": "f0154ae7e57007b7b6736cbeaf753ff63b3b679b",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/include/sdk/stellaris_sdk.hpp"
+        },
+        "stable": {
+          "blob": "72c1ce7be872de7a0a7afa137a1f5dea2a4360bf",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/d435bf5f954d7bfb80f1fe46e1cd2c1fd8e8ecc6/stellaris_bridge/include/sdk/stellaris_sdk.hpp"
+        },
+        "notice": {
+          "blob": "bd5e7bbb6525929c38b9ff6c43cc1ce1df285e30",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/331d72df6bde733d2e5f5788ef2372ecc4f68a20/stellaris_bridge/include/sdk/stellaris_sdk.hpp"
+        }
+      },
+      {
+        "path": "stellaris_bridge/src/command_builder.cpp",
+        "role": "source",
+        "head": {
+          "blob": "edb370552640182b8f4e8972f842b6ef456b4b22",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/command_builder.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/commands.cpp",
+        "role": "source",
+        "head": {
+          "blob": "b4f4c4544b6ba6936d3fb21b0f0c831c656bdf94",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/commands.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/contacts_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "632e48efd372628632bcb53cdc2ab699a8055f62",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/contacts_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/discoveries_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "5266b45da9fbd82cde3b6462c16f3b262a87ee5a",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/discoveries_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/event_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "d6d7ad482ae7c667f9ed2957006bb813a3c0df41",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/event_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/fleet_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "92e4acf5fab4089dca19c2238c41625fbfd2de5e",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/fleet_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/galaxy_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "93410ec922596b8f5e5e689b56f1d19e4736df2d",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/galaxy_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/game_state.cpp",
+        "role": "source",
+        "head": {
+          "blob": "c56c279b577f31eae0e1f9b93ff4e33047e5986a",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/game_state.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/government_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "c7ba812bcc9617ccf482fde2d3c0b4a503ad2191",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/government_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/leader_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "92d6bd1e546fe74d32e2fd4a6c786000c670b944",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/leader_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/market_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "049be71581285165cf7fae1bcc48fa7aacb364f1",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/market_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/notification_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "5bf6f2ed6dc57ec0fd88ec0cdea3b122a71e4534",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/notification_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/outliner_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "2065b3ae079417d1e01f0e88d23124b9e580cc47",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/outliner_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/ship_designer.cpp",
+        "role": "source",
+        "head": {
+          "blob": "2a8d40df2dda3250543b2bc76d2b9de713092cf9",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/ship_designer.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/situation_log_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "eb001b13406e854a88dcf8551e3c087712066c97",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/situation_log_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/society_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "8e688694b2212e55d80a562aab2a67205e1c833d",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/society_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/task_queue.cpp",
+        "role": "source",
+        "head": {
+          "blob": "27e93fdb57bc6ef69883c8840e897aafb2521c6f",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/task_queue.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_bridge/src/tech_manager.cpp",
+        "role": "source",
+        "head": {
+          "blob": "ce22bf612c1011ce583b44097b5686f472228d3a",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_bridge/src/tech_manager.cpp"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_mcp_server/src/attention.ts",
+        "role": "source",
+        "head": {
+          "blob": "d89a756fb656a271c310103f107f3abe6705acdc",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_mcp_server/src/attention.ts"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_mcp_server/src/game_wait.ts",
+        "role": "source",
+        "head": {
+          "blob": "a6739bc39623401c6232e1984a02663babae7a0c",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_mcp_server/src/game_wait.ts"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_mcp_server/src/session_tools.ts",
+        "role": "source",
+        "head": {
+          "blob": "02dce8e49558b4d1d9d0d7788a6187ec4923dac3",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_mcp_server/src/session_tools.ts"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "stellaris_mcp_server/src/tools.ts",
+        "role": "source",
+        "head": {
+          "blob": "6331ead5e2f731ff495b84a1436522bfb660c778",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/stellaris_mcp_server/src/tools.ts"
+        },
+        "stable": "same blob and license",
+        "notice": "same blob and license"
+      },
+      {
+        "path": "tools/sdk_dumper/anchors.py",
+        "role": "source",
+        "head": {
+          "blob": "5ac44483d15623e4d405e8be0aaf2ca125f45824",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/tools/sdk_dumper/anchors.py"
+        },
+        "stable": {
+          "blob": "b43d7ac626f4c5e7dedf10f8fa24101e59ccfe5d",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/d435bf5f954d7bfb80f1fe46e1cd2c1fd8e8ecc6/tools/sdk_dumper/anchors.py"
+        },
+        "notice": {
+          "blob": "0592f9f1fd2e6e00e493821550a038fb426dc2f8",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/331d72df6bde733d2e5f5788ef2372ecc4f68a20/tools/sdk_dumper/anchors.py"
+        }
+      },
+      {
+        "path": "tools/sdk_dumper/functions.py",
+        "role": "source",
+        "head": {
+          "blob": "b54c65674c24201eb908c7facabfe758abcea8ec",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/20fc03fbb1fc7a95358a2cd1ab2a8c6f1ff732b2/tools/sdk_dumper/functions.py"
+        },
+        "stable": {
+          "blob": "7e7dfcad48fd9480c9d5f6cce8f6c6f03d9b20e8",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/d435bf5f954d7bfb80f1fe46e1cd2c1fd8e8ecc6/tools/sdk_dumper/functions.py"
+        },
+        "notice": {
+          "blob": "e22f72604560267b4df8f6c887be3a639e5046c6",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-mcp/blob/331d72df6bde733d2e5f5788ef2372ecc4f68a20/tools/sdk_dumper/functions.py"
+        }
+      }
+    ]
+  },
+  {
+    "repository": "Yidhar/stellaris-launcher",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410",
+        "date": "2026-12-22T15:47:54Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/LICENSE",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0"
+      },
+      "stable": {
+        "ref": "v0.1.19",
+        "commit": "027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410",
+        "date": "2026-12-22T15:47:54Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/LICENSE",
+        "licenseBlob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+        "published": "2026-12-22T15:52:50Z",
+        "changedFiles": 0
+      }
+    },
+    "open": [],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "9cf686c6afeb1686c362b16c7d94478e14f534fc",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/README.md"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/src/dlcload.rs",
+        "role": "source",
+        "head": {
+          "blob": "d9890a8a16cc0071c66c77f5f84d35a587ff2a14",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/src/dlcload.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/src/install.rs",
+        "role": "source",
+        "head": {
+          "blob": "73dc5adbbfd6f44c4d192c274a569dc3e0079f97",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/src/install.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/src/launch.rs",
+        "role": "source",
+        "head": {
+          "blob": "7164a580e5bf5189c666d12a5d5f819c4ed6a986",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/src/launch.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/src/pe.rs",
+        "role": "source",
+        "head": {
+          "blob": "8361438dc1d50cf0da773cd6e79b41c6554dd6bb",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/src/pe.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/src/pluginindex.rs",
+        "role": "source",
+        "head": {
+          "blob": "a0a649357f95f7b56f789fe038909257792fb5b0",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/src/pluginindex.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/src/plugins.rs",
+        "role": "source",
+        "head": {
+          "blob": "3dd184998f14ead25027df912eb9abde88150208",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/src/plugins.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/src/store.rs",
+        "role": "source",
+        "head": {
+          "blob": "0d9e8f2ce23ad99347b3c1258f26b1a67bb0ce6a",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/src/store.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/src/updates.rs",
+        "role": "source",
+        "head": {
+          "blob": "31060fc5b7bc37e02dacf8ec1c831c0b220be3ee",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/src/updates.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "crates/stl-core/tests/spawn_pipes.rs",
+        "role": "test",
+        "head": {
+          "blob": "106267fafab0b26d10df44c03b5fa3f14dd0eb1e",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/crates/stl-core/tests/spawn_pipes.rs"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "docs/PLUGINS.md",
+        "role": "specification",
+        "head": {
+          "blob": "58e02ff04f2d98535f8221b3843e9228a8f8185b",
+          "license": "MIT",
+          "url": "https://github.com/Yidhar/stellaris-launcher/blob/027aabfbeb2f70ac755e2bbbc4fdbd1cdd6e7410/docs/PLUGINS.md"
+        },
+        "stable": "same blob and license"
+      }
+    ]
+  },
+  {
+    "repository": "V2t-Nostalgia/OGAS",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "f26e319453d10a42984ea1e85dbefbd1aba68e4b",
+        "date": "2026-12-19T10:19:28Z",
+        "license": "GPL-3.0-only",
+        "licenseSource": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/LICENSE",
+        "licenseBlob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7"
+      },
+      "stable": {
+        "ref": "v0.6.1.00",
+        "commit": "f26e319453d10a42984ea1e85dbefbd1aba68e4b",
+        "date": "2026-12-19T10:19:28Z",
+        "license": "GPL-3.0-only",
+        "licenseSource": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/LICENSE",
+        "licenseBlob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "published": "2026-12-19T10:24:23Z",
+        "changedFiles": 0
+      }
+    },
+    "open": [
+      "https://github.com/V2t-Nostalgia/OGAS/issues/2",
+      "https://github.com/V2t-Nostalgia/OGAS/issues/1"
+    ],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": "LICENSES/CC-BY-SA-4.0.txt",
+        "role": "license",
+        "head": {
+          "blob": "835a6836b385fa068fdd625685548845cda60c2f",
+          "license": "CC-BY-SA-4.0",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/LICENSES/CC-BY-SA-4.0.txt"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "LICENSES/GPL-3.0-only.txt",
+        "role": "license",
+        "head": {
+          "blob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/LICENSES/GPL-3.0-only.txt"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "LICENSES/MIT.txt",
+        "role": "license",
+        "head": {
+          "blob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+          "license": "MIT",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/LICENSES/MIT.txt"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "NOTICE",
+        "role": "license",
+        "head": {
+          "blob": "a079f97fb5b78511f9a22a25ee81dc685f217cc2",
+          "license": "NOTICE",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/NOTICE"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "ORIGIN.md",
+        "role": "license",
+        "head": {
+          "blob": "c66f031fe70ac9930e725c2dd3edb38def59fc10",
+          "license": "CC-BY-SA-4.0",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/ORIGIN.md"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "f4dd0a221a7f6b52deffc8aea62af8e955107f0a",
+          "license": "CC-BY-SA-4.0",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/README.md"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "docs/releases/v0.6.0.md",
+        "role": "version",
+        "head": {
+          "blob": "229da4010b5443dc6ad870f1574b98b5f73aa0e7",
+          "license": "CC-BY-SA-4.0",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/docs/releases/v0.6.0.md"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "docs/releases/v0.6.1.00.md",
+        "role": "version",
+        "head": {
+          "blob": "b51033b0dc653a6b8a65c91e01217914b23689fb",
+          "license": "CC-BY-SA-4.0",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/docs/releases/v0.6.1.00.md"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "modules/galaxy_meeting/LICENSE",
+        "role": "license",
+        "head": {
+          "blob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+          "license": "MIT",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/modules/galaxy_meeting/LICENSE"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/core/conversation_store.py",
+        "role": "source",
+        "head": {
+          "blob": "4f4d752004af3ced781c572767c95840cc9707ba",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/core/conversation_store.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/harness/context_policy.py",
+        "role": "source",
+        "head": {
+          "blob": "ead71ef320a18b4ba1dab6135082010a580cb8c6",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/harness/context_policy.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/harness/intent_ledger.py",
+        "role": "source",
+        "head": {
+          "blob": "b2644db9a352453500c450d7d35e513c8bbbe6c2",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/harness/intent_ledger.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/harness/plans.py",
+        "role": "source",
+        "head": {
+          "blob": "228afbab1dc169f616fc9081d090f12993c2b91b",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/harness/plans.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/harness/tests/test_action_recovery.py",
+        "role": "test",
+        "head": {
+          "blob": "6dfa6e4b96a77561edcf0e93db3a98ced820f849",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/harness/tests/test_action_recovery.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/harness/tests/test_intent_ledger.py",
+        "role": "test",
+        "head": {
+          "blob": "5d2a713f09e1ea1d8680e2b3e3dadbde7842dda3",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/harness/tests/test_intent_ledger.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/automatic_turn.py",
+        "role": "source",
+        "head": {
+          "blob": "993c8ba49b92e83b7721511910c8ff0adc257386",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/automatic_turn.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/campaign_binding.py",
+        "role": "source",
+        "head": {
+          "blob": "bbc1d57647d68124530b7e98728d7b17b31fbacc",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/campaign_binding.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/desktop_managed.py",
+        "role": "source",
+        "head": {
+          "blob": "090ae5a22579fad51abb767c467a4de518ddb803",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/desktop_managed.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/intent_quotes.py",
+        "role": "source",
+        "head": {
+          "blob": "005888088561401e4e59a82659d303e154b6c762",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/intent_quotes.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/office_tasks.py",
+        "role": "source",
+        "head": {
+          "blob": "9cb4b4436cc97f7b582cc2d897fe52933cf5d60b",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/office_tasks.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/service.py",
+        "role": "source",
+        "head": {
+          "blob": "e7bfec3528c058d89d223f82e7e3cee7d6c8a6ad",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/service.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/session_policy.py",
+        "role": "source",
+        "head": {
+          "blob": "de66f04a39a90084111b9e6fd9b8a2f7216e5181",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/session_policy.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_automatic_live_quotes.py",
+        "role": "test",
+        "head": {
+          "blob": "1e4db959fc5aae9ee5979b59a883c2670a410a73",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_automatic_live_quotes.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_automatic_turn.py",
+        "role": "test",
+        "head": {
+          "blob": "68710df2f172356560ecab10f977285764c70669",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_automatic_turn.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_autonomy18.py",
+        "role": "test",
+        "head": {
+          "blob": "3c8cb29f6264038e24ff32de2fb31ed67f6dcf26",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_autonomy18.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_campaign_binding.py",
+        "role": "test",
+        "head": {
+          "blob": "e856e510f900fbc37fc4c689072cb9804449ab68",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_campaign_binding.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_desktop_managed.py",
+        "role": "test",
+        "head": {
+          "blob": "f73f4b1e0ed5b41b6102ed4a8512704cf41d0150",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_desktop_managed.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_event_quote_revalidation.py",
+        "role": "test",
+        "head": {
+          "blob": "8da1bd65d3588a9b793aea05c640135a3d39399e",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_event_quote_revalidation.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_intent_quotes.py",
+        "role": "test",
+        "head": {
+          "blob": "c9e53e4114c340fb256579c6940e65fb9058a8ee",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_intent_quotes.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_long_campaign.py",
+        "role": "test",
+        "head": {
+          "blob": "ca84fabe2e64563be1e0e85cf13dff54f9c84857",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_long_campaign.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_session_policy_fail_closed.py",
+        "role": "test",
+        "head": {
+          "blob": "315d80c929550604c21993483774b6431c54475c",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_session_policy_fail_closed.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_shared_live_reading.py",
+        "role": "test",
+        "head": {
+          "blob": "eea53e12339cb168eed0a969976df7cabe669f99",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_shared_live_reading.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/platform/tests/test_shared_plans.py",
+        "role": "test",
+        "head": {
+          "blob": "403d143dfd409136397a391b584379a5dc0f2989",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/platform/tests/test_shared_plans.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/action_registry.py",
+        "role": "source",
+        "head": {
+          "blob": "4ddfd6a36b14ab81081419248b132811249cd196",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/action_registry.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/broker.py",
+        "role": "source",
+        "head": {
+          "blob": "ed35ab31ce3dc96919957066df77e60cb6657da7",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/broker.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/construction_targets_t378.py",
+        "role": "source",
+        "head": {
+          "blob": "5923262e35a50fd499f90334ac08fe2fe213bd8e",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/governance_local_t378_targets.py",
+        "role": "source",
+        "head": {
+          "blob": "572d509b486c7753319c7b453a390dca5f8efe83",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/identity_actions_t378_targets.py",
+        "role": "source",
+        "head": {
+          "blob": "50c3fce54956feb007f358b59d1e75de4966332d",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/native_capabilities.py",
+        "role": "source",
+        "head": {
+          "blob": "3b1778b25c0392d88b5ac88a9f8796f191619984",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/native_capabilities.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/native_play.py",
+        "role": "source",
+        "head": {
+          "blob": "dffceda60fd4b53c93fc1ecd96598827ecea16c0",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/native_play.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/native_runtime.py",
+        "role": "source",
+        "head": {
+          "blob": "6e4c7a919158ba13142d85ee9b8e6815f68103e0",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/native_runtime.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/navigation_actions_t378_targets.py",
+        "role": "source",
+        "head": {
+          "blob": "39764265c299481b5fd60218f5506f7f089afc58",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/product_actions.py",
+        "role": "source",
+        "head": {
+          "blob": "e183d1a3c7ff7d273c7cd0fc1b1bca6e0049abe9",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/save_reconciliation.py",
+        "role": "source",
+        "head": {
+          "blob": "4e70ddfc15d4e2de6f85517f64174aa4090123bc",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/save_reconciliation.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/tests/test_action_registry.py",
+        "role": "test",
+        "head": {
+          "blob": "99798ad10047132317137b854b15834b2269f2cf",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/tests/test_action_registry.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/tests/test_native_reconciliation.py",
+        "role": "test",
+        "head": {
+          "blob": "d80bac4aa65712599f25cea2395fe15a04f8d476",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/tests/test_native_reconciliation.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/tests/test_native_runtime_layout.py",
+        "role": "test",
+        "head": {
+          "blob": "0246ed21d0486347a22a0bfcbea907ac34ba6f9b",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/tests/test_native_runtime_layout.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/tests/test_native_runtime_pause_control.py",
+        "role": "test",
+        "head": {
+          "blob": "d7a201489d87025a68750952fa6bafee321442b2",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/tests/test_native_runtime_pause_control.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/tests/test_player_action_cost_quotes.py",
+        "role": "test",
+        "head": {
+          "blob": "b816547cbfa358b6467f4a4ba47081f708f925a2",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/tests/test_player_action_cost_quotes.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/tests/test_product_actions.py",
+        "role": "test",
+        "head": {
+          "blob": "151e7955026c534e576c255084479ae69301df38",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/tests/test_product_actions.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/tests/test_windows_department.py",
+        "role": "test",
+        "head": {
+          "blob": "d771e89af26e343dfe94870d65036f105d154eea",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/tests/test_windows_department.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/execution/windows_department.py",
+        "role": "source",
+        "head": {
+          "blob": "3835ae60c12a30e34b1ce2f549502bdc9c36aee5",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/windows_department.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/state/campaign_routes.py",
+        "role": "source",
+        "head": {
+          "blob": "6ff76dc0e225068ae3451f173967112b6905e2f2",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/state/campaign_routes.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "src/iag/stellaris/state/construction_queues.py",
+        "role": "source",
+        "head": {
+          "blob": "270066a302403c469112a926ccc5ebb9acf2dd63",
+          "license": "GPL-3.0-only",
+          "url": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/state/construction_queues.py"
+        },
+        "stable": "same blob and license"
+      }
+    ]
+  },
+  {
+    "repository": "gitmaan/stellaris-companion",
+    "refs": {
+      "head": {
+        "commit": "25fd4a03af2c3fc42d00bb7c50285009cbdb22cc",
+        "date": "2026-12-26T05:50:54Z",
+        "ref": "main",
+        "license": "MIT",
+        "licenseSource": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/LICENSE",
+        "licenseBlob": "12b51cf93bbd54fa418976babfa170bcbfd6e480"
+      },
+      "stable": {
+        "ref": "v1.3.0",
+        "commit": "698a08bf2cddd25cf54711223a42c5e2544b6eae",
+        "date": "2026-12-18T13:48:54Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/LICENSE",
+        "licenseBlob": "12b51cf93bbd54fa418976babfa170bcbfd6e480",
+        "published": "2026-12-18T14:20:35Z",
+        "changedFiles": 252
+      }
+    },
+    "open": [
+      "https://github.com/gitmaan/stellaris-companion/pull/228",
+      "https://github.com/gitmaan/stellaris-companion/pull/226",
+      "https://github.com/gitmaan/stellaris-companion/pull/225",
+      "https://github.com/gitmaan/stellaris-companion/pull/224",
+      "https://github.com/gitmaan/stellaris-companion/pull/223",
+      "https://github.com/gitmaan/stellaris-companion/pull/222",
+      "https://github.com/gitmaan/stellaris-companion/pull/221",
+      "https://github.com/gitmaan/stellaris-companion/issues/175"
+    ],
+    "patches": [
+      {
+        "number": 223,
+        "repository": "gitmaan/stellaris-companion",
+        "commit": "4df5ff706abc86bbf3a5c74cc4ea037fbf3f7e83",
+        "date": "2026-12-26T02:54:51Z",
+        "license": "MIT License",
+        "licenseBlob": "12b51cf93bbd54fa418976babfa170bcbfd6e480",
+        "paths": [
+          "backend/core/briefing_reuse.py",
+          "backend/core/ingestion.py",
+          "tests/test_briefing_reuse.py",
+          "tests/test_ingestion_reliability.py"
+        ]
+      },
+      {
+        "number": 226,
+        "repository": "gitmaan/stellaris-companion",
+        "commit": "90abdd5b191f5d0e05dcd22d39093d7ca88f6d3d",
+        "date": "2026-12-26T05:55:40Z",
+        "license": "MIT License",
+        "licenseBlob": "12b51cf93bbd54fa418976babfa170bcbfd6e480",
+        "paths": [
+          "backend/core/events.py",
+          "backend/core/signals.py",
+          "backend/core/snapshot_reader.py",
+          "patches/audits/4.6.2.md",
+          "stellaris_save_extractor/colony_resolver.py",
+          "stellaris_save_extractor/diplomacy.py",
+          "stellaris_save_extractor/fleet_classification.py",
+          "stellaris_save_extractor/ideology.py",
+          "tests/test_fleet_classification.py",
+          "tests/test_ideology.py",
+          "tests/test_known_empires.py",
+          "tests/test_occupied_colonies.py"
+        ]
+      }
+    ],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "2da2232a305cd13771e1bb9134a295aa7306c221",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/README.md"
+        },
+        "stable": {
+          "blob": "14d5fd707a7da8b40db9e9554b871364d106793e",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/README.md"
+        }
+      },
+      {
+        "path": "backend/core/briefing_reuse.py",
+        "role": "source",
+        "head": {
+          "blob": "dc268b22171ee180db728eb532728002ca87435c",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/backend/core/briefing_reuse.py"
+        }
+      },
+      {
+        "path": "backend/core/chronicle_store.py",
+        "role": "source",
+        "head": {
+          "blob": "ea3f17af97617c3dfae20aafb895199bc4c29aee",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/backend/core/chronicle_store.py"
+        },
+        "stable": {
+          "blob": "1b97815ef463486890f62df0659cee18c996009e",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/backend/core/chronicle_store.py"
+        }
+      },
+      {
+        "path": "backend/core/database.py",
+        "role": "source",
+        "head": {
+          "blob": "5f38efcacf022fcfad0400aa0ac6dd41f9bfd263",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/backend/core/database.py"
+        },
+        "stable": {
+          "blob": "bb3b88525c2117ee444bf852708681027961a5ee",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/backend/core/database.py"
+        }
+      },
+      {
+        "path": "backend/core/events.py",
+        "role": "source",
+        "head": {
+          "blob": "79c36ae865116a16b702bdd15d2fe7d71f0cf62d",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/backend/core/events.py"
+        },
+        "stable": {
+          "blob": "576036e8262ae7309a7f2a5edb202aa0c9b01945",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/backend/core/events.py"
+        }
+      },
+      {
+        "path": "backend/core/history.py",
+        "role": "source",
+        "head": {
+          "blob": "894b5586910767e4d76d019cf75b1f8f0bf581bc",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/backend/core/history.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "backend/core/ingestion.py",
+        "role": "source",
+        "head": {
+          "blob": "be264584f8ed80bdd5dd29c26771b98e494998f3",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/backend/core/ingestion.py"
+        },
+        "stable": {
+          "blob": "ae4c37186874bdfe25c8765cf9ab0e8081cb02bb",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/backend/core/ingestion.py"
+        }
+      },
+      {
+        "path": "backend/core/snapshot_reader.py",
+        "role": "source",
+        "head": {
+          "blob": "2234304afd20ab0503eeed1667bf56cc56ca5896",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/backend/core/snapshot_reader.py"
+        },
+        "stable": {
+          "blob": "8c406c86c80656bf2f66cca5a46044a1cb8b7b8f",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/backend/core/snapshot_reader.py"
+        }
+      },
+      {
+        "path": "stellaris_save_extractor/briefing.py",
+        "role": "source",
+        "head": {
+          "blob": "1170d72087bd9780d192aeec40612932ed27a2f5",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/stellaris_save_extractor/briefing.py"
+        },
+        "stable": {
+          "blob": "1b74f0d36104f6f3152343f4ead280a9d36824f0",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/stellaris_save_extractor/briefing.py"
+        }
+      },
+      {
+        "path": "stellaris_save_extractor/colony_resolver.py",
+        "role": "source",
+        "head": {
+          "blob": "e42f6b0b3317b7f1583fbd5458ffa7d50b8e12fe",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/stellaris_save_extractor/colony_resolver.py"
+        },
+        "stable": {
+          "blob": "1e7f1d91c5193715be877b1708d19f49ef9aeaf7",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/stellaris_save_extractor/colony_resolver.py"
+        }
+      },
+      {
+        "path": "stellaris_save_extractor/geography.py",
+        "role": "source",
+        "head": {
+          "blob": "f849c55e5f76f4d193b114b8eed2e97665250da1",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/stellaris_save_extractor/geography.py"
+        },
+        "stable": {
+          "blob": "37392ea10c431afab14156e48fa9f33c4423d90b",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/stellaris_save_extractor/geography.py"
+        }
+      },
+      {
+        "path": "stellaris_save_extractor/player.py",
+        "role": "source",
+        "head": {
+          "blob": "18e757f0ea885499cd87ac0447fa7faca514b3ce",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/stellaris_save_extractor/player.py"
+        },
+        "stable": {
+          "blob": "32c49f3dd897ff6ede56c78a9b4e21a3a3619dc7",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/stellaris_save_extractor/player.py"
+        }
+      },
+      {
+        "path": "tests/test_campaign_history.py",
+        "role": "test",
+        "head": {
+          "blob": "0e321b6d833a9b6a97aaa86588fa79d9b626bba8",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/tests/test_campaign_history.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "tests/test_ingestion_reliability.py",
+        "role": "test",
+        "head": {
+          "blob": "2330035a2f2e12485ff5ff3e6d6f9d09d86a7ff1",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/tests/test_ingestion_reliability.py"
+        },
+        "stable": {
+          "blob": "0a0b27626190abf1d9e8498fa0e5ca96d119140e",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/tests/test_ingestion_reliability.py"
+        }
+      },
+      {
+        "path": "tests/test_model_briefing.py",
+        "role": "test",
+        "head": {
+          "blob": "bb7aed53b7038841d6325ac6e8c6b4c70c0f7ce0",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/tests/test_model_briefing.py"
+        },
+        "stable": {
+          "blob": "5261d17fd914178a14fc5e81736d81904e049311",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/tests/test_model_briefing.py"
+        }
+      },
+      {
+        "path": "tests/test_parser_mcp_history_integrity.py",
+        "role": "test",
+        "head": {
+          "blob": "1bcd62a1c5854fcd7e21e4d50e2ffbe948556759",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/tests/test_parser_mcp_history_integrity.py"
+        },
+        "stable": {
+          "blob": "d41f2ad098afceb64b4d91b5aceb8ce2cc62f1f2",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/tests/test_parser_mcp_history_integrity.py"
+        }
+      },
+      {
+        "path": "tests/test_player.py",
+        "role": "test",
+        "head": {
+          "blob": "850e1635a25cf4aa64f13ba41f8856556bcb15f9",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/tests/test_player.py"
+        },
+        "stable": {
+          "blob": "52512aec144479ac7cd76074788a423a68c7c7a2",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/698a08bf2cddd25cf54711223a42c5e2544b6eae/tests/test_player.py"
+        }
+      },
+      {
+        "path": "tests/test_player_selection.py",
+        "role": "test",
+        "head": {
+          "blob": "1f89d0b427b685cd713debcdd1cd2c0777e700fd",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/tests/test_player_selection.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "tests/test_snapshot_dedupe.py",
+        "role": "test",
+        "head": {
+          "blob": "3a095a5a3a53334a54bfa94795d4ba2e5b45fd8d",
+          "license": "MIT",
+          "url": "https://github.com/gitmaan/stellaris-companion/blob/25fd4a03af2c3fc42d00bb7c50285009cbdb22cc/tests/test_snapshot_dedupe.py"
+        },
+        "stable": "same blob and license"
+      }
+    ]
+  },
+  {
+    "repository": "epsilonH-eps/stellaris-agent",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "b53d450147f48740c8110a163a8ceafdda8bcaf1",
+        "date": "2026-11-01T10:27:19Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/LICENSE",
+        "licenseBlob": "155bc8a7c6f9c77c0aec3ad0a6c93b10f796e814"
+      },
+      "tag": {
+        "ref": "v1.0.0-pre-v2",
+        "commit": "9bd13f73148aa6e539c5d3d8b3735bef89276934",
+        "date": "2026-10-30T08:14:53Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/epsilonH-eps/stellaris-agent/blob/9bd13f73148aa6e539c5d3d8b3735bef89276934/LICENSE",
+        "licenseBlob": "155bc8a7c6f9c77c0aec3ad0a6c93b10f796e814",
+        "changedFiles": 130
+      }
+    },
+    "open": [],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "7f52fa93f4f69117f66433fcc5063d526d5dd769",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/README.md"
+        },
+        "tag": {
+          "blob": "0d013ef3b988470ee079079754c2ba928d2e6760",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/9bd13f73148aa6e539c5d3d8b3735bef89276934/README.md"
+        }
+      },
+      {
+        "path": "agent/lib/ai/dsh.mjs",
+        "role": "source",
+        "head": {
+          "blob": "16b1fed29c9f8dca622dcd89c05b5d61f361c8db",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/agent/lib/ai/dsh.mjs"
+        }
+      },
+      {
+        "path": "agent/lib/executor.mjs",
+        "role": "source",
+        "head": {
+          "blob": "ced413f899cc8b6e2c1733eb749a0d1ecf3932fa",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/agent/lib/executor.mjs"
+        }
+      },
+      {
+        "path": "agent/lib/failures.mjs",
+        "role": "source",
+        "head": {
+          "blob": "6f62fd6418e458893d52f61b76f2545a9d7a5763",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/agent/lib/failures.mjs"
+        }
+      },
+      {
+        "path": "agent/lib/main-sessions.mjs",
+        "role": "source",
+        "head": {
+          "blob": "9a3644b8c97f150073783a39961909d3cb819f71",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/agent/lib/main-sessions.mjs"
+        }
+      },
+      {
+        "path": "agent/lib/orchestrator.mjs",
+        "role": "source",
+        "head": {
+          "blob": "0e6c40e8d2a9d51cb93d3e4a326c3b73077858c3",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/agent/lib/orchestrator.mjs"
+        },
+        "tag": {
+          "blob": "a97c90ea12b3c594f1b1344025710f1de8bd0342",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/9bd13f73148aa6e539c5d3d8b3735bef89276934/agent/lib/orchestrator.mjs"
+        }
+      },
+      {
+        "path": "agent/native/LICENSE-stellaris-mcp",
+        "role": "license",
+        "head": {
+          "blob": "71d91d118b350abd5c80428d14e55827bff3abe0",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/agent/native/LICENSE-stellaris-mcp"
+        },
+        "tag": "same blob and license"
+      },
+      {
+        "path": "agent/native/NOTICE.md",
+        "role": "license",
+        "head": {
+          "blob": "ce17bd05dc9a1e7dbf58086aeeb29f8804ebec1a",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/agent/native/NOTICE.md"
+        },
+        "tag": {
+          "blob": "867e8777a59b900532894183c7caed41dfaa4dc5",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/9bd13f73148aa6e539c5d3d8b3735bef89276934/agent/native/NOTICE.md"
+        }
+      },
+      {
+        "path": "test/concurrency.test.mjs",
+        "role": "test",
+        "head": {
+          "blob": "3c4c5e074f94158194cded1d8e8f1c9d32871fb3",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/test/concurrency.test.mjs"
+        }
+      },
+      {
+        "path": "test/dsh-backend.test.mjs",
+        "role": "test",
+        "head": {
+          "blob": "8d0ba4aa9e304ceb5db2a4e486cba65ff1321bac",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/test/dsh-backend.test.mjs"
+        }
+      },
+      {
+        "path": "test/dsh-plugin-runtime.test.mjs",
+        "role": "test",
+        "head": {
+          "blob": "1774589c11d170305e975c739d6b94c454318a53",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/test/dsh-plugin-runtime.test.mjs"
+        }
+      },
+      {
+        "path": "test/executor.test.mjs",
+        "role": "test",
+        "head": {
+          "blob": "c2c68352dd10a33d12ac72aa887fe9b3fc736fa5",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/test/executor.test.mjs"
+        }
+      },
+      {
+        "path": "test/failures.test.mjs",
+        "role": "test",
+        "head": {
+          "blob": "a27195887e4c064d4c5d6786c97f2197dbc5fe7d",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/test/failures.test.mjs"
+        }
+      },
+      {
+        "path": "test/main-sessions.test.mjs",
+        "role": "test",
+        "head": {
+          "blob": "baca0a355d27e8d1137bc596c5217e426eeb985d",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/test/main-sessions.test.mjs"
+        }
+      },
+      {
+        "path": "test/orchestrator.test.mjs",
+        "role": "test",
+        "head": {
+          "blob": "923bb4f853101cbaebebe6cafda09081e9e172cc",
+          "license": "MIT",
+          "url": "https://github.com/epsilonH-eps/stellaris-agent/blob/b53d450147f48740c8110a163a8ceafdda8bcaf1/test/orchestrator.test.mjs"
+        }
+      }
+    ]
+  },
+  {
+    "repository": "Austin6868/stellaris-mcp",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "8c6f2f40727a204f079ff6a3af01f7e0f6212122",
+        "date": "2026-12-24T21:56:31Z",
+        "license": "No repository license"
+      }
+    },
+    "open": [],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": ".claude/skills/stellaris-minister/scripts/tick_lib.py",
+        "role": "source",
+        "head": {
+          "blob": "6cfe0073870dac0b71e3abe5de95a58428aa2f0e",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/.claude/skills/stellaris-minister/scripts/tick_lib.py"
+        }
+      },
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "9df0724800f90abece3289cc5c88212ddd17f6bc",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/README.md"
+        }
+      },
+      {
+        "path": "mcp_server/stellaris_mcp/actions_government.py",
+        "role": "source",
+        "head": {
+          "blob": "a4066aa28f2cdbc64a4dcae0b0e428f47527a890",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/mcp_server/stellaris_mcp/actions_government.py"
+        }
+      },
+      {
+        "path": "mcp_server/stellaris_mcp/actions_plans.py",
+        "role": "source",
+        "head": {
+          "blob": "3110e1c6d19f0624a9485a90a6ace9afad2228c5",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/mcp_server/stellaris_mcp/actions_plans.py"
+        }
+      },
+      {
+        "path": "mcp_server/stellaris_mcp/actions_registry.py",
+        "role": "source",
+        "head": {
+          "blob": "e2c02551b6758e8b92260e90a5dcc469457fa76b",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/mcp_server/stellaris_mcp/actions_registry.py"
+        }
+      },
+      {
+        "path": "mcp_server/stellaris_mcp/actions_reports.py",
+        "role": "source",
+        "head": {
+          "blob": "dfd87647885357cb90e1fe984c49e8bba776d66e",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/mcp_server/stellaris_mcp/actions_reports.py"
+        }
+      },
+      {
+        "path": "mcp_server/stellaris_mcp/server.py",
+        "role": "source",
+        "head": {
+          "blob": "24e9cebbd2507bd107d7a098ec95fc6855272c83",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/mcp_server/stellaris_mcp/server.py"
+        }
+      },
+      {
+        "path": "mcp_server/stellaris_mcp/watchlist.py",
+        "role": "source",
+        "head": {
+          "blob": "8769ed6ee0cd61d43a230b313df1b94243224fb8",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/mcp_server/stellaris_mcp/watchlist.py"
+        }
+      },
+      {
+        "path": "tests/unit/test_agenda_reminder.py",
+        "role": "test",
+        "head": {
+          "blob": "3fd4dbfa61af099b70c0d82b230e4621aa29d827",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/tests/unit/test_agenda_reminder.py"
+        }
+      },
+      {
+        "path": "tests/unit/test_minister_gaps_2364.py",
+        "role": "test",
+        "head": {
+          "blob": "4cce0c7e53f70f3fe7cbf6d6b72faae7cb9c369d",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/tests/unit/test_minister_gaps_2364.py"
+        }
+      },
+      {
+        "path": "tests/unit/test_minister_gaps_2476.py",
+        "role": "test",
+        "head": {
+          "blob": "ed0d3537a1b13b4c710f7b248f8bbaa08188eade",
+          "license": "No repository license",
+          "url": "https://github.com/Austin6868/stellaris-mcp/blob/8c6f2f40727a204f079ff6a3af01f7e0f6212122/tests/unit/test_minister_gaps_2476.py"
+        }
+      }
+    ]
+  },
+  {
+    "repository": "qewewDA/stellar-ai-helm",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "fc6c3aa06fc69260d01ff0af976f92dc8d74aa04",
+        "date": "2026-11-15T06:30:52Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/LICENSE",
+        "licenseBlob": "66cd239ebe0a84c9f5a85df2dffcc09b51382180"
+      }
+    },
+    "open": [],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "4689c37c618142c7d66b0fd3dfc94777859c393b",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/README.md"
+        }
+      },
+      {
+        "path": "docs/validation.md",
+        "role": "specification",
+        "head": {
+          "blob": "029806a8befb9bea554a7b430a33a16a38e33368",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/docs/validation.md"
+        }
+      },
+      {
+        "path": "presets/deepseek-harness/bundle/persona-prefix.md",
+        "role": "specification",
+        "head": {
+          "blob": "f47a2db4ea8ce225a3f96d4a41db5e850fcda54d",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/presets/deepseek-harness/bundle/persona-prefix.md"
+        }
+      },
+      {
+        "path": "src/stellaris_autopilot/action_context.py",
+        "role": "source",
+        "head": {
+          "blob": "400eab30a1680bc2b74f326e4d261f75c314b36e",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/src/stellaris_autopilot/action_context.py"
+        }
+      },
+      {
+        "path": "src/stellaris_autopilot/deferred_verification.py",
+        "role": "source",
+        "head": {
+          "blob": "b4aef6f0431278d116d750fbe080a9b46d8be139",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/src/stellaris_autopilot/deferred_verification.py"
+        }
+      },
+      {
+        "path": "src/stellaris_autopilot/direct_orders.py",
+        "role": "source",
+        "head": {
+          "blob": "5675d95e52695274c7cc6f09d19cc2cfdf31ce55",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/src/stellaris_autopilot/direct_orders.py"
+        }
+      },
+      {
+        "path": "src/stellaris_autopilot/task_store.py",
+        "role": "source",
+        "head": {
+          "blob": "3fa5b5121112e075b490ceeee11b7e064619c302",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/src/stellaris_autopilot/task_store.py"
+        }
+      },
+      {
+        "path": "tests/test_action_context.py",
+        "role": "test",
+        "head": {
+          "blob": "976699a384fac427a1cc8ca146166c17bc6727c9",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/tests/test_action_context.py"
+        }
+      },
+      {
+        "path": "tests/test_deferred_verification.py",
+        "role": "test",
+        "head": {
+          "blob": "c94f9dc89cf0ab81c64c3d7acc1634143232b814",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/tests/test_deferred_verification.py"
+        }
+      },
+      {
+        "path": "tests/test_direct_orders.py",
+        "role": "test",
+        "head": {
+          "blob": "b892adfdacf5100c159bb1329135714ce0a3f903",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/tests/test_direct_orders.py"
+        }
+      },
+      {
+        "path": "tests/test_task_store.py",
+        "role": "test",
+        "head": {
+          "blob": "813a54c7d9a31534f94f2341674512054410e617",
+          "license": "MIT",
+          "url": "https://github.com/qewewDA/stellar-ai-helm/blob/fc6c3aa06fc69260d01ff0af976f92dc8d74aa04/tests/test_task_store.py"
+        }
+      }
+    ]
+  },
+  {
+    "repository": "Dfintz/Stellaris_Overmind",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "7b28c585202e8c25c8fb3e9b3e7bd53e73028c00",
+        "date": "2026-08-10T15:54:06Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/LICENSE",
+        "licenseBlob": "84ccc7c0bed8756c0a5f3d02be2ec4f2deb65349"
+      },
+      "stable": {
+        "ref": "v4.4.6",
+        "commit": "7b28c585202e8c25c8fb3e9b3e7bd53e73028c00",
+        "date": "2026-08-10T15:54:06Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/LICENSE",
+        "licenseBlob": "84ccc7c0bed8756c0a5f3d02be2ec4f2deb65349",
+        "published": "2026-08-10T16:27:29Z",
+        "changedFiles": 0
+      }
+    },
+    "open": [
+      "https://github.com/Dfintz/Stellaris_Overmind/pull/11",
+      "https://github.com/Dfintz/Stellaris_Overmind/pull/10"
+    ],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": "CREDITS.md",
+        "role": "license",
+        "head": {
+          "blob": "5a08570c8af06dc15a00d4bddcb181b2c708b35d",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/CREDITS.md"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "14e466b3e8147314123204a85c97d3c745630dd7",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/README.md"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "engine/bridge.py",
+        "role": "source",
+        "head": {
+          "blob": "e88515af16b4e2386f083944b4c92063019f8d53",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/engine/bridge.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "engine/decision_engine.py",
+        "role": "source",
+        "head": {
+          "blob": "35b2cf9a5297436a6e0cc70825b37195111d19df",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/engine/decision_engine.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "engine/game_loop.py",
+        "role": "source",
+        "head": {
+          "blob": "04e4170964bb54514c0211d5f1aefd330871c251",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/engine/game_loop.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "engine/strategic_planner.py",
+        "role": "source",
+        "head": {
+          "blob": "32cf4ca381a36ec6457bbddd35334232bad867c7",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/engine/strategic_planner.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "tests/test_bridge.py",
+        "role": "test",
+        "head": {
+          "blob": "ce9b4950e59b7f5f9d6f219c307d69f32f036a53",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/tests/test_bridge.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "tests/test_decision_engine.py",
+        "role": "test",
+        "head": {
+          "blob": "6a4c4469911f3d3bcb414a70f419c3e10c2b0fb6",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/tests/test_decision_engine.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "tests/test_game_loop.py",
+        "role": "test",
+        "head": {
+          "blob": "4718593d40bce5d208dc67a189b5b878e0c8f165",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/tests/test_game_loop.py"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "tests/test_strategic_planner.py",
+        "role": "test",
+        "head": {
+          "blob": "9347a7d064c0b7477706b303527f5b4c39c86fb9",
+          "license": "MIT",
+          "url": "https://github.com/Dfintz/Stellaris_Overmind/blob/7b28c585202e8c25c8fb3e9b3e7bd53e73028c00/tests/test_strategic_planner.py"
+        },
+        "stable": "same blob and license"
+      }
+    ]
+  },
+  {
+    "repository": "Metayyt/stellaris-council",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "57c19e863fae98d8db59ac1f63e93e8fbae89ba6",
+        "date": "2026-12-25T18:07:42Z",
+        "license": "MIT + NO CLAUDE Addendum",
+        "licenseSource": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/LICENSE",
+        "licenseBlob": "a8aceb2496195758307e6d8533818345173a78a3"
+      }
+    },
+    "open": [
+      "https://github.com/Metayyt/stellaris-council/issues/3",
+      "https://github.com/Metayyt/stellaris-council/issues/2",
+      "https://github.com/Metayyt/stellaris-council/issues/1"
+    ],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "12218f947beba2fb43ce0a487b7f2c90047080ef",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/README.md"
+        }
+      },
+      {
+        "path": "native/fast_parser/stellaris_fastparse.cpp",
+        "role": "source",
+        "head": {
+          "blob": "494670769a58110b9843bd98bec7ad3175c80ce0",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/native/fast_parser/stellaris_fastparse.cpp"
+        }
+      },
+      {
+        "path": "native/macos_bridge/stellaris_bridge.mm",
+        "role": "source",
+        "head": {
+          "blob": "4dd1da310bbdeb58cb227aab20e007951d959543",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/native/macos_bridge/stellaris_bridge.mm"
+        }
+      },
+      {
+        "path": "src/stellaris_council/fog_of_war.py",
+        "role": "source",
+        "head": {
+          "blob": "f18521f7c098d6a7a92343b9e2f0208652b4a873",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/src/stellaris_council/fog_of_war.py"
+        }
+      },
+      {
+        "path": "src/stellaris_council/native_bridge.py",
+        "role": "source",
+        "head": {
+          "blob": "bfe463ff9c200bde8ef0f0fe5e07918755cd0dc0",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/src/stellaris_council/native_bridge.py"
+        }
+      },
+      {
+        "path": "src/stellaris_council/save_adapter.py",
+        "role": "source",
+        "head": {
+          "blob": "ebc6463792a24e53af5c659ea20735f692b446f8",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/src/stellaris_council/save_adapter.py"
+        }
+      },
+      {
+        "path": "tests/test_bridge.py",
+        "role": "test",
+        "head": {
+          "blob": "8929cb6f46e9a8394adf3558496720091b57ab7b",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/tests/test_bridge.py"
+        }
+      },
+      {
+        "path": "tests/test_extensions.py",
+        "role": "test",
+        "head": {
+          "blob": "9abe6f954b907c12ecda53a423ab8c8887738f5b",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/tests/test_extensions.py"
+        }
+      },
+      {
+        "path": "tests/test_save_adapter.py",
+        "role": "test",
+        "head": {
+          "blob": "129e50a9d3c69a790268149ce1540c2014f976ec",
+          "license": "MIT + NO CLAUDE Addendum",
+          "url": "https://github.com/Metayyt/stellaris-council/blob/57c19e863fae98d8db59ac1f63e93e8fbae89ba6/tests/test_save_adapter.py"
+        }
+      }
+    ]
+  },
+  {
+    "repository": "kissginaa/SLLM-Stellaris-Missive-",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "6c13f5f02b4a512e4d69b6d4711328eada3f3ad8",
+        "date": "2026-11-10T12:36:11Z",
+        "license": "GPL-3.0",
+        "licenseSource": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/LICENSE",
+        "licenseBlob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7"
+      },
+      "stable": {
+        "ref": "sllm_app_installer_10-2",
+        "commit": "0a1f9cdefac2c31072edfa43d7cf955f2a1256d1",
+        "date": "2026-10-21T14:50:17Z",
+        "license": "GPL-3.0",
+        "licenseSource": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/0a1f9cdefac2c31072edfa43d7cf955f2a1256d1/LICENSE",
+        "licenseBlob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "published": "2026-10-22T13:11:49Z",
+        "changedFiles": 1335
+      }
+    },
+    "open": [
+      "https://github.com/kissginaa/SLLM-Stellaris-Missive-/issues/1"
+    ],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "08aac9115c0a47bfc27802f761500e5ae3e34c0a",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/README.md"
+        },
+        "stable": {
+          "blob": "c8246869af3a3d31109a1446594ddac59e8bf87a",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/0a1f9cdefac2c31072edfa43d7cf955f2a1256d1/README.md"
+        }
+      },
+      {
+        "path": "payload/app/src/chat-history.ts",
+        "role": "source",
+        "head": {
+          "blob": "1c1430e20863678910511c366178fba655a36642",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/chat-history.ts"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "payload/app/src/deals-check.ts",
+        "role": "test",
+        "head": {
+          "blob": "92ed31574d335e6c02ef80cdb1bacc052ec56da2",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/deals-check.ts"
+        }
+      },
+      {
+        "path": "payload/app/src/deals.ts",
+        "role": "source",
+        "head": {
+          "blob": "54d46fe5d3766654d234362e21cac5892ca830c5",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/deals.ts"
+        }
+      },
+      {
+        "path": "payload/app/src/effect-verification.ts",
+        "role": "source",
+        "head": {
+          "blob": "6ee1d9c30e2dd33cf7124b45520f66b938c4fac7",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/effect-verification.ts"
+        },
+        "stable": "same blob and license"
+      },
+      {
+        "path": "payload/app/src/gov-pledges.ts",
+        "role": "source",
+        "head": {
+          "blob": "f485e595f9d351e3cb997fb210b6be751756e21c",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/gov-pledges.ts"
+        }
+      },
+      {
+        "path": "payload/app/src/govmemory.ts",
+        "role": "source",
+        "head": {
+          "blob": "73e0d5e36ed03bf81482c367cc1e90e7834705b4",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/govmemory.ts"
+        },
+        "stable": {
+          "blob": "cb3ddd8130a108a398839956549bb7a5540223b3",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/0a1f9cdefac2c31072edfa43d7cf955f2a1256d1/payload/app/src/govmemory.ts"
+        }
+      },
+      {
+        "path": "payload/app/src/relations.ts",
+        "role": "source",
+        "head": {
+          "blob": "bf3b5d1389e8f3dfd69de74b4e98ed59d78f300b",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/relations.ts"
+        }
+      },
+      {
+        "path": "payload/app/src/selftest-plans.ts",
+        "role": "test",
+        "head": {
+          "blob": "912daeb72eae9fae883a0d8f46183f8b84d0061f",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/selftest-plans.ts"
+        }
+      },
+      {
+        "path": "payload/app/src/selftest.ts",
+        "role": "test",
+        "head": {
+          "blob": "fea27b78e91adc139a74d9d425b5b908e8a23767",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/6c13f5f02b4a512e4d69b6d4711328eada3f3ad8/payload/app/src/selftest.ts"
+        },
+        "stable": {
+          "blob": "3168f8929c38908eb115c65ed844f65a0ed2a3cb",
+          "license": "GPL-3.0",
+          "url": "https://github.com/kissginaa/SLLM-Stellaris-Missive-/blob/0a1f9cdefac2c31072edfa43d7cf955f2a1256d1/payload/app/src/selftest.ts"
+        }
+      }
+    ]
+  },
+  {
+    "repository": "3v4d3/GalacticConclave",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "9a9717fafe4838ef5a895f0282a7e3a8586a0aa6",
+        "date": "2026-03-29T05:38:19Z",
+        "license": "MIT",
+        "licenseSource": "https://github.com/3v4d3/GalacticConclave/blob/9a9717fafe4838ef5a895f0282a7e3a8586a0aa6/LICENSE",
+        "licenseBlob": "a962bf722373d2f8eaf2bd283fd12ad5a6ed8e93"
+      },
+      "stable": {
+        "ref": "stable",
+        "commit": "3739531d3ce6a04256e2493bbe35fe9ecda85fe6",
+        "date": "2026-03-29T04:26:08Z",
+        "license": "No repository license",
+        "published": "2026-03-29T04:28:56Z",
+        "changedFiles": 2
+      }
+    },
+    "open": [],
+    "patches": [],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "5c368ffcb52908a9194f60411fdd044f3f73b6d1",
+          "license": "MIT",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/9a9717fafe4838ef5a895f0282a7e3a8586a0aa6/README.md"
+        },
+        "stable": {
+          "blob": "73719b93bd450a4fb11ff1709839e468a3785642",
+          "license": "No repository license",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/3739531d3ce6a04256e2493bbe35fe9ecda85fe6/README.md"
+        }
+      },
+      {
+        "path": "game_io.py",
+        "role": "source",
+        "head": {
+          "blob": "80d31266974e4a09c7f0362c8cd6d7606aef757b",
+          "license": "MIT",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/9a9717fafe4838ef5a895f0282a7e3a8586a0aa6/game_io.py"
+        },
+        "stable": {
+          "blob": "80d31266974e4a09c7f0362c8cd6d7606aef757b",
+          "license": "No repository license",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/3739531d3ce6a04256e2493bbe35fe9ecda85fe6/game_io.py"
+        }
+      },
+      {
+        "path": "llm_client.py",
+        "role": "source",
+        "head": {
+          "blob": "4b9ffe6e52fe1425dde704b015d748eb09b10c43",
+          "license": "MIT",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/9a9717fafe4838ef5a895f0282a7e3a8586a0aa6/llm_client.py"
+        },
+        "stable": {
+          "blob": "4b9ffe6e52fe1425dde704b015d748eb09b10c43",
+          "license": "No repository license",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/3739531d3ce6a04256e2493bbe35fe9ecda85fe6/llm_client.py"
+        }
+      },
+      {
+        "path": "main.py",
+        "role": "source",
+        "head": {
+          "blob": "c24a24a0091334d9b4f664ca1832331d39e0e726",
+          "license": "MIT",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/9a9717fafe4838ef5a895f0282a7e3a8586a0aa6/main.py"
+        },
+        "stable": {
+          "blob": "c24a24a0091334d9b4f664ca1832331d39e0e726",
+          "license": "No repository license",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/3739531d3ce6a04256e2493bbe35fe9ecda85fe6/main.py"
+        }
+      },
+      {
+        "path": "prompts.py",
+        "role": "source",
+        "head": {
+          "blob": "3d6cbf2eff3a2f0f061a0f135792e032ee4faad3",
+          "license": "MIT",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/9a9717fafe4838ef5a895f0282a7e3a8586a0aa6/prompts.py"
+        },
+        "stable": {
+          "blob": "3d6cbf2eff3a2f0f061a0f135792e032ee4faad3",
+          "license": "No repository license",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/3739531d3ce6a04256e2493bbe35fe9ecda85fe6/prompts.py"
+        }
+      },
+      {
+        "path": "save_parser.py",
+        "role": "source",
+        "head": {
+          "blob": "f4abe8b06e971dc68ed8cb5a9d9700b9345329b1",
+          "license": "MIT",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/9a9717fafe4838ef5a895f0282a7e3a8586a0aa6/save_parser.py"
+        },
+        "stable": {
+          "blob": "f4abe8b06e971dc68ed8cb5a9d9700b9345329b1",
+          "license": "No repository license",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/3739531d3ce6a04256e2493bbe35fe9ecda85fe6/save_parser.py"
+        }
+      },
+      {
+        "path": "ui.py",
+        "role": "source",
+        "head": {
+          "blob": "a535ed1332abcbf025728f318f637e5f7f7d45b4",
+          "license": "MIT",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/9a9717fafe4838ef5a895f0282a7e3a8586a0aa6/ui.py"
+        },
+        "stable": {
+          "blob": "a535ed1332abcbf025728f318f637e5f7f7d45b4",
+          "license": "No repository license",
+          "url": "https://github.com/3v4d3/GalacticConclave/blob/3739531d3ce6a04256e2493bbe35fe9ecda85fe6/ui.py"
+        }
+      }
+    ]
+  },
+  {
+    "repository": "megidragon/stellaris-mcp-interface",
+    "refs": {
+      "head": {
+        "ref": "main",
+        "commit": "13de108638fc52ac37837e5785789ff28f7b82d6",
+        "date": "2026-03-20T15:31:41Z",
+        "license": "No repository license"
+      }
+    },
+    "open": [
+      "https://github.com/megidragon/stellaris-mcp-interface/pull/1"
+    ],
+    "patches": [
+      {
+        "number": 1,
+        "repository": "owendavidgoode/stellaris-mcp-interface",
+        "commit": "315807ffc5c76d80c7a6727a19c5eef80e1e2804",
+        "date": "2026-10-05T01:06:24Z",
+        "license": null,
+        "licenseBlob": null,
+        "paths": [
+          "README.md",
+          "src/commands/command-writer.ts",
+          "src/config.ts",
+          "src/diagnose.ts",
+          "src/index.ts",
+          "src/parser/log-parser.ts",
+          "src/parser/save-parser.ts",
+          "src/parser/test-parser.ts",
+          "src/parser/types.ts",
+          "src/tools/get-game-state.ts",
+          "src/watcher/log-watcher.ts",
+          "src/watcher/save-watcher.ts",
+          "tests/command-writer.test.ts",
+          "tests/config.test.ts",
+          "tests/log-parser.test.ts",
+          "tests/mcp.test.ts",
+          "tests/save-parser.test.ts",
+          "tests/state-source.test.ts",
+          "tests/watcher.test.ts"
+        ]
+      }
+    ],
+    "reviewed": [
+      {
+        "path": "README.md",
+        "role": "version",
+        "head": {
+          "blob": "1ce4b5e862a5700f4839e6e723bd6ea9ec9cf6e5",
+          "license": "No repository license",
+          "url": "https://github.com/megidragon/stellaris-mcp-interface/blob/13de108638fc52ac37837e5785789ff28f7b82d6/README.md"
+        }
+      },
+      {
+        "path": "src/parser/log-parser.ts",
+        "role": "source",
+        "head": {
+          "blob": "7e3443e71f1844dcafc61655c8dad243607cfb79",
+          "license": "No repository license",
+          "url": "https://github.com/megidragon/stellaris-mcp-interface/blob/13de108638fc52ac37837e5785789ff28f7b82d6/src/parser/log-parser.ts"
+        }
+      },
+      {
+        "path": "src/parser/save-parser.ts",
+        "role": "source",
+        "head": {
+          "blob": "1d521d422dee23298c6e541e9cf02508e864d75b",
+          "license": "No repository license",
+          "url": "https://github.com/megidragon/stellaris-mcp-interface/blob/13de108638fc52ac37837e5785789ff28f7b82d6/src/parser/save-parser.ts"
+        }
+      },
+      {
+        "path": "src/parser/test-parser.ts",
+        "role": "test",
+        "head": {
+          "blob": "cb71156712ccfb5d9fcbdff5b89d24d3e2ed5d9f",
+          "license": "No repository license",
+          "url": "https://github.com/megidragon/stellaris-mcp-interface/blob/13de108638fc52ac37837e5785789ff28f7b82d6/src/parser/test-parser.ts"
+        }
+      },
+      {
+        "path": "src/tools/get-game-state.ts",
+        "role": "source",
+        "head": {
+          "blob": "dbdcb103dd4b2c349a199eb1613b47ec5f6b4796",
+          "license": "No repository license",
+          "url": "https://github.com/megidragon/stellaris-mcp-interface/blob/13de108638fc52ac37837e5785789ff28f7b82d6/src/tools/get-game-state.ts"
+        }
+      },
+      {
+        "path": "src/watcher/log-watcher.ts",
+        "role": "source",
+        "head": {
+          "blob": "f52016d606a2455316893a1cfe55635d686716e5",
+          "license": "No repository license",
+          "url": "https://github.com/megidragon/stellaris-mcp-interface/blob/13de108638fc52ac37837e5785789ff28f7b82d6/src/watcher/log-watcher.ts"
+        }
+      },
+      {
+        "path": "src/watcher/save-watcher.ts",
+        "role": "source",
+        "head": {
+          "blob": "696a58e5b791d061bacb3dd839d5d8bac9035014",
+          "license": "No repository license",
+          "url": "https://github.com/megidragon/stellaris-mcp-interface/blob/13de108638fc52ac37837e5785789ff28f7b82d6/src/watcher/save-watcher.ts"
+        }
+      }
+    ]
+  }
+]

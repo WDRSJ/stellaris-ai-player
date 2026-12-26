@@ -1,0 +1,6172 @@
+{
+  "release": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/docs/releases/v0.6.0.md",
+  "registry": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py",
+  "profiles": {
+    "research": {
+      "actor": "已授权帝国的三科研域",
+      "read": [
+        "get_research",
+        "get_research_control_state"
+      ],
+      "candidates": "按 area 取当前槽、候选、累计点和 auto_research_enabled。非普通科技队列禁止普通取消。",
+      "price": "当前调整后研究总量和保留点，替换前比对 expected_current_tech_key。",
+      "verify": "复查同一槽、排队项、已积累点、另两域。忙槽的偏好尚未开研。",
+      "local": [
+        "bridge/src/domains/economy_research.cpp",
+        "bridge/include/domains/auto_research_action.hpp",
+        "bridge/include/domains/empire_settings.hpp"
+      ]
+    },
+    "construction": {
+      "actor": "本国殖民地及目标槽位",
+      "read": [
+        "get_planet_build_options",
+        "get_planets",
+        "get_construction_control_state"
+      ],
+      "candidates": "planet_id、区划或区域、旧建筑和可用施工位。升级、替换、分区用原候选的具体 ID，并带 commit。",
+      "price": "按候选的调整成本和库存复检，预估工时不含前项等待。",
+      "verify": "原订单核 queue_item_id、支付和入列，再比对落成建筑 ID、等级、区域或障碍消失。",
+      "local": [
+        "bridge/src/domains/construction_control.cpp",
+        "bridge/src/domains/construction_native.cpp",
+        "bridge/src/domains/construction_zone.inc",
+        "bridge/src/domains/construction_blocker.inc",
+        "bridge/src/core/p0_colony.inc"
+      ]
+    },
+    "queue": {
+      "actor": "本国付款且拥有的施工、陆军、星基或造舰队列",
+      "read": [
+        "get_planets",
+        "get_army_recruit_options",
+        "get_military_ship_build_options",
+        "get_fleets"
+      ],
+      "candidates": "在 queue、recruitment_queue.items、build_queue、shipyard_queue 或 queued_items 找 queue_item_id。复核付款人、所属队列和当前相邻位置。",
+      "price": "操作资格由命令复验。取消退款按原保留和实退分开核对，不能默认全额。",
+      "verify": "取消核原项消失、邻项保留与退款。升降每次验证一次相邻交换。",
+      "local": [
+        "bridge/src/core/p0_domestic.inc",
+        "bridge/src/core/p0_colony.inc",
+        "bridge/src/domains/recruit.cpp",
+        "bridge/include/domains/starbase.hpp",
+        "bridge/include/domains/fleet_composition.hpp"
+      ]
+    },
+    "colony": {
+      "actor": "本国星球、殖民地和岗位",
+      "read": [
+        "get_planets"
+      ],
+      "candidates": "management=true，分别选 jobs、buildings、districts、decisions、designations、ascension、resettlement。目标与原 ID 必须仍在同一所属范围。",
+      "price": "按决议、飞升、迁移候选的精确费用。开关和限额按原值复核，不能从字段缺失推断免费。",
+      "verify": "复查具体 ID、等级、启用、岗位限额或迁出迁入两端人数。限额变更不保证即时满岗。",
+      "local": [
+        "bridge/src/core/p0_colony.inc",
+        "bridge/src/core/p0_designation.inc",
+        "bridge/src/core/p0_labor.inc",
+        "bridge/src/core/p0_decision.inc",
+        "bridge/src/domains/economy_research.cpp"
+      ]
+    },
+    "market": {
+      "actor": "本国国库及当前市场",
+      "read": [
+        "get_economy"
+      ],
+      "candidates": "market=true，固定商品、币种、方向、倍数或月单 ID。检查当期价格条件、政策和余额。",
+      "price": "核原始数量、总额和实际价格。月单上限按单位，更新不传 price 会清除价格限制。",
+      "verify": "即时交易核双方资源差额。月单新增修改撤销先核订单，再看 history，月结需独立证据。",
+      "local": [
+        "bridge/src/core/p0_market.inc",
+        "bridge/src/domains/economy_research.cpp"
+      ]
+    },
+    "government": {
+      "actor": "本国政府、内阁和传统树",
+      "read": [
+        "get_government",
+        "get_traditions",
+        "get_economy"
+      ],
+      "candidates": "从政策组、法令、改革预览、议程或传统候选选键，确认冷却、槽位、前提、互斥和当前进度。",
+      "price": "核本次改革、传统、议程的条件化报价。法令维护费和一次支出分开。",
+      "verify": "复查生效键、冷却、进度或解锁项，再比对实际支出。",
+      "local": [
+        "bridge/src/domains/government.cpp",
+        "bridge/src/domains/government_civics.inc",
+        "bridge/src/domains/government_traditions.inc",
+        "bridge/src/core/p0_edict.inc",
+        "bridge/src/core/p0_domestic.inc"
+      ]
+    },
+    "leaders": {
+      "actor": "本国候选池、在任领袖和明确职位",
+      "read": [
+        "get_leaders",
+        "get_government",
+        "get_fleets",
+        "get_colonies",
+        "get_armies",
+        "get_diplomacy",
+        "get_diplomatic_actions"
+      ],
+      "candidates": "刷新 assignments、特质、招聘或解职候选，核职业、目标职务、原职和替换者 ID。",
+      "price": "核招聘支出、特质点、任命冷却和冲突。",
+      "verify": "招聘后以当前领袖身份重读。换职检查新旧两席、原任者、冷却与剩余可选特质。",
+      "local": [
+        "bridge/src/domains/leader_orders_recruitment.inc",
+        "bridge/src/domains/leader_orders_assignments.inc",
+        "bridge/src/domains/leader_orders_fleet.inc",
+        "bridge/src/domains/leader_orders_envoy.inc",
+        "bridge/src/domains/leader_orders_receipt.inc"
+      ]
+    },
+    "species": {
+      "actor": "本国物种、模板及实际殖民地",
+      "read": [
+        "get_species",
+        "get_planets",
+        "get_situations"
+      ],
+      "candidates": "核对 species_id、当前模板目录、特质预算、权利组、母种和改造目标。",
+      "price": "检查原生许可、冷却、项目成本。创建模板不等于付清改造费。",
+      "verify": "检查权利或新旧模板 ID，再查项目创建、完工与实际物种转换。",
+      "local": [
+        "bridge/src/domains/species_browser.inc",
+        "bridge/src/domains/species_modification_read.inc",
+        "bridge/src/domains/species_modification_receipt.inc",
+        "bridge/src/domains/species_uplift.inc",
+        "bridge/src/core/p0_species_rights.inc"
+      ]
+    },
+    "survey": {
+      "actor": "已授权帝国的科研船、领航科学家和可见目标",
+      "read": [
+        "get_fleets",
+        "get_star_systems",
+        "get_situations"
+      ],
+      "candidates": "按 science_fleet_id、system_id 和可见行星或项目精确重查。即时、追加、替换独立判断。",
+      "price": "此页核原生命令资格、路径、任务与队列冲突，不推断未知消耗。",
+      "verify": "逐个核对原生 order_id、目标、贡献和未派发清单。测绘、研究或事件推进需另读目标。",
+      "local": [
+        "bridge/src/domains/fleet_native.cpp",
+        "bridge/src/domains/fleet_control.cpp",
+        "bridge/src/domains/survey_observer.inc",
+        "bridge/src/domains/system_projects.inc",
+        "bridge/src/domains/archaeology.cpp"
+      ]
+    },
+    "project": {
+      "actor": "本国特殊项目和现有研究队列",
+      "read": [
+        "get_situations",
+        "get_research"
+      ],
+      "candidates": "projects=true 选本国 project_id，分开判定科研项目和舰船收集。",
+      "price": "项目研究消耗与开启条件按项目候选，不套用普通科技成本。",
+      "verify": "追踪项目状态和实际完成事件。普通科技取消不能清除项目。",
+      "local": [
+        "bridge/src/domains/situation_log.cpp",
+        "bridge/src/domains/economy_research.cpp"
+      ]
+    },
+    "nav": {
+      "actor": "本国持有控制权的舰队及可见星系",
+      "read": [
+        "get_star_systems",
+        "get_fleets",
+        "get_galaxy"
+      ],
+      "candidates": "核对原生路径、目标、旁路出口和当前任务，restricted_by_empire 仅是本国标记。",
+      "price": "可达性和队列冲突由原生检查。未返回费用则保持未知。",
+      "verify": "读原生订单、队首、当前位置、抵达和目标访问状态。不可由限行标志推导真实路径。",
+      "local": [
+        "bridge/src/domains/navigation.cpp",
+        "bridge/src/domains/move_receipt.inc",
+        "bridge/src/domains/space.cpp",
+        "bridge/include/domains/system_restriction_action.hpp",
+        "bridge/include/domains/system_restrictions.hpp"
+      ]
+    },
+    "outpost": {
+      "actor": "本国工程船和可见建设地",
+      "read": [
+        "get_star_systems",
+        "get_fleets"
+      ],
+      "candidates": "用 constructor_fleet_id 精确查系统或矿藏。核同一船、目标、native_valid、完整报价和队列模式。",
+      "price": "全资源原值与可负担性分开。前哨报价不全则下钻。单人尊重原生资格，联机另拒赤字。",
+      "verify": "核原单、实际支付和进度。前哨须已建成并取得系统归属，轨道站须核对应天体和具体站型。",
+      "local": [
+        "bridge/src/domains/outpost.cpp",
+        "bridge/src/domains/space_station.inc",
+        "bridge/src/domains/space_station_receipt.inc",
+        "bridge/src/domains/fleet_control.cpp",
+        "bridge/src/core/p0_business.cpp"
+      ]
+    },
+    "expansion": {
+      "actor": "本国巨构、工程船和已知站址",
+      "read": [
+        "get_special_expansion_options",
+        "get_fleets",
+        "get_star_systems"
+      ],
+      "candidates": "复制候选 type、目标、天体或朝向系统。升级和拆除按已核 megastructure_id。",
+      "price": "区分开工、升级、拆除的资格与本次可核实费用。",
+      "verify": "按原订单检查开工、进度、目标等级或拆除是否真的生效。",
+      "local": [
+        "bridge/src/domains/special_native.cpp",
+        "bridge/src/domains/special_upgrade.inc",
+        "bridge/src/domains/special_lifecycle.inc",
+        "bridge/src/domains/special_receipt.inc"
+      ]
+    },
+    "colonyShip": {
+      "actor": "本国船坞、已选殖民物种和可见宜居星球",
+      "read": [
+        "get_colony_ship_build_options",
+        "get_colonization_options",
+        "get_fleets",
+        "get_colonies"
+      ],
+      "candidates": "核对本国船坞、居民、目标资格及船上真实种族。造船与殖民的控制独立。",
+      "price": "船价按当前船坞和物种报价，殖民资格单独检查。",
+      "verify": "分别追踪建造、船体出现、登陆、殖民开始与殖民地实际完成。",
+      "local": [
+        "bridge/src/domains/colonizer_build.cpp",
+        "bridge/src/domains/colonization.cpp",
+        "bridge/src/domains/colonization_observer.inc",
+        "bridge/src/domains/colony_resolver.cpp"
+      ]
+    },
+    "terraform": {
+      "actor": "本国可改造天体",
+      "read": [
+        "get_planets"
+      ],
+      "candidates": "terraforming 区段，给出 planet_id 和原生转换选项或当前活动。",
+      "price": "起始支出、耗时、取消退款分别核对。",
+      "verify": "复查项目、进度和最终星球类型。",
+      "local": [
+        "bridge/src/domains/terraforming.cpp"
+      ]
+    },
+    "army": {
+      "actor": "本国征兵地、陆军、运输舰和允许登陆的天体",
+      "read": [
+        "get_army_recruit_options",
+        "get_armies",
+        "get_invasion_options",
+        "get_fleets"
+      ],
+      "candidates": "核征兵物种、当前队列、陆军实际位置、行星、运输舰、战况和原生合法性。",
+      "price": "按征募单与实际支付核算，运输资格另查。解散不推定退款。",
+      "verify": "核 queue_item_id 到 army_id、登船成员、登陆和地战结局。占领不等于取得所有权。",
+      "local": [
+        "bridge/src/domains/recruit.cpp",
+        "bridge/src/domains/recruit_orders.cpp",
+        "bridge/src/domains/embark.cpp",
+        "bridge/src/domains/ground_landing.inc",
+        "bridge/src/domains/invasion.cpp"
+      ]
+    },
+    "armyPrefs": {
+      "actor": "本国星球的征募设置",
+      "read": [
+        "get_planets",
+        "get_armies"
+      ],
+      "candidates": "核对当前星球所有权和 selected。",
+      "price": "这两项只改偏好，不提交新征募。",
+      "verify": "复查部署或征募纳入状态，不从偏好推断已出兵。",
+      "local": [
+        "bridge/include/domains/army_settings.hpp",
+        "bridge/src/domains/embark_actions.inc",
+        "bridge/src/domains/embark.cpp"
+      ]
+    },
+    "yard": {
+      "actor": "本国船坞、星基与可用槽位",
+      "read": [
+        "get_military_ship_build_options",
+        "get_fleets"
+      ],
+      "candidates": "按 starbase_id 选合法设计、槽位、现装键或升级目标，区分普通造船和 starbase_management。",
+      "price": "核当前造价、队列与库存。平台升级要核所有需要支付的改装项。",
+      "verify": "入列后分别查订单、船体、安装槽位或等级。平台还要核实际改装。",
+      "local": [
+        "bridge/src/domains/starbase.inc",
+        "bridge/src/domains/starbase_platform.inc",
+        "bridge/src/domains/starbase_installation.inc",
+        "bridge/src/domains/starbase_refits.inc",
+        "bridge/include/domains/starbase.hpp"
+      ]
+    },
+    "design": {
+      "actor": "本国设计目录、具体舰船与现存引用",
+      "read": [
+        "get_ship_designs",
+        "get_ship_design_options",
+        "validate_ship_design",
+        "get_fleets"
+      ],
+      "candidates": "按 design_id、船体、区段、组件和版本复核。分页看现役、模板、已付费订单及其升级目标。",
+      "price": "先验证布局与原生资格，设计修改不重算既有已付订单。新建和升级另取实价。",
+      "verify": "核新旧 ID、目录版本、模板与升级引用。已付款订单按原设计交付，改图不代表已改装。",
+      "local": [
+        "bridge/src/domains/designs.cpp",
+        "bridge/src/domains/design_draft.cpp",
+        "bridge/src/domains/design_catalog.cpp",
+        "bridge/include/domains/design_pair.hpp",
+        "bridge/src/core/p0_design.inc"
+      ]
+    },
+    "fleet": {
+      "actor": "已授权国所有且控制的舰队",
+      "read": [
+        "get_fleets",
+        "get_military_action",
+        "get_military_ship_build_options",
+        "get_star_systems"
+      ],
+      "candidates": "按 fleet_id 和 action 检查当前队列、目标、战斗状态及 native_valid，不能跨国选用同槽位。",
+      "price": "原生资格和路径优先。升级、维修和增援仅按可核实费用计，不用估值代替扣款。",
+      "verify": "核 fleet_results、订单、抵达、舰体成员和修复进度。命令受理和实际结局分步。",
+      "local": [
+        "bridge/src/domains/military.cpp",
+        "bridge/src/domains/fleet_group.cpp",
+        "bridge/src/domains/fleet_control.cpp",
+        "bridge/include/domains/home_base.hpp",
+        "bridge/include/domains/empire_settings.hpp"
+      ]
+    },
+    "template": {
+      "actor": "本国实舰关联的舰队模板和付费订单",
+      "read": [
+        "get_fleets",
+        "get_ship_designs",
+        "get_military_action"
+      ],
+      "candidates": "composition=true 按 template_id、design_id、stage_index 读实际、目标、已付和在途。修改前校验原数。",
+      "price": "补员核报价和实际队列记录。减到零可能撤销关联已付订单，须核退款。",
+      "verify": "先查模板和原单，再逐艘追踪交付、并入、去向及实际改装。",
+      "local": [
+        "bridge/src/domains/template_retrofit.cpp",
+        "bridge/src/domains/fleet_group.cpp",
+        "bridge/src/domains/fleet_control.cpp",
+        "bridge/include/domains/fleet_composition.hpp"
+      ]
+    },
+    "events": {
+      "actor": "本国可见事件、局势和事件链",
+      "read": [
+        "get_pending_events",
+        "get_event_details",
+        "get_situations",
+        "get_control_state"
+      ],
+      "candidates": "取实例、最新 token、真实 option_index 和可选性。局势看 approach_key，事件链核 chain_key。",
+      "price": "选项费用、截止期、自动接受和条件以该次原生选项为准。",
+      "verify": "重读原单与实例。区分切换对话、选项生效、事件关闭和后续影响。",
+      "local": [
+        "bridge/src/domains/event_source.cpp",
+        "bridge/src/domains/event_options.cpp",
+        "bridge/src/domains/event_chains.cpp",
+        "bridge/src/domains/event_chain_commands.inc",
+        "bridge/src/domains/situation_log.cpp"
+      ]
+    },
+    "contact": {
+      "actor": "本国首次接触",
+      "read": [
+        "get_diplomacy",
+        "get_leaders"
+      ],
+      "candidates": "first_contacts=true，按 first_contact_id 核当前进度和可派遣者。",
+      "price": "没有单独的 UI 标记报价。",
+      "verify": "复查接触进度与领袖，不能从派人推断已置顶。",
+      "local": [
+        "bridge/include/domains/first_contact.hpp",
+        "bridge/src/domains/leader_orders_assignments.inc"
+      ]
+    },
+    "war": {
+      "actor": "受控帝国、可见宣称及交战双方",
+      "read": [
+        "get_claim",
+        "get_war_options",
+        "get_wars",
+        "get_diplomatic_actions"
+      ],
+      "candidates": "取目标体系、参战方、war_id、合法战争理由、战争目标和可用和谈项。",
+      "price": "宣称逐级核影响力。战争、和谈按原生资格和条款核验，不预扣猜测费用。",
+      "verify": "查宣称层级或实际战争 ID 与参与者。和谈仍需核结束日、条款和停战。不可由战争页消失单独断言和平。",
+      "local": [
+        "bridge/src/domains/claims.cpp",
+        "bridge/src/domains/war_actions.cpp",
+        "bridge/src/domains/war_actions_defender.inc",
+        "bridge/src/core/p0_effects.cpp"
+      ]
+    },
+    "diplomacy": {
+      "actor": "本国和已接触或已授权接触的目标",
+      "read": [
+        "get_diplomatic_actions",
+        "get_diplomatic_offers",
+        "get_diplomacy"
+      ],
+      "candidates": "精确目标、行动、方向、协议或提案 ID。只从可见列表和可提交变体选取，不根据关系好恶自行判定。",
+      "price": "检查行动支出、折扣、冷却和接受意愿。接受预测不能当作签约。",
+      "verify": "查原单、对方答复和实际关系或协议。关联主客体和生效时间，未知状态不自动重提。",
+      "local": [
+        "bridge/src/domains/diplomatic_action.cpp",
+        "bridge/src/domains/diplomatic_inbox.cpp",
+        "bridge/src/domains/diplomatic_observation.inc",
+        "bridge/src/domains/diplomatic_preftl.inc",
+        "bridge/include/domains/diplomatic_action.hpp"
+      ]
+    },
+    "trade": {
+      "actor": "本国与接触方的双向交易",
+      "read": [
+        "get_diplomatic_actions",
+        "get_diplomatic_offers",
+        "get_diplomacy"
+      ],
+      "candidates": "按 give 与 receive 逐类取合法条目，完整草案或当前 deal_id 精确报价。双方资源和身份分开。",
+      "price": "查全量条款和实际意愿，长期给付按发生期核，不能以交易意愿代替实际支付。",
+      "verify": "核收到的提案、有效协议、撤销和原条款对应的物资或对象变化。",
+      "local": [
+        "bridge/src/domains/diplomatic_trade.inc",
+        "bridge/src/domains/diplomatic_trade_clause.inc",
+        "bridge/src/domains/diplomatic_cancellation.inc",
+        "bridge/include/domains/diplomatic_trade_receipt.hpp"
+      ]
+    },
+    "subjects": {
+      "actor": "本国现有附属关系或已接触谈判对象",
+      "read": [
+        "get_diplomacy",
+        "get_diplomatic_actions",
+        "get_diplomatic_offers"
+      ],
+      "candidates": "核对宗主方向、现行 agreement_id、预设、条款键及对方。长条款须走完 terms_offset。",
+      "price": "按完整协议草案查原生条件、费用和接受意愿，资源转移比例与立即扣费分开。",
+      "verify": "核提议送达、答复、协议实际生效与对应条款，整合进度单独复查。",
+      "local": [
+        "bridge/src/domains/diplomatic_agreement.inc",
+        "bridge/src/domains/diplomatic_details.inc",
+        "bridge/include/domains/subject_details.hpp"
+      ]
+    },
+    "federation": {
+      "actor": "本国联邦资格、成员、主席或外部候选",
+      "read": [
+        "get_diplomacy",
+        "get_diplomatic_actions",
+        "get_diplomatic_offers"
+      ],
+      "candidates": "检查成员身份、主席、可用类型、法律、受附庸协议限制的投票权和原提案。",
+      "price": "按实际邀请或投票候选核条件和费用，不从提案存在推断通过。",
+      "verify": "区分邀请送达、申请、成员投票、决议结果与最终成员或法律。",
+      "local": [
+        "bridge/src/domains/diplomatic_type.inc",
+        "bridge/src/domains/diplomatic_federation.inc",
+        "bridge/src/domains/diplomatic_votes.inc",
+        "bridge/src/domains/diplomatic_inbox.cpp"
+      ]
+    },
+    "community": {
+      "actor": "本国在银河共同体的成员资格、提案和会期",
+      "read": [
+        "get_diplomacy"
+      ],
+      "candidates": "resolutions=true，核对公开决议键、提案 ID、当前会期、成员权限和可用人情。",
+      "price": "按当期报价核影响力、已用人情和可再借票额度。",
+      "verify": "复查提案是否登记、撤销、冻结或被否决。表决须核自身票和关联票，最终通过另查。",
+      "local": [
+        "bridge/src/domains/galactic_orders.cpp",
+        "bridge/src/domains/galactic_price.inc",
+        "bridge/src/domains/galactic_receipts.inc",
+        "bridge/src/domains/galactic_favors.inc",
+        "bridge/src/core/p0_vote.inc"
+      ]
+    },
+    "spy": {
+      "actor": "本国可见间谍网、可派特使及本国行动",
+      "read": [
+        "get_leaders",
+        "get_diplomacy"
+      ],
+      "candidates": "按 network_id 重查 operation_options，目标、行动键、资产 ID 和 auto_accept 同时绑定。",
+      "price": "用原生目标报价和条件，不从渗透度猜价格，不能借预览读取他国私有网。",
+      "verify": "派遣与建网分步。核行动创建、资产占用、设置、取消和归还。行动结局另读关联事件。",
+      "local": [
+        "bridge/src/domains/spy_options.inc",
+        "bridge/src/domains/spy_selection.inc",
+        "bridge/src/domains/spy_orders.cpp",
+        "bridge/src/domains/spy_receipt.inc",
+        "bridge/src/domains/spy_event.inc",
+        "bridge/src/domains/leader_orders_envoy.inc"
+      ]
+    },
+    "discoveries": {
+      "actor": "本国可见遗珍、文物与星界行动",
+      "read": [
+        "get_government"
+      ],
+      "candidates": "按 relics、discoveries 读取对应键、冷却、有效性及需要的具体目标。",
+      "price": "按原生候选核资源及冷却，没有确定报价时不按零计算。",
+      "verify": "按原单复核激活、冷却、资源变化及可见后续效果。",
+      "local": [
+        "bridge/src/domains/relics.cpp",
+        "bridge/src/domains/discoveries.cpp",
+        "bridge/src/domains/empire_choice_menu.inc"
+      ]
+    },
+    "ideology": {
+      "actor": "本国意识形态及信条槽",
+      "read": [
+        "get_government"
+      ],
+      "candidates": "empire_choices=ideology 或 tenets，核 ideology_id、行动键、槽号、旧索引和可见性。",
+      "price": "查当期原生费用、运行状态和重抽条件。",
+      "verify": "区分过程启动、取消和真正采纳或放弃。信条需复查对应槽。",
+      "local": [
+        "bridge/src/domains/empire_choice_menu.inc",
+        "bridge/src/domains/empire_choice_execution.inc",
+        "bridge/src/domains/empire_choices.cpp"
+      ]
+    },
+    "specimens": {
+      "actor": "本国档案馆且仅限己方交易菜单",
+      "read": [
+        "get_diplomatic_actions"
+      ],
+      "candidates": "接触方 action_offer_trade_deal、trade_clause=specimens、trade_side=give。own_exhibit 仅在本国唯一归属、未复用的展位上显示。",
+      "price": "只验证交易草案可选性。档案馆内部出售、移动、解锁和自动购买均无本地可靠报价。",
+      "verify": "可核 location、activated 和 own_specimen_auto_buy。对方不扩展。没有任何内政展品操作的完成回执。",
+      "local": [
+        "bridge/src/domains/diplomatic_trade_specimens.inc",
+        "bridge/include/domains/diplomatic_terms.hpp",
+        "bridge/include/domains/empire_settings.hpp"
+      ]
+    },
+    "territory": {
+      "actor": "本国殖民地与可见星域",
+      "read": [
+        "get_colonies",
+        "get_planets",
+        "get_star_systems"
+      ],
+      "candidates": "按当前领土、实际殖民地 ID 和所有权复查。",
+      "price": "无星区行政变更的已核命令价格。",
+      "verify": "只能核现有归属。未认证行政边界变化。",
+      "local": [
+        "bridge/src/domains/colony_resolver.cpp",
+        "bridge/src/domains/space.cpp"
+      ]
+    }
+  },
+  "actions": [
+    {
+      "id": "activate_ascension_perk",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L608",
+      "profile": "government",
+      "publishedLine": 11,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "ascension_perk"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "activate_relic",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1188",
+      "profile": "discoveries",
+      "publishedLine": 12,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "activate_relic"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "activate_tradition",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L780",
+      "profile": "government",
+      "publishedLine": 13,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "tradition"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "add_fleet_template_ship",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1247",
+      "profile": "template",
+      "publishedLine": 14,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "template_add_one"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "用 expected_template_id、expected_desired 防范过期。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "add_system_claim",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L274",
+      "profile": "war",
+      "publishedLine": 15,
+      "routes": [
+        {
+          "method": "claim",
+          "select": {
+            "remove": [
+              false
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "每次加一层。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "apply_species_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1618",
+      "profile": "species",
+      "publishedLine": 16,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "apply_species_template"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "artifact_action",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1189",
+      "profile": "discoveries",
+      "publishedLine": 17,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "activate_artifact_action"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "ascend_colony",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1495",
+      "profile": "colony",
+      "publishedLine": 18,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "ascend_colony"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "assign_council_leader",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L834",
+      "profile": "leaders",
+      "publishedLine": 19,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_council"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "assign_diplomatic_leader",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1084",
+      "profile": "leaders",
+      "publishedLine": 20,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_envoy"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "change_envoy_task"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_first_contact"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_improve_relation",
+              "action_harm_relation"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "首次接触按 first_contact_id，联邦或共同体按职位。改善或损害关系用外交行动和 envoy_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "assign_fleet_commander",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L828",
+      "profile": "leaders",
+      "publishedLine": 21,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_fleet_leader"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "assign_governor",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L831",
+      "profile": "leaders",
+      "publishedLine": 22,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_governor"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "assign_scientist",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L825",
+      "profile": "leaders",
+      "publishedLine": 23,
+      "routes": [
+        {
+          "method": "order_survey",
+          "select": {
+            "action": [
+              "assign_scientist"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_fleet_leader"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "科研船需匹配已核实的科学家。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "assign_special_project",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L739",
+      "profile": "survey",
+      "publishedLine": 24,
+      "routes": [
+        {
+          "method": "order_survey",
+          "select": {
+            "action": [
+              "collect_data"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "project_id 或目标星系二选一。不可因追加有效而声称可以立即接单。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "auto_research",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1373",
+      "profile": "research",
+      "publishedLine": 25,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "auto_research"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "用 area 和 enabled 明确单个科研域的目标开关。复核三域 auto_research_enabled。该偏好不改变插件科研托管状态，也不保证某项科技会自动推进。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "borrow_galactic_diplomatic_weight",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L873",
+      "profile": "community",
+      "publishedLine": 26,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "borrow_diplo_weight_for_resolution"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_building",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L769",
+      "profile": "construction",
+      "publishedLine": 27,
+      "routes": [
+        {
+          "method": "queue_construction",
+          "select": {
+            "construction_type": [
+              "building"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ],
+          "domain": "construction"
+        }
+      ],
+      "scope": "单人 queue_another 追加同类需显式唯一订单，联机无此变体。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_colony_ship",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L793",
+      "profile": "colonyShip",
+      "publishedLine": 28,
+      "routes": [
+        {
+          "method": "build_colony_ship",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "先取造船候选，核对船型和物种。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_district",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L619",
+      "profile": "construction",
+      "publishedLine": 29,
+      "routes": [
+        {
+          "method": "queue_construction",
+          "select": {
+            "construction_type": [
+              "district"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ],
+          "domain": "construction"
+        }
+      ],
+      "scope": "联机不接收 queue_another。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_megastructure",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1286",
+      "profile": "expansion",
+      "publishedLine": 30,
+      "routes": [
+        {
+          "method": "order_build_special_expansion",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "省略 action，站址和 type 不可跨系统混用。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_mining_station",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L801",
+      "profile": "outpost",
+      "publishedLine": 31,
+      "routes": [
+        {
+          "method": "order_build_outpost",
+          "select": {
+            "station_type": [
+              "mining_station"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "明确 planet_id 和所在星系。只能采用该站型的原生候选。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_outpost",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L807",
+      "profile": "outpost",
+      "publishedLine": 32,
+      "routes": [
+        {
+          "method": "order_build_outpost",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "省略 station_type、planet_id。先核 outpost_probe_fleet_id 与 cost_complete。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_research_station",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L804",
+      "profile": "outpost",
+      "publishedLine": 33,
+      "routes": [
+        {
+          "method": "order_build_outpost",
+          "select": {
+            "station_type": [
+              "research_station"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "明确 planet_id 和所在星系。只能采用该站型的原生候选。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_ship",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L791",
+      "profile": "yard",
+      "publishedLine": 34,
+      "routes": [
+        {
+          "method": "build_military_ship",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "按船坞和真实设计候选下单。联机民船还需 build_civilian_ship。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "build_zone",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L631",
+      "profile": "construction",
+      "publishedLine": 35,
+      "routes": [
+        {
+          "method": "queue_construction",
+          "select": {
+            "construction_type": [
+              "zone"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ],
+          "domain": "construction",
+          "extraGrant": "zone"
+        }
+      ],
+      "scope": "联机除方法外还要授予该施工变体。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "cancel_army_recruitment",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L487",
+      "profile": "queue",
+      "publishedLine": 36,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "cancel_queue"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "用征募页的 queue_item_id，非 army_id。无已验证付款人的条目不可推断可取消。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "cancel_construction",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L78",
+      "profile": "queue",
+      "publishedLine": 37,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "cancel_queue"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "增援先查付费项关联，星基和行星各按自身队列定位。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "cancel_fleet_orders",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L17",
+      "profile": "fleet",
+      "publishedLine": 38,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "clear_orders"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        },
+        {
+          "method": "order_fleet_move",
+          "select": {
+            "action": [
+              "cancel"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        },
+        {
+          "method": "order_build_special_expansion",
+          "select": {
+            "action": [
+              "cancel"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "分清整队清空和按 native_order_id 精确取消。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "cancel_special_project",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1375",
+      "profile": "project",
+      "publishedLine": 39,
+      "scope": "受保护队列拒绝普通取消。未取得项目专用取消的原子回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "取消混合队列可能破坏研究点或误停普通科技。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "cancel_terraforming",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L517",
+      "profile": "terraform",
+      "publishedLine": 40,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "cancel_terraforming"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "cast_galactic_vote",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L857",
+      "profile": "community",
+      "publishedLine": 41,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "vote": [
+              "support",
+              "oppose",
+              "abstain"
+            ],
+            "action": [
+              "cast_vote"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ],
+          "extraGrant": "cast_vote"
+        }
+      ],
+      "scope": "联机须有 cast_vote 单项授权，复核表决权和他方原票。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_civics",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1890",
+      "profile": "government",
+      "publishedLine": 42,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "reform_government_civics"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_diplomatic_relationship",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1058",
+      "profile": "diplomacy",
+      "publishedLine": 43,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_insult",
+              "action_make_rival",
+              "action_end_rivalry"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_federation_association",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L987",
+      "profile": "federation",
+      "publishedLine": 44,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_offer_federation_association_status",
+              "action_end_federation_association_status",
+              "action_ask_for_federation_association_status",
+              "action_revoke_federation_association_status"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_job_automated_workforce_limit",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L297",
+      "profile": "colony",
+      "publishedLine": 45,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_automated_job_limit"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "单独读取自动劳力上限。人工和自动额度不可互换。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_job_workforce_limit",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L287",
+      "profile": "colony",
+      "publishedLine": 46,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_job_limit"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "绝对值 workforce_limit_raw，100000 为一单位。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_subject_relationship",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L972",
+      "profile": "subjects",
+      "publishedLine": 47,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_release_subject",
+              "action_ask_to_be_released_subject"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "clear_blocker",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L370",
+      "profile": "construction",
+      "publishedLine": 48,
+      "routes": [
+        {
+          "method": "queue_construction",
+          "select": {
+            "construction_type": [
+              "clear_deposit_blocker"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ],
+          "domain": "construction"
+        }
+      ],
+      "scope": "用可见 deposit_id，不能拼普通建筑键。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "colonize_with_existing_ship",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L795",
+      "profile": "colonyShip",
+      "publishedLine": 49,
+      "routes": [
+        {
+          "method": "order_colonization",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "现有实际殖民船，以 colonizing_species_id 为准。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "configure_auto_buy",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1379",
+      "profile": "specimens",
+      "publishedLine": 50,
+      "scope": "新增己方交易页开关只读。未核持续规则及实际购买扣费。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "长期自动采购会改变后续预算。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "configure_auto_culling",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1381",
+      "profile": "specimens",
+      "publishedLine": 51,
+      "scope": "缺少全档案、类别优先级和具体淘汰清单，不根据交易子集改规则。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "按类别自动淘汰可能丢失稀有标本。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "configure_auto_ship_design",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L438",
+      "profile": "design",
+      "publishedLine": 52,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "auto_ship_design"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "copy_fleet_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L345",
+      "profile": "template",
+      "publishedLine": 53,
+      "scope": "仅修改与己方舰队双向核实的模板，空模板生命周期不能由此推断。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "空模板没有已验证的实舰反向引用，可能误指付费占位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "create_federation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L386",
+      "profile": "federation",
+      "publishedLine": 54,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_invite_to_federation"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "无现有联邦，指定 type_key 和字面名称的 federation 草案。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "create_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1243",
+      "profile": "fleet",
+      "publishedLine": 55,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "split_ship"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "以指定可拆 ship_id 独立成军，不构造空模板。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "create_fleet_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L333",
+      "profile": "template",
+      "publishedLine": 56,
+      "scope": "仅修改与己方舰队双向核实的模板，空模板生命周期不能由此推断。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "空模板没有已验证的实舰反向引用，可能误指付费占位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "create_ship_design_value",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L396",
+      "profile": "design",
+      "publishedLine": 57,
+      "routes": [
+        {
+          "method": "create_ship_design",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "create_species_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1588",
+      "profile": "species",
+      "publishedLine": 58,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "create_species_template"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "declare_war",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L243",
+      "profile": "war",
+      "publishedLine": 59,
+      "routes": [
+        {
+          "method": "declare_war",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "只复制当前目标对应的有效战争组合。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "delete_ship_design",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L422",
+      "profile": "design",
+      "publishedLine": 60,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "delete_ship_design"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "delete_species_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1573",
+      "profile": "species",
+      "publishedLine": 61,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "delete_species_template"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "demolish_building",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L562",
+      "profile": "colony",
+      "publishedLine": 62,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "destroy_building"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "demolish_district",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L81",
+      "profile": "colony",
+      "publishedLine": 63,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "destroy_district"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "destroy_fleet_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L357",
+      "profile": "template",
+      "publishedLine": 64,
+      "scope": "仅修改与己方舰队双向核实的模板，空模板生命周期不能由此推断。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "空模板没有已验证的实舰反向引用，可能误指付费占位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "disable_edict",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L586",
+      "profile": "government",
+      "publishedLine": 65,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "edict_remove"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "disband_army",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1680",
+      "profile": "army",
+      "publishedLine": 66,
+      "routes": [
+        {
+          "method": "order_army_action",
+          "select": {
+            "action": [
+              "disband"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核对星球和单个 army_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "disband_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1245",
+      "profile": "fleet",
+      "publishedLine": 67,
+      "scope": "无逐舰销毁与所属队列保护。合并仅迁移舰船。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "误解散整支编队会永久损失舰船。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "dismantle_starbase",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L83",
+      "profile": "yard",
+      "publishedLine": 68,
+      "scope": "仅可拆明示部件。无整站后继状态、领土和全部退款联合保证。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "整站降级或拆除可能丧失控制权及付费队列。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "dismantle_starbase_component",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L85",
+      "profile": "yard",
+      "publishedLine": 69,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "category": [
+              "building",
+              "module"
+            ],
+            "action": [
+              "starbase_dismantle"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "限已安装且键匹配的部件。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "dismiss_civilian_leader",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L819",
+      "profile": "leaders",
+      "publishedLine": 70,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "dismiss_leader"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核对 civilian_leader 的现职和原生可解职结果。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "dismiss_commander",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L822",
+      "profile": "leaders",
+      "publishedLine": 71,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "dismiss_leader"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核对 commander 的现职和原生可解职结果。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "display_specimen",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1220",
+      "profile": "specimens",
+      "publishedLine": 72,
+      "scope": "补充自有展位 ID 与库存或陈列位置。重复定义回未知，缺少目标排他性及移动后全量对账。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "多份同种标本可能指向不同展位，选错会移动其他物品。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "downgrade_building",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L82",
+      "profile": "colony",
+      "publishedLine": 73,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "downgrade_building"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "downgrade_starbase",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L84",
+      "profile": "yard",
+      "publishedLine": 74,
+      "scope": "仅可拆明示部件。无整站后继状态、领土和全部退款联合保证。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "整站降级或拆除可能丧失控制权及付费队列。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "embark_armies",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1667",
+      "profile": "army",
+      "publishedLine": 75,
+      "routes": [
+        {
+          "method": "order_army_action",
+          "select": {
+            "action": [
+              "embark",
+              "embark_all"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "全部登舰时省略 army_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "enable_edict",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L575",
+      "profile": "government",
+      "publishedLine": 76,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "edict_add"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "enact_planet_decision",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L785",
+      "profile": "colony",
+      "publishedLine": 77,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "enact_decision"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "end_diplomatic_agreement",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1071",
+      "profile": "diplomacy",
+      "publishedLine": 78,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_break_research_agreement",
+              "action_break_defensive_pact",
+              "action_break_non_aggression_pact",
+              "action_break_commercial_pact",
+              "action_break_migration_pact",
+              "action_break_guarantee",
+              "action_recall_embassy"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "establish_spy_network",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L213",
+      "profile": "spy",
+      "publishedLine": 79,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "task": [
+              "spy_network"
+            ],
+            "action": [
+              "assign_envoy"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核目标国和特使身份。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "excavate_archaeological_site",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L751",
+      "profile": "survey",
+      "publishedLine": 80,
+      "routes": [
+        {
+          "method": "order_survey",
+          "select": {
+            "action": [
+              "excavate_site"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "现场 site_id，考古事件另走 resolve_event。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "explore_bypass",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L24",
+      "profile": "nav",
+      "publishedLine": 81,
+      "routes": [
+        {
+          "method": "order_fleet_move",
+          "select": {
+            "action": [
+              "explore_bypass"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核对 bypass_id，有多出口时明确 destination_bypass_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "fleet_mia",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L18",
+      "profile": "fleet",
+      "publishedLine": 82,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "go_mia"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "仅支持 return_home 模式，进入失踪状态不代表已回港。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "follow_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L23",
+      "profile": "fleet",
+      "publishedLine": 83,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "follow_fleet"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "freeze_galactic_proposal",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L870",
+      "profile": "community",
+      "publishedLine": 84,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "freeze_proposed_resolution"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "gather_spy_network_information",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L215",
+      "profile": "spy",
+      "publishedLine": 85,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "start_spy_operation"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "只选目标的情报收集行动，创建成功不代表获取情报。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "hire_commander",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L816",
+      "profile": "leaders",
+      "publishedLine": 86,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "hire_leader"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "筛选 commander 的现行候选，提交 leader_id。 始终以本地职业与当前招聘资格复核。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "hire_official",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L813",
+      "profile": "leaders",
+      "publishedLine": 87,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "hire_leader"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "筛选 official 的现行候选，提交 leader_id。 始终以本地职业与当前招聘资格复核。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "hire_scientist",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L810",
+      "profile": "leaders",
+      "publishedLine": 88,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "hire_leader"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "筛选 scientist 的现行候选，提交 leader_id。 始终以本地职业与当前招聘资格复核。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "invite_to_federation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L390",
+      "profile": "federation",
+      "publishedLine": 89,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_invite_to_federation"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "已有联邦使用空 federation 草案，不替换类型或名称。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "join_federation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L387",
+      "profile": "federation",
+      "publishedLine": 90,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_ask_to_join_federation"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "join_galactic_community",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L918",
+      "profile": "community",
+      "publishedLine": 91,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "join_community"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "kick_from_federation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L392",
+      "profile": "federation",
+      "publishedLine": 92,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_kick_from_federation"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "land_armies",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L32",
+      "profile": "army",
+      "publishedLine": 93,
+      "routes": [
+        {
+          "method": "order_army_action",
+          "select": {
+            "action": [
+              "land",
+              "invade"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "整支运输舰队，入侵须核真实敌对关系与登陆候选。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "launch_council_agenda",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1493",
+      "profile": "government",
+      "publishedLine": 94,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "finish_council_agenda"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "leave_archaeological_site",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1377",
+      "profile": "survey",
+      "publishedLine": 95,
+      "scope": "缺少退出发掘的可靠目标绑定和清退回读，不用清队替代。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "清空全船队列可能误删其他研究且考古归属未清。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "leave_federation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L391",
+      "profile": "federation",
+      "publishedLine": 96,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_leave_federation"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "leave_galactic_community",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L930",
+      "profile": "community",
+      "publishedLine": 97,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "leave_community"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "market_buy_resource",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L781",
+      "profile": "market",
+      "publishedLine": 98,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "trade_side": [
+              "buy"
+            ],
+            "action": [
+              "market_trade"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "market_sell_resource",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L783",
+      "profile": "market",
+      "publishedLine": 99,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "trade_side": [
+              "sell"
+            ],
+            "action": [
+              "market_trade"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "merge_fleets",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L797",
+      "profile": "fleet",
+      "publishedLine": 100,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "merge"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "move_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L775",
+      "profile": "nav",
+      "publishedLine": 101,
+      "routes": [
+        {
+          "method": "order_fleet_move",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "省略 action，按 system_id 移动。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "negotiate_subject_agreement",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L942",
+      "profile": "subjects",
+      "publishedLine": 102,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_negotiate_existing_agreement"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "取现约原始 ID 与精确变更条款，复查外交及表决权。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "offer_force_demands",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L251",
+      "profile": "war",
+      "publishedLine": 103,
+      "routes": [
+        {
+          "method": "offer_peace",
+          "select": {
+            "peace_status": [
+              "demand_surrender"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "offer_status_quo_peace",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L247",
+      "profile": "war",
+      "publishedLine": 104,
+      "routes": [
+        {
+          "method": "offer_peace",
+          "select": {
+            "peace_status": [
+              "status_quo"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "offer_surrender",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L249",
+      "profile": "war",
+      "publishedLine": 105,
+      "routes": [
+        {
+          "method": "offer_peace",
+          "select": {
+            "peace_status": [
+              "surrender"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "orbit_planet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L16",
+      "profile": "nav",
+      "publishedLine": 106,
+      "routes": [
+        {
+          "method": "order_fleet_move",
+          "select": {
+            "action": [
+              "orbit_planet"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "明确 planet_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "overwrite_fleet_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1246",
+      "profile": "template",
+      "publishedLine": 107,
+      "scope": "可按设计和阶段显式逐项调整配额，逐笔核准备料，不支持覆盖整个模板。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "直接照现役数量覆盖会抹去缺额、增援和付费意图。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "pin_event_chain",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L257",
+      "profile": "events",
+      "publishedLine": 108,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "pin_event_chain"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "pin_first_contact",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L255",
+      "profile": "contact",
+      "publishedLine": 109,
+      "scope": "可查询并派特使。未核实该对象的 UI 追踪和置顶持久化，不套用 chain_key。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "首次接触与普通事件链可能同名或共用显示位置。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "prioritize_job",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1949",
+      "profile": "colony",
+      "publishedLine": 110,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_favorite_job"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "勾选或撤销 favorite，核对同阶层被替换的岗位。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "propose_diplomatic_action",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L903",
+      "profile": "diplomacy",
+      "publishedLine": 111,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_form_research_agreement",
+              "action_form_defensive_pact",
+              "action_form_non_aggression_pact",
+              "action_form_commercial_pact",
+              "action_form_migration_pact",
+              "action_guarantee_independence",
+              "action_open_borders",
+              "action_close_borders",
+              "action_embassy"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "propose_federation_law",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L394",
+      "profile": "federation",
+      "publishedLine": 112,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_vote_for_federation_law"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "目标为本届主席，核 law_key。回执只代表提请表决。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "propose_galactic_resolution",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L388",
+      "profile": "community",
+      "publishedLine": 113,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "propose_resolution"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "propose_subject_agreement",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L957",
+      "profile": "subjects",
+      "publishedLine": 114,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_demand_subjugation",
+              "action_ask_to_become_subjugated"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "按初始条款和角色选择方向。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "recruit_army",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L470",
+      "profile": "army",
+      "publishedLine": 115,
+      "routes": [
+        {
+          "method": "recruit_army",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "每一单位独立 build_token，不确定结果只查原单。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "reinforce_selected_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L679",
+      "profile": "template",
+      "publishedLine": 116,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "reinforce"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核实实际舰船去向。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "remove_fleet_template_ship",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1248",
+      "profile": "template",
+      "publishedLine": 117,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "template_remove_one"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "用 expected_template_id、expected_desired 防范过期。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "remove_system_claim",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L275",
+      "profile": "war",
+      "publishedLine": 118,
+      "routes": [
+        {
+          "method": "claim",
+          "select": {
+            "remove": [
+              true
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "每次减一层，不猜测退款。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "reorder_construction",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L79",
+      "profile": "queue",
+      "publishedLine": 119,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "raise_queue"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "lower_queue"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "跨多位需每步重取当前位置，不批量盲移。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "repair_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L691",
+      "profile": "fleet",
+      "publishedLine": 120,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "repair"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "research_anomaly",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L715",
+      "profile": "survey",
+      "publishedLine": 121,
+      "routes": [
+        {
+          "method": "order_survey",
+          "select": {
+            "action": [
+              "research_anomaly"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ],
+          "extraGrant": "research_anomaly"
+        }
+      ],
+      "scope": "选 planet_id 或 target_system_id，联机还需 research_anomaly 授权。核 anomaly_finishes。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "reset_species_rights",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1164",
+      "profile": "species",
+      "publishedLine": 122,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "reset_species_rights"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "resettle_population",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L534",
+      "profile": "colony",
+      "publishedLine": 123,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "resettle_pop"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "同国 pop_group_id 与目标 colony，每次按原生批量迁移。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "respond_to_diplomatic_action",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L837",
+      "profile": "diplomacy",
+      "publishedLine": 124,
+      "routes": [
+        {
+          "method": "respond_diplomatic_offer",
+          "select": {
+            "accept": [
+              true,
+              false
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核对 actor_id、完整十进制 proposal_id 和当前条款。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "retrofit_template_design",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1249",
+      "profile": "template",
+      "publishedLine": 125,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "retrofit_fleet_template"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "刷新 retrofit_options 和受影响成长阶段，实舰升级另下单。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "return_fleet_to_base",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L703",
+      "profile": "fleet",
+      "publishedLine": 126,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "return_to_base"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "命令返回与改设母港互不替代。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "select_council_agenda",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1492",
+      "profile": "government",
+      "publishedLine": 127,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_council_agenda"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "select_event_option",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1099",
+      "profile": "events",
+      "publishedLine": 128,
+      "routes": [
+        {
+          "method": "resolve_event",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "普通、发掘、谍报分别用自身来源和标识。联机特殊事件先 archive，双端确认后才按协议 select。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "select_leader_trait",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1551",
+      "profile": "leaders",
+      "publishedLine": 129,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "choose_leader_trait"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "sell_specimen",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1216",
+      "profile": "specimens",
+      "publishedLine": 130,
+      "scope": "可另行生成明确的外交草案，缺少档案馆内售出报价和资产消失证明。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "对外交易提案可能被拒绝，不能当成即时变现。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "set_colony_designation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L548",
+      "profile": "colony",
+      "publishedLine": 131,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_colony_designation"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "clear_colony_designation"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "指定类型或恢复自动判定。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_default_species",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1166",
+      "profile": "species",
+      "publishedLine": 132,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_default_species"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_default_species_rights",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1162",
+      "profile": "species",
+      "publishedLine": 133,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_default_species_right"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "不带 species_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_defender_war_goal",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L245",
+      "profile": "war",
+      "publishedLine": 134,
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "set_defender_war_goal"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "只按防守方身份和活跃战争复验。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_empire_policy",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L597",
+      "profile": "government",
+      "publishedLine": 135,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "policy"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_espionage_operation_auto_accept",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L219",
+      "profile": "spy",
+      "publishedLine": 136,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_spy_operation_auto_accept"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_fleet_stance",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L19",
+      "profile": "fleet",
+      "publishedLine": 137,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "stance"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_galactic_proposal_stance",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L879",
+      "profile": "community",
+      "publishedLine": 138,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "support_proposed_resolution"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "oppose_proposed_resolution"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "remove_support_for_proposed_resolution"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "仅处理未进入会期的提案立场。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_home_base",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1242",
+      "profile": "fleet",
+      "publishedLine": 139,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "set_home_base"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "用 fleet_id 和本国拥有且控制的 starbase_id 预检。回读同一模板的 home_starbase_id 和人工编辑标记，保留模板数量及付费队列。设置母港不下达移动命令。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_monthly_trade",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1959",
+      "profile": "market",
+      "publishedLine": 140,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "monthly_trade_add"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "monthly_trade_update"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "monthly_trade_remove"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "修改或撤销时用 trade_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_ship_design_upgrade_target",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L454",
+      "profile": "design",
+      "publishedLine": 141,
+      "scope": "已能读逐船、模板和船坞的升级引用。可显式改模板或替换设计，不能借此承诺只改指定船。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "逐船改目标时，模板替换会影响不相关舰船，可能改变付费改装意图。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "set_situation_approach",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1496",
+      "profile": "events",
+      "publishedLine": 142,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "situation"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_species_rights",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1160",
+      "profile": "species",
+      "publishedLine": 143,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_species_right"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "逐项 right_group、right_key 复验。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_starbase_building",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L655",
+      "profile": "yard",
+      "publishedLine": 144,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "category": [
+              "building"
+            ],
+            "action": [
+              "starbase_construction"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "建筑、模块须给 slot_index，升级按等级键。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_starbase_module",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L643",
+      "profile": "yard",
+      "publishedLine": 145,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "category": [
+              "module"
+            ],
+            "action": [
+              "starbase_construction"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "建筑、模块须给 slot_index，升级按等级键。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_system_restriction",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L321",
+      "profile": "nav",
+      "publishedLine": 146,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_system_restriction"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "按 system_id 取 restriction_check，用 restricted 明确限行或解除。核对 restricted_by_empire 和其他星系标记，已有舰队路线是否重算需另查。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "start_research",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L763",
+      "profile": "research",
+      "publishedLine": 147,
+      "routes": [
+        {
+          "method": "set_research",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ],
+          "domain": "research"
+        }
+      ],
+      "scope": "tech_key 来自当前卡。单人忙槽默认仅登记偏好，替换须明确确认取消。联机按 Hold 和 replacement_eligible 约束。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "start_special_project",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L727",
+      "profile": "project",
+      "publishedLine": 148,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "start_special_project"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "只处理可进入本国研究队列的条目。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "start_terraforming",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L502",
+      "profile": "terraform",
+      "publishedLine": 149,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "start_terraforming"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "stop_research",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L307",
+      "profile": "research",
+      "publishedLine": 150,
+      "routes": [
+        {
+          "method": "set_research",
+          "select": {
+            "action": [
+              "cancel"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ],
+          "domain": "research"
+        }
+      ],
+      "scope": "科研 Hold、原键和唯一订单号。只取消普通单槽，必须核点数守恒。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "store_specimen",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1218",
+      "profile": "specimens",
+      "publishedLine": 151,
+      "scope": "补充自有展位 ID 与库存或陈列位置。重复定义回未知，缺少目标排他性及移动后全量对账。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "多份同种标本可能指向不同展位，选错会移动其他物品。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "survey_system",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L798",
+      "profile": "survey",
+      "publishedLine": 152,
+      "routes": [
+        {
+          "method": "order_survey",
+          "select": {},
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "省略 action。原生忙碌时只凭 native_append_valid 提供追加。核 survey_commits。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "toggle_building_enabled",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L80",
+      "profile": "colony",
+      "publishedLine": 153,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "toggle_building"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "toggle_colony_include_in_army_builder",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1706",
+      "profile": "armyPrefs",
+      "publishedLine": 154,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_army_builder_inclusion"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "toggle_exhibit",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1214",
+      "profile": "specimens",
+      "publishedLine": 155,
+      "scope": "新增已核展位启用状态。不能据此断言可解锁或能更改激活状态。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "已有展位启用与未解锁槽位费用不同，空槽没有可交易定义。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "toggle_planet_army_deploy_in_orbit",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1693",
+      "profile": "armyPrefs",
+      "publishedLine": 156,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_army_deploy_in_orbit"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "track_event_chain",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L256",
+      "profile": "events",
+      "publishedLine": 157,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "track_event_chain"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "track_first_contact",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L254",
+      "profile": "contact",
+      "publishedLine": 158,
+      "scope": "可查询并派特使。未核实该对象的 UI 追踪和置顶持久化，不套用 chain_key。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "首次接触与普通事件链可能同名或共用显示位置。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "transfer_ships",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1244",
+      "profile": "fleet",
+      "publishedLine": 159,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "split_ship",
+              "merge"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "先拆一艘并确认新舰队，再检查能否与目标合并。每步单独复核，不冒充一次转移。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "指定子集转移没有原子操作，中途可能重编或失去控制。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "unlock_exhibit",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1212",
+      "profile": "specimens",
+      "publishedLine": 160,
+      "scope": "新增已核展位启用状态。不能据此断言可解锁或能更改激活状态。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "已有展位启用与未解锁槽位费用不同，空槽没有可交易定义。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "update_ship_design_value",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L409",
+      "profile": "design",
+      "publishedLine": 161,
+      "routes": [
+        {
+          "method": "update_ship_design",
+          "select": {
+            "revision_mode": [
+              "save_as_new_design",
+              "native_replace",
+              "native_template_replace"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "同 ID 的 native_component_edit 还有更严格的单人限制，不能移用于联机。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "update_species_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1603",
+      "profile": "species",
+      "publishedLine": 162,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "modify_species_template"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "upgrade_building",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L787",
+      "profile": "construction",
+      "publishedLine": 163,
+      "routes": [
+        {
+          "method": "queue_construction",
+          "select": {
+            "construction_type": [
+              "upgrade_building"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ],
+          "domain": "construction",
+          "extraGrant": "upgrade_building"
+        }
+      ],
+      "scope": "联机除方法外还要授予该施工变体。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "upgrade_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L667",
+      "profile": "fleet",
+      "publishedLine": 164,
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "upgrade"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "用确切 construction_queue_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "upgrade_megastructure",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1288",
+      "profile": "expansion",
+      "publishedLine": 165,
+      "routes": [
+        {
+          "method": "order_build_special_expansion",
+          "select": {
+            "action": [
+              "upgrade"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "upgrade_starbase",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L789",
+      "profile": "yard",
+      "publishedLine": 166,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "category": [
+              "upgrade"
+            ],
+            "action": [
+              "starbase_construction"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "建筑、模块须给 slot_index，升级按等级键。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "use_bypass",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L25",
+      "profile": "nav",
+      "publishedLine": 167,
+      "routes": [
+        {
+          "method": "order_fleet_move",
+          "select": {
+            "action": [
+              "use_bypass"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核对 bypass_id，有多出口时明确 destination_bypass_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "veto_galactic_proposal",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L876",
+      "profile": "community",
+      "publishedLine": 168,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "veto_resolution"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "vote_on_diplomatic_action",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L847",
+      "profile": "federation",
+      "publishedLine": 169,
+      "routes": [
+        {
+          "method": "respond_diplomatic_offer",
+          "select": {
+            "federation_vote": [
+              true
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "从 federation_votes 取提案发起人及十进制 ID。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "withdraw_galactic_proposal",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L891",
+      "profile": "community",
+      "publishedLine": 170,
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "withdraw_proposed_resolution"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "abandon_ideology",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1750",
+      "profile": "ideology",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action_key": [
+              "action_abandon_ideology"
+            ],
+            "action": [
+              "ideology_action"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "abort_dismantle_megastructure",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1292",
+      "profile": "expansion",
+      "routes": [
+        {
+          "method": "order_build_special_expansion",
+          "select": {
+            "action": [
+              "abort_dismantle"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "activate_accord",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1191",
+      "profile": "discoveries",
+      "scope": "当前未验证对应关系及费用，不能混用文物或外交协定键。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "关系专属协定受目标和资格约束，普通文物行动无法定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "activate_astral_action",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1190",
+      "profile": "discoveries",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "activate_astral_action"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "activate_cloaking",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L29",
+      "profile": "fleet",
+      "scope": "缺少可见侦测环境、资格及实际切换回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "隐形切换影响暴露风险和冷却。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "active_reconnaissance",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L27",
+      "profile": "fleet",
+      "scope": "已有移动、跟随和调查，只按各自合法目标使用。缺少这些任务的独立开始、终止证明。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "专属舰队任务有不同角色和持续状态。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "add_council_position",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1533",
+      "profile": "government",
+      "scope": "已开放席位按 position_id 任免。无新增席位费用与回读证明。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "未开放内阁席位无法仅靠换人创建或解锁。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "add_planet_to_sector",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L19",
+      "profile": "territory",
+      "scope": "只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "星区变动可改变其他星球的行政归属和总督作用范围。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "adopt_ideology",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1736",
+      "profile": "ideology",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action_key": [
+              "action_adopt_ideology"
+            ],
+            "action": [
+              "ideology_action"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "ask_to_leave_federation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1013",
+      "profile": "federation",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_ask_to_leave_federation"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "assist_detection",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L22",
+      "profile": "fleet",
+      "scope": "已有移动、跟随和调查，只按各自合法目标使用。缺少这些任务的独立开始、终止证明。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "专属舰队任务有不同角色和持续状态。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "build_megastructure_module",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1294",
+      "profile": "expansion",
+      "scope": "无已核组件插槽和定价，不用本体升级或拆除代替。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "巨构组件和本体拥有不同 ID，误用本体拆除可能整座报废。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "build_observation_station",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1931",
+      "profile": "outpost",
+      "routes": [
+        {
+          "method": "order_build_outpost",
+          "select": {
+            "station_type": [
+              "observation_station"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "明确 planet_id 和所在星系。只能采用该站型的原生候选。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "cancel_ideology_action",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1792",
+      "profile": "ideology",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "cancel_ideology_action"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "cancel_spy_network_operation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L217",
+      "profile": "spy",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "cancel_spy_operation"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "cancel_trade_deal",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1055",
+      "profile": "trade",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_cancel_trade_deal"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "从 trade_deals 精确选择双方与 deal_id。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_ideological_rivalry",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1027",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_declare_ideological_rival",
+              "action_end_ideological_rivalry"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_imperial_council",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1017",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_add_imperial_council_member",
+              "action_remove_imperial_council_member"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_pre_ftl_enlightenment",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1025",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_societal_enlightenment",
+              "action_stop_societal_enlightenment",
+              "action_stratified_technological_enlightenment",
+              "action_stop_stratified_technological_enlightenment",
+              "action_open_technological_enlightenment",
+              "action_stop_open_technological_enlightenment"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_pre_ftl_trade",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1023",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_pre_ftl_trade",
+              "action_stop_pre_ftl_trade"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_secret_fealty",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1035",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_pledge_secret_fealty",
+              "action_propose_secret_fealty",
+              "action_propose_to_break_secret_fealty",
+              "action_break_secret_fealty"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_subject_integration",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1038",
+      "profile": "subjects",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_integrate_subject",
+              "action_cancel_subject_integration"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "change_waystation_pact",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1015",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_form_waystation_pact",
+              "action_break_waystation_pact"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "create_and_apply_species_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1633",
+      "profile": "species",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "create_species_template"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "apply_species_template"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "分两步确认新模板 ID，按最新殖民地再开项目，失败不得重建模板。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "建成后应用项目可能因人口、费用变化被拒。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "create_sector",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L18",
+      "profile": "territory",
+      "scope": "只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "星区变动可改变其他星球的行政归属和总督作用范围。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "deactivate_cloaking",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L30",
+      "profile": "fleet",
+      "scope": "缺少可见侦测环境、资格及实际切换回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "隐形切换影响暴露风险和冷却。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "delete_sector",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L23",
+      "profile": "territory",
+      "scope": "只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "星区变动可改变其他星球的行政归属和总督作用范围。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "dismantle_megastructure",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1290",
+      "profile": "expansion",
+      "routes": [
+        {
+          "method": "order_build_special_expansion",
+          "select": {
+            "action": [
+              "dismantle"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "dismantle_megastructure_module",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1296",
+      "profile": "expansion",
+      "scope": "无已核组件插槽和定价，不用本体升级或拆除代替。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "巨构组件和本体拥有不同 ID，误用本体拆除可能整座报废。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "elect_ruler",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1851",
+      "profile": "government",
+      "scope": "可处理已公开且可选的事件，不能假定能够发起选举或投票。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "改选窗口和候选名单会过期，直接任免不能代表选举结果。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "emergency_election",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1838",
+      "profile": "government",
+      "scope": "可处理已公开且可选的事件，不能假定能够发起选举或投票。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "改选窗口和候选名单会过期，直接任免不能代表选举结果。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "end_senate_session",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L867",
+      "profile": "community",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "end_senate_session"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "faction_action",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1877",
+      "profile": "government",
+      "scope": "政策、法令和意识形态命令不能确认某个派系的具体行动。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "派系专属行动可能修改支持度和资源。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "hire_and_assign_leader",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1903",
+      "profile": "leaders",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "hire_leader"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_council"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_governor"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        },
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "assign_fleet_leader"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "拆成两个订单，招聘回读后刷新岗位。第二步失败保留已雇用身份，禁止重复招聘。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "招聘和任职中间可能失去职位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "invite_adopt_ideology",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1030",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_invite_adopt_ideology"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "launch_council_agenda_early",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1494",
+      "profile": "government",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "finish_council_agenda_early"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "lock_bypass",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L26",
+      "profile": "nav",
+      "scope": "只能读取、探索或使用合法路径。没有封闭资格和反向开放回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "封闭旁路会同时改变多条路线。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "move_capital",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L24",
+      "profile": "territory",
+      "scope": "目标同时需要首府类型和新旧归属双向证据。现有定位和总督任免不能替代。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "在占领或迁都时混淆帝国首都和星区首府将影响多个殖民地。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "move_fleet_to_coordinate",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L15",
+      "profile": "nav",
+      "scope": "支持星系、天体和旁路。缺少任意坐标的规范化及双端验证。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "坐标缺失场景和目标参考系时会把船送错位置。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "move_sector_capital",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L22",
+      "profile": "territory",
+      "scope": "目标同时需要首府类型和新旧归属双向证据。现有定位和总督任免不能替代。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "在占领或迁都时混淆帝国首都和星区首府将影响多个殖民地。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "offer_trade_deal",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1053",
+      "profile": "trade",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_offer_trade_deal"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "按原生可选项目组合，先查完整草案和分页条款。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "overclock_megastructure",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1298",
+      "profile": "expansion",
+      "scope": "未证实切换字段、持续期和费用来源。保留逐级升级。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "超频可能改变维护与持续效果。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "remove_planet_from_sector",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L20",
+      "profile": "territory",
+      "scope": "只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "星区变动可改变其他星球的行政归属和总督作用范围。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_army",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L19",
+      "profile": "army",
+      "scope": "按完整 ID 读取相关上下文。没有 army 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_council_titles",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L22",
+      "profile": "government",
+      "scope": "按完整 ID 读取相关上下文。没有 council_titles 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_country",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L18",
+      "profile": "government",
+      "scope": "按完整 ID 读取相关上下文。没有 country 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_faction",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L20",
+      "profile": "government",
+      "scope": "按完整 ID 读取相关上下文。没有 faction 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L16",
+      "profile": "fleet",
+      "scope": "按完整 ID 读取相关上下文。没有 fleet 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_ideology",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1806",
+      "profile": "ideology",
+      "scope": "按完整 ID 读取相关上下文。没有 ideology 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_leader",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L18",
+      "profile": "leaders",
+      "scope": "按完整 ID 读取相关上下文。没有 leader 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_planet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L17",
+      "profile": "colony",
+      "scope": "按完整 ID 读取相关上下文。没有 planet 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_ruler_titles",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L21",
+      "profile": "government",
+      "scope": "按完整 ID 读取相关上下文。没有 ruler_titles 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_sector",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L20",
+      "profile": "territory",
+      "scope": "按完整 ID 读取相关上下文。没有 sector 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_ship",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L16",
+      "profile": "fleet",
+      "scope": "按完整 ID 读取相关上下文。没有 ship 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_species",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L19",
+      "profile": "species",
+      "scope": "按完整 ID 读取相关上下文。没有 species 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_system",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L17",
+      "profile": "nav",
+      "scope": "按完整 ID 读取相关上下文。没有 system 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "rename_waystation_network",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L23",
+      "profile": "nav",
+      "scope": "按完整 ID 读取相关上下文。没有 waystation_network 名称写回及多语言一致性证明，设计新名称接口限新设计。",
+      "gap": {
+        "priority": 3,
+        "scenarioAndImpact": "同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "request_imperium_membership",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1019",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_ask_to_join_galactic_empire"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "reroll_ideology_tenets",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1778",
+      "profile": "ideology",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "reroll_tenets"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "reveal_presence",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1021",
+      "profile": "diplomacy",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_reveal_presence"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "select_ideology_tenet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1764",
+      "profile": "ideology",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "select_active_tenet"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_ai_robot_settings",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1168",
+      "profile": "government",
+      "scope": "仅可改明确可见且可提交的政策或权利。缺独立设置回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "本国机器人设置与全局 AI 控制、物种权利的作用范围不同。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "set_autopick_leader_traits",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1825",
+      "profile": "leaders",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "set_autopick_leader_traits"
+            ]
+          },
+          "spFlags": [
+            "commit"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "set_colony_automation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L16",
+      "profile": "colony",
+      "scope": "读取职位、建设和定位，显式下具体经营命令。恢复原版控制须走已有释放协议。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "开关原版自动经营会与 DSH 指令争抢资源。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "set_fleet_automation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L28",
+      "profile": "fleet",
+      "scope": "可依当前状态指定具体行动。没有这些持续设置对应的执行与状态读取，不能套用普通 stance。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "舰队长期偏好会改变后续路径、作战或成长，可能覆盖任务。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "set_force_evasive_pathfinding",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L31",
+      "profile": "fleet",
+      "scope": "可依当前状态指定具体行动。没有这些持续设置对应的执行与状态读取，不能套用普通 stance。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "舰队长期偏好会改变后续路径、作战或成长，可能覆盖任务。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "set_pending_colony_designation",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L17",
+      "profile": "colony",
+      "scope": "待正式建立后按返回的新 colony_id 设定位。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "殖民完成前缺少稳定 colony_id，抢设会串入旧槽。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "set_sector_auto_expand",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L21",
+      "profile": "territory",
+      "scope": "只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "星区变动可改变其他星球的行政归属和总督作用范围。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "set_space_fauna_growth_stance",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L20",
+      "profile": "fleet",
+      "scope": "可依当前状态指定具体行动。没有这些持续设置对应的执行与状态读取，不能套用普通 stance。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "舰队长期偏好会改变后续路径、作战或成长，可能覆盖任务。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "split_fleet_template",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1250",
+      "profile": "template",
+      "routes": [
+        {
+          "method": "order_military_action",
+          "select": {
+            "action": [
+              "split_template"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "核实实际舰船去向。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "support_election_candidate",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1864",
+      "profile": "government",
+      "scope": "可处理已公开且可选的事件，不能假定能够发起选举或投票。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "改选窗口和候选名单会过期，直接任免不能代表选举结果。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "support_subject_independence",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1032",
+      "profile": "subjects",
+      "routes": [
+        {
+          "method": "propose_diplomatic_action",
+          "select": {
+            "action": [
+              "action_support_independence",
+              "action_break_support"
+            ]
+          },
+          "mpFlags": [
+            "p0",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "switch_fleet_mission",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L21",
+      "profile": "fleet",
+      "scope": "已有移动、跟随和调查，只按各自合法目标使用。缺少这些任务的独立开始、终止证明。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "专属舰队任务有不同角色和持续状态。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "terraform_fleet",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1300",
+      "profile": "terraform",
+      "scope": "仅有已核天体改造，不能用同名行为替代。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "舰队专属环境改造有不同发令者和资格。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "toggle_fleet_rally_troops",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1719",
+      "profile": "fleet",
+      "scope": "可依当前状态指定具体行动。没有这些持续设置对应的执行与状态读取，不能套用普通 stance。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "舰队长期偏好会改变后续路径、作战或成长，可能覆盖任务。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "unlock_council_position",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1517",
+      "profile": "government",
+      "scope": "已开放席位按 position_id 任免。无新增席位费用与回读证明。",
+      "gap": {
+        "priority": 2,
+        "scenarioAndImpact": "未开放内阁席位无法仅靠换人创建或解锁。"
+      },
+      "test": "U1.actionMatrix",
+      "sp": "no_write",
+      "mp": "no_write"
+    },
+    {
+      "id": "upgrade_defense_platforms",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1251",
+      "profile": "yard",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "starbase_upgrade_platforms"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "scope": "按已核平台整体升级清单。",
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    },
+    {
+      "id": "uplift_species",
+      "source": "https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1648",
+      "profile": "species",
+      "routes": [
+        {
+          "method": "set_domain_control",
+          "select": {
+            "action": [
+              "begin_uplifting"
+            ]
+          },
+          "spFlags": [
+            "commit",
+            "confirm"
+          ],
+          "mpFlags": [
+            "p0",
+            "commit",
+            "confirm"
+          ]
+        }
+      ],
+      "test": "U1.actionMatrix",
+      "sp": "authorized_ai",
+      "mp": "paired_grant"
+    }
+  ],
+  "verification": {
+    "U1.actionMatrix": "offline_discovery_and_selectors",
+    "sp": "not_run_in_game",
+    "mp": "not_run_in_game"
+  }
+}

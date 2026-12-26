@@ -1,15 +1,62 @@
 {
   "base": "1.6.1",
-  "target": "1.7.0",
+  "target": "1.8.0",
   "changes": [
-    ["可在一次查询中组合多个领域，按需返回决策摘要、指定字段或相对上次读取的变化。保留原有完整读取。", "Combine reads across domains and request decision summaries, groups of fields or changes since a previous read. Full reads remain available."],
-    ["等待支持筛选事件、对象、游戏日期和可观测的资源阈值。可在唤醒时附带关联详情。修复会话 ID 截短后误清有效绑定的问题。", "Wait for selected events, objects, game dates or resource thresholds and request related details on wake. A shortened session ID no longer clears a valid binding."],
-    ["批量提交逐笔执行，可按原单号续查。前置订单只入队、结果未知或来自旧配对时，不会据此执行依赖项。", "Submit orders in sequence and resume by original order ID. A queued, unresolved or previous-pair order cannot satisfy a new dependency."],
-    ["可按需读取已知对象的原版、DLC 和 MOD 定义与本地化。实际费用和可用条件仍由游戏判定。", "Look up base game, DLC and mod definitions and localized text for visible objects. The game determines current costs and availability."],
-    ["为压缩长行的客户端提供可选的分行记录格式，保留结构化结果。Token Saver 不是必需组件。", "Clients that compress long lines can request line-based records with structured results preserved. Token Saver is optional."],
-    ["批量续页可直接传回游标，历史视图可按序号补取。支持按当前授权帝国的战争状态和资源变化提醒。", "Continue batches by cursor and refresh individual items by index. Request alerts on resource changes or the authorized empire’s war status."],
-    ["修正建筑槽位与实际区域的对应关系，补充传统的原生效果和 MOD 费用说明。", "Resolve building slots against the current zone. Read native tradition effects and cost factors from mod definitions."],
-    ["单人可只读检查完整接管条件。改进混合控制、月度交易和外交参数校验。", "Check single-player takeover readiness without taking control. Improved hybrid control, monthly trade and diplomacy validation."],
-    ["Setup 使用启动器自定义插件路径时不再要求默认文档目录可用。", "Setup now honors a custom launcher plugin directory when the default Documents folder is unavailable."]
+    [
+      "可在一次查询中组合多个领域，按需返回决策摘要、指定字段或相对上次读取的变化。保留原有完整读取。",
+      "Combine reads across domains and request decision summaries, groups of fields or changes since a previous read. Full reads remain available."
+    ],
+    [
+      "等待支持筛选事件、对象、游戏日期和可观测的资源阈值。可在唤醒时附带关联详情。修复会话 ID 截短后误清有效绑定的问题。",
+      "Wait for selected events, objects, game dates or resource thresholds and request related details on wake. A shortened session ID no longer clears a valid binding."
+    ],
+    [
+      "批量提交逐笔执行，可按原单号续查。前置订单只入队、结果未知或来自旧配对时，不会据此执行依赖项。",
+      "Submit orders in sequence and resume by original order ID. A queued, unresolved or previous-pair order cannot satisfy a new dependency."
+    ],
+    [
+      "可按需读取已知对象的原版、DLC 和 MOD 定义与本地化。实际费用和可用条件仍由游戏判定。",
+      "Look up base game, DLC and mod definitions and localized text for visible objects. The game determines current costs and availability."
+    ],
+    [
+      "为压缩长行的客户端提供可选的分行记录格式，保留结构化结果。Token Saver 不是必需组件。",
+      "Clients that compress long lines can request line-based records with structured results preserved. Token Saver is optional."
+    ],
+    [
+      "批量续页可直接传回游标，历史视图可按序号补取。支持按当前授权帝国的战争状态和资源变化提醒。",
+      "Continue batches by cursor and refresh individual items by index. Request alerts on resource changes or the authorized empire’s war status."
+    ],
+    [
+      "修正建筑槽位与实际区域的对应关系，补充传统的原生效果和 MOD 费用说明。",
+      "Resolve building slots against the current zone. Read native tradition effects and cost factors from mod definitions."
+    ],
+    [
+      "单人可只读检查完整接管条件。改进混合控制、月度交易和外交参数校验。",
+      "Check single-player takeover readiness without taking control. Improved hybrid control, monthly trade and diplomacy validation."
+    ],
+    [
+      "Setup 使用启动器自定义插件路径时不再要求默认文档目录可用。",
+      "Setup now honors a custom launcher plugin directory when the default Documents folder is unavailable."
+    ],
+    [
+      "在游戏自己的 DX11 呈现入口分派帧任务，修复主菜单仍在绘制而 MCP 请求不再处理的问题。开局按就绪画面和实际会话确认。",
+      "Dispatch on the game's DX11 presentation path when verified. Fix a responsive menu with stalled MCP requests and verify the playable session before reporting a new game."
+    ],
+    [
+      "修正前哨报价、科研船队列及操作发现。可设置舰队母港、星系禁行和分学科自动科研，查看本国展品位置。",
+      "Correct outpost quotes, science ship queues and action discovery. Set fleet home bases, restrict travel through systems, toggle automatic research by area and locate owned exhibits."
+    ],
+    [
+      "修复联机权限交集、旧订单隔离、补员计数和交还。没有模型时可用 Host-Control.cmd 核查并交还。",
+      "Fix multiplayer grant intersection, stale order isolation, reinforcement accounting and handback. Use Host-Control.cmd to check and release control without a model."
+    ],
+    [
+      "长期记忆交给客户端管理，无需迁移数据库。私人联机开放，双方须使用同一构建，只有房主需要连接模型。本版未做真实双机测试。",
+      "The harness manages long-term memory. No database migration is required. Private multiplayer remains enabled. Match builds on both PCs. Only the host needs a model. This version was not tested on two real PCs."
+    ],
+    [
+      "1.8.0 是原维护者计划发布的最后一个功能版本。欢迎依照许可继续维护或分叉。未承诺未来游戏版本适配。",
+      "1.8.0 is the original maintainer’s last planned feature release. Community maintenance and forks are welcome under the license. Compatibility with future game versions is not promised."
+    ]
   ]
 }

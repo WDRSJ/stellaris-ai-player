@@ -13,6 +13,7 @@ import guides
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "m56/unified"))
 import build
+import acceptance
 
 
 def notes(v, title):
@@ -22,6 +23,8 @@ def notes(v, title):
         raise ValueError("changes.json requires Chinese and English pairs")
     lines = [f"# {title}", "", v["build"], ""]
     docs = f"https://github.com/WDRSJ/stellaris-ai-player/releases/download/v{v['version']}/"
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        docs = ""
     manual = f"{docs}Stellaris-AI-Player-v{v['version']}-Guide-"
     lines.extend([f"[中文玩家手册]({manual}zh-CN.pdf) · [MCP 快速接入]({docs}MCP-Quickstart.md)",
                   f"[English player guide]({manual}EN.pdf) · [MCP setup]({docs}MCP-Quickstart-EN.md)", ""])
@@ -68,7 +71,7 @@ def notes(v, title):
         lines.extend(["## "+heading, "", text, ""])
         lines.extend("- "+pair[i] for pair in changes)
         lines.extend(["",limits,""])
-    if previous:
+    if previous and os.environ.get("GITHUB_ACTIONS") == "true":
         lines.append(f"[变更对比 / Compare changes](https://github.com/WDRSJ/stellaris-ai-player/compare/v{previous}...v{v['version']})")
     return "\n".join(lines)+"\n"
 
@@ -77,11 +80,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--node-root",type=Path,required=True)
     parser.add_argument("--isolated",action="store_true")
+    parser.add_argument("--verify-source",action="store_true")
+    parser.add_argument("--session-trace",type=Path)
+    parser.add_argument("--live-session")
     parser.add_argument("--previous",type=Path)
+    parser.add_argument("--upgrade-from",type=Path,action="append",default=[])
+    parser.add_argument("--launcher-dir",type=Path)
     args = parser.parse_args()
     v = version.check()
     prefix = version.asset_prefix(v)
-    title = f"Stellaris AI Player v{v['version']} | Stellaris {v['game']}"
+    title = ("Stellaris AI Player 1.8.0 Final" if v["version"] == "1.8.0" else
+             f"Stellaris AI Player v{v['version']} | Stellaris {v['game']}")
     dest = ROOT / "artifacts" / prefix
     if dest.resolve() != dest:
         raise ValueError("Redirected artifacts directory")
@@ -106,6 +115,7 @@ def main():
         guides.export(folder,v["version"])
         (folder/"notes.md").write_text(notes(v,title),encoding="utf8")
         (folder/"release.json").write_text(json.dumps(dict(**v,tag="v"+v["version"],title=title,prefix=prefix),indent=2)+"\n",encoding="utf8")
+        acceptance.verify(folder, src, v, prefix, args)
         dest.mkdir(exist_ok=True)
         for p in folder.iterdir():
             p.replace(dest / p.name)

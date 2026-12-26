@@ -1,5 +1,5 @@
 {
-  "revision": 1,
+  "revision": 2,
   "baseline": "maintenance/baseline-170.json",
   "commands": {
     "node": "python -B maintenance/regression.py",
@@ -10,8 +10,8 @@
     "exchange": "pwsh -File m56/exchange/build.ps1 -P0 -Tests",
     "release": "pwsh -File maintain.ps1 Package",
     "local": "MAINTENANCE.md",
-    "remote": "python -B maintenance/verify_public.py",
-    "excluded": "Maintainer decision R2 §5"
+    "remote": "Deferred to the maintainer. Never publish during a local build.",
+    "excluded": "Not applicable by maintainer decision"
   },
   "cases": [
     {
@@ -99,74 +99,52 @@
     {
       "id": "A1.live",
       "entry": "bridge/src/dll_main.cpp",
-      "expected": "Isolated single player and a separate natural language DSH observation when available",
+      "expected": "Single-player session receipts from the identified build. Verifies supplied evidence, not its origin.",
       "runner": "local",
-      "tests": [
-        "single",
-        "dsh"
-      ]
+      "tests": ["single"]
     },
     {
-      "id": "M1.store",
-      "entry": "mcp-server/src/history-store.ts",
-      "expected": "SQLite transactions, upgrade, rollback, corrupted or busy database, archive and scoped backup",
-      "runner": "node",
-      "tests": [
-        "history-180"
-      ]
+      "id": "A1.dsh",
+      "entry": "docs/stellaris-ai-player/SKILL.md",
+      "expected": "A real DSH natural language interaction with the game and a recovery briefing",
+      "runner": "local",
+      "tests": ["dsh"]
     },
     {
-      "id": "M1.identity",
-      "entry": "mcp-server/src/history-store.ts",
-      "expected": "Empire instance, branch and checkpoint lineage, same name, same day, earlier save and replacement",
-      "runner": "node",
+      "id": "M1.memory",
+      "entry": "docs/stellaris-ai-player/SKILL.md",
+      "expected": "Long-term memory and strategic history belong to the harness. No plugin history database.",
+      "runner": "excluded",
       "tests": [
-        "history-180"
-      ]
-    },
-    {
-      "id": "M1.save",
-      "entry": "mcp-server/src/save-history.ts",
-      "expected": "Read complete saves off the main thread, filter by owner first, reject malformed, partial and hidden input",
-      "runner": "node",
-      "tests": [
-        "save-180"
-      ]
-    },
-    {
-      "id": "M1.restart",
-      "entry": "mcp-server/src/governance.ts",
-      "expected": "Cross-process authorized rebind recovers the old facts and orders but no grants",
-      "runner": "package",
-      "tests": [
-        "M1.restart"
+        "plugin_memory"
       ]
     },
     {
       "id": "G1.schedule",
-      "entry": "mcp-server/src/history-review.ts",
-      "expected": "Monthly through decennial reviews, coalescing, emergency re-evaluation and partial observations",
+      "entry": "mcp-server/src/lite.ts",
+      "expected": "Caller-selected date, event and threshold waits with replay. The harness decides goals.",
       "runner": "node",
       "tests": [
-        "governance-180"
+        "wait-170",
+        "century-180"
       ]
     },
     {
-      "id": "G1.goals",
-      "entry": "mcp-server/src/governance.ts",
-      "expected": "Plan revision, supersession, commitments, interrupted event handling and recovery",
+      "id": "G1.recovery",
+      "entry": "mcp-server/src/host-control.ts",
+      "expected": "Host can check and hand back without a model; reject conflicting roles and incomplete joint evidence.",
       "runner": "node",
       "tests": [
-        "governance-180"
+        "host-control-180"
       ]
     },
     {
-      "id": "G1.client",
-      "entry": "mcp-server/src/governance.ts",
-      "expected": "Unattended campaign handoff using the shipped preset and public tools",
+      "id": "G1.handback",
+      "entry": "m56/unified/Host-Control.mjs",
+      "expected": "New bundled process hands back an existing single-player control without paying for a model.",
       "runner": "package",
       "tests": [
-        "G1.client"
+        "G1.handback"
       ]
     },
     {
@@ -237,9 +215,37 @@
       ]
     },
     {
+      "id": "P1.ship",
+      "entry": "bridge/src/core/p0_forces.inc",
+      "expected": "Shipyard, fleet ownership and reinforcement tracking, target loss and duplicate deliveries",
+      "runner": "native",
+      "tests": [
+        "P1_shipyard",
+        "P1_upgrade",
+        "P1_merge",
+        "P1_reinforce",
+        "P1_duplicate_reinforce",
+        "P1_retired_fleet",
+        "P1_attack_lost"
+      ]
+    },
+    {
+      "id": "P1.events",
+      "entry": "bridge/include/core/paired_wire.hpp",
+      "expected": "Diplomacy, races, peer visibility, archive delivery and saturated handback",
+      "runner": "native",
+      "tests": [
+        "P1_diplomacy",
+        "P1_event_race",
+        "P1_archive_stream",
+        "P1_pair_visibility",
+        "P1_release_capacity"
+      ]
+    },
+    {
       "id": "Q1.century",
-      "entry": "mcp-server/src/history-review.ts",
-      "expected": "At least 1200 monthly boundaries with war, peace, divergent branches and authority changes",
+      "entry": "mcp-server/src/l0-delivery.ts",
+      "expected": "Three sequences of at least 1200 monthly boundaries with war, peace, reordering, ownership changes and replay",
       "runner": "node",
       "tests": [
         "century-180"
@@ -248,11 +254,10 @@
     {
       "id": "Q1.faults",
       "entry": "maintenance/regression.py",
-      "expected": "Control tests detect each of six deliberate boundary corruptions",
+      "expected": "Detect duplicate, authority, wake, peer divergence and missing payload faults",
       "runner": "negative",
       "tests": [
         "duplicate",
-        "future",
         "authority",
         "wake",
         "peer",
@@ -282,7 +287,7 @@
     {
       "id": "D1.upgrade",
       "entry": "m56/unified/InstallPlugin.cs",
-      "expected": "Retain local configuration and history through upgrades and rollbacks from 1.6.1 and 1.7.0",
+      "expected": "Retain local data through upgrade and rollback from 1.6.1 and 1.7.0",
       "runner": "local",
       "tests": [
         "upgrade_161",

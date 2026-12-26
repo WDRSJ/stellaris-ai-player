@@ -85,7 +85,9 @@ jobs:
             echo "Already tagged or drafted: $TAG. No changes."
             exit 0
           fi
+          sha256sum --check --strict SHA256SUMS.txt
           gh release create "$TAG" --target "$GITHUB_SHA" --draft --title "$TITLE" --notes-file notes.md \
             "$PREFIX-Setup.exe" "$PREFIX-Launcher.zip" "$PREFIX-Source.zip" \
             "Stellaris-AI-Player-$TAG-Guide-zh-CN.pdf" "Stellaris-AI-Player-$TAG-Guide-EN.pdf" \
-            "MCP-Quickstart.md" "MCP-Quickstart-EN.md"
+            "MCP-Quickstart.md" "MCP-Quickstart-EN.md" \
+            "Stellaris-AI-Player-$TAG-Acceptance.json" "Stellaris-AI-Player-$TAG-DSH-Skill.zip" SHA256SUMS.txt

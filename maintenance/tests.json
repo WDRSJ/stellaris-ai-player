@@ -10,6 +10,11 @@
   "mcp-server/test/universal-control.mjs",
   "scripts/test_m56_fleet_reobserve.cpp",
   "scripts/test_m56_tradition_quote.cpp",
+  "scripts/test_m56_paired_protocol.cpp",
+  "mcp-server/test/upstream-180.mjs",
+  "mcp-server/test/century-180.mjs",
+  "mcp-server/test/host-control-180.mjs",
+  "scripts/test_m56_system_restrictions.cpp",
   "maintenance/native/CMakeLists.txt",
   "m56/exchange/TestExchange.cs"
 ]

@@ -21,43 +21,63 @@ DeepSeek models and DeepSeek Harness (DSH) contributed to code changes, progress
 
 本项目将本地 Stellaris 的游戏信息和操作入口提供给 MCP 客户端。模型决定如何经营帝国，游戏引擎负责合法性与执行。宿主会话工具和帝国授权相互独立。每次更换世界都要重新确认控制对象。
 
-当前源码面向 Windows x64、Stellaris 4.6.2 的 PE 时间戳 0x6B12A621、Stellaris 社区启动器 stl 0.1.15 及协议 1。源码可见、构建通过、单机实测、双机实测及正式支持是不同状态。本源码包不附现场验收结果。
+**1.8.0 本地候选，尚未发布。** 目标为 Windows x64、Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）、协议 1。构建号见 [version.json](version.json)。上方鸣谢涉及历次开发和历史实测，本版测试范围以对应构建的验收报告为准。[已发布版本](https://github.com/WDRSJ/stellaris-ai-player/releases)请使用各自配套的手册。
 
 ## 玩家安装
 
-**第一次使用** · [下载 1.6.1 中文玩家手册（PDF）](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.1/Stellaris-AI-Player-v1.6.1-Guide-zh-CN.pdf) · [在线阅读安装与连接说明](m56/unified/README.zh-CN.md)
+[中文快速上手](docs/MCP-Quickstart.md) · [中文玩家手册源文件](docs/Player-Guide.zh-CN.html) · [安装与恢复](m56/unified/README.zh-CN.md) · [现场操作单](m56/package/现场操作单.md)
 
-可使用 DSH 或其他支持本地 MCP（stdio）和工具调用的客户端。单人由自己连接模型，联机时只需房主连接，朋友安装并启用同版插件即可。
+单人玩家自己连接模型。本版保留并开放私人联机功能。房主与同伴应使用同一构建，只有房主需要连接模型。本版未进行真实双机实测。
 
-**New players** · [Download the English player guide (PDF)](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.1/Stellaris-AI-Player-v1.6.1-Guide-EN.pdf) · [MCP setup and sample configuration](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.6.1/MCP-Quickstart-EN.md)
+1. **安装和启用**　先备份存档，退出游戏。运行本地构建的 `*-Setup.exe`，或解压 `*-Launcher.zip` 后在 [社区启动器 stl](https://github.com/Yidhar/stellaris-launcher/releases) 中导入直接含 `stl-plugin.json` 的目录。允许加载 DLL，在当前播放集勾选 **Stellaris AI Player**，从该启动器启动。安装器的 `--check` 可只读核对安装。
+2. **连接 DSH**　单人或房主在已安装目录运行 `Host-DSH.cmd`，在 DSH Desktop 的“插件 → 添加插件”中导入 `logs\DSH-registration` 并启用。已有服务先检查路径、重连。可选的 `*-DSH-Skill.zip` 解压到项目的 `.dsh\skills\`，新会话中加载 [stellaris-ai-player 技能](docs/stellaris-ai-player/SKILL.md)。登记、加载技能和授予帝国控制权是三个独立步骤。也可使用支持本地 stdio MCP 的其他客户端。
+3. **入局**　用存档副本核对游戏日期与名单。私人 Steam 联机双方各选不同的真人帝国，核对校验码、MOD 顺序、插件构建和配对。房主将第三个独立 AI 帝国交给模型。同伴只需安装并启用相同构建。
+4. **授权、续办与交还**　下列指令逐条发送。先把“帝国全名”换成唯一目标。全权包括战争与外交，模型调用按客户端设置计费。DSH 按自身设置管理目标、策略和长期记忆。插件只提供当前授权下的观测、执行、等待和回执。
 
-Use DSH or another client that supports local MCP (stdio) and tool calls. In multiplayer, both players enable the same plugin build. Only the host needs to connect a model.
+> 只读查询本局构建号、日期、模式、当前授权和可选独立 AI 帝国的名称、编号。联机核对双方配对，先不接管。
 
-使用发布者提供的 `*-Setup.exe` 可直接安装到当前用户的游戏文档插件目录。已有社区启动器也可从 `*-Launcher.zip` 安装。包内含 Node.js 和生产依赖，Peer 无需另装 DSH。按照[社区启动器插件规范](https://github.com/Yidhar/stellaris-launcher/blob/v0.1.15/docs/PLUGINS.md)，DLL 由启动器按当前播放集加载，安装器不会代为启用。可先运行安装器的 `--check` 只读核对文件。请查看[玩家说明](m56/unified/README.zh-CN.md)和[现场操作单](m56/package/现场操作单.md)。
+> /goal 仅在本局全权经营独立 AI 帝国「帝国全名」，保护真人帝国。联机仅用双方共同授予的能力。按实际效果跟进原单，结果不明不重发。等待相关变化，换局停止。
 
-当前源码配套文档 · [中文版 MCP 接入与长局用法](docs/MCP-Quickstart.md) · [English MCP setup and long-session tips](docs/MCP-Quickstart-EN.md)。已发布版本请使用对应 Release 的手册。
+> 立即停止新增操作，保留已付款项目，交还给原生 AI。核对交还回执，报告未决订单，结束目标。联机核实双方同一步释放。
 
-## 从源码构建
+**掉线或旧档**　同局重连先用 `Host-Status.cmd` 检查连接，再核对本局、目标、权限和原单。读档、换局、身份变化后重新授权。暂停对话不代表交还。若 DSH 不可用，保留游戏运行，暂停目标，必要时断开该 MCP 服务。单人或房主在安装目录运行 `Host-Control.cmd`，核对国家编号，回车仅查看，输入 `Y` 请求交还。只适用于可核实的完整接管。未确认时保持停管，按原单号续查。
 
-在 Windows x64 上准备 Visual Studio 2022 的 C++ 桌面开发工具和 CMake 组件、Windows .NET Framework 4.7.2 或更高版本、PowerShell 7.3 或更高版本、Node.js 22 x64 与 npm、Python 3.12 或更高版本。MinHook 和 nlohmann/json 源码随项目提供。
+**升级或移除**　确认交还后退出游戏并关闭插件连接和 Exchange。游戏存档与 DSH 记忆另行备份。已有统一版可运行新版安装器选 `U` 并记下恢复编号。中断用 `--recover`，回退用 `--list-backups` 查目标后按提示 `--restore`。卸载前按[安装说明](m56/unified/README.zh-CN.md)移除对应 MCP 登记，再通过启动器卸载。
 
-在项目根目录使用 PowerShell 执行以下命令。`--node-root` 指向要随插件分发的独立 Windows x64 Node.js 目录，其中须同时存在原版 `node.exe` 和完整 `LICENSE`。也可显式设置构建进程变量 `STELLARIS_AI_NODE_ROOT`。打包不会从 DSH Desktop 或 PATH 自动挑选运行时。
+## English quick start
+
+[English MCP setup](docs/MCP-Quickstart-EN.md) · [Player guide source](docs/Player-Guide.en.html) · [Build and maintenance](MAINTENANCE.md)
+
+**1.8.0 is an unpublished local candidate** for Stellaris 4.6.2 on Windows x64. Private multiplayer remains available. Both players need the same build. Only the host connects a model. This version has not been playtested on two physical machines.
+
+1. Back up your save and close the game. Run `*-Setup.exe` or import the unzipped Launcher folder containing `stl-plugin.json`. Allow DLLs and enable the plugin in the active community launcher playset.
+2. In single player or on the host, run `Host-DSH.cmd` from the installed directory. Import `logs\DSH-registration` in DSH and enable the service. DSH manages goals and memory. The optional skill does not grant control.
+3. Start with a save copy. In a private Steam game, check the build, mods, checksum and pairing. Both humans play their own empires. Choose a separate AI empire only after reading the roster.
+
+> Check the current game and list independent AI empires. Stay read-only.
+
+> /goal Manage only the independent AI empire “Exact empire name” in this game with full authority, including diplomacy and war. Track original orders, never replay uncertain writes and stop on a world change.
+
+> Stop new orders, preserve paid work and return control to the game's AI. Verify release on both peers in the same simulation step in multiplayer.
+
+On reconnect, verify the game, grant and pending orders. Reauthorize after loading a save. If DSH disconnects, keep the game running and pause the goal. Disconnect the MCP service if necessary. Run `Host-Control.cmd` on the host or in single player. Enter inspects the current full-control session. Type `Y` only after checking the country ID. Wait for confirmed handback. Before upgrading, back up saves and DSH memory separately, then quit the game. Use Setup's `--upgrade` and keep the backup ID. Use `--list-backups` to locate the matching restore command. Remove the MCP registration before uninstalling through the launcher.
+
+## 从源码构建与接手
+
+**1.8.0 是原维护者计划发布的最后一个功能版本。原维护者发布后停止主动开发，欢迎社区在许可证范围内继续维护或分叉。未承诺未来游戏版本适配。**
+
+The original maintainer plans 1.8.0 as the last feature release and will end active development after publication. Community maintenance and forks are welcome under the license. Future game compatibility is uncommitted.
+
+准备 Windows x64、Visual Studio 2022 桌面 C++ 与 CMake、.NET Framework 4.7.2+、PowerShell 7.3+、Node.js 22 x64 与 npm、Python 3.12+。生成 PDF 还需 Chrome 或 Edge。在仓库根目录运行下列命令。
 
 ```powershell
-npm ci --prefix mcp-server --include=dev --ignore-scripts
-pwsh -NoProfile -File m56/build.ps1
-python -B m56/unified/build.py --node-root "<Node.js 解压目录>"
+pwsh -NoProfile -File ./maintain.ps1 Package
 ```
 
-构建产物位于 `build/<构建号>/deploy/run-*/`。打包脚本生成安装器、启动器 ZIP、`source.zip` 和本次文件检查记录。它会比较归档和内嵌载荷的字节。它不会执行安装器或启动游戏。开发机历史版本的隔离升级检查另需以前的候选包和本地工具，默认关闭。
+本地构建、回归与验收入口见[维护说明](MAINTENANCE.md)。在 `artifacts/` 的对应版本目录核对 `*-Acceptance.json` 和 `SHA256SUMS.txt`。构建不发布到远程。接手前请读[兼容说明](maintenance/COMPAT.md)、[上游审计](docs/upstream/README.md)、[动作对照](docs/actions/README.md)和[变更记录](maintenance/changes.json)。
 
-只导出源码时使用 `python -B m56/unified/build.py --source-only`。该入口从生产目录和许可文件生成独立源码树，不依赖旧版归档。导出时检查 CMake 构建单元、原生引用、预计生成的 TypeScript 模块路径、动作位图容量、默认配置及 npm 锁文件。公开发布请使用该源码树，并单独附上通过验收的安装器和启动器包。工作区内的存档、终端日志、凭据及运行证据均应留在本地。
+项目沿用 [MIT 许可](LICENSE)，第三方来源见 [NOTICE](THIRD-PARTY-LICENSES/NOTICE.md)。发行包内另附 Node.js 与各 npm 依赖的原始许可。本项目不分发游戏、MOD、社区启动器或 DSH Desktop。
 
-## 代码与许可
-
-原生插件位于 `bridge`，双端观察源位于 `m51`，MCP 服务位于 `mcp-server/src`，部署和宿主工具位于 `m56/unified`，可选的双端记录交换程序位于 `m56/exchange`。只读核对已生成的 Steam Host 双端归档可使用 `python -B m56/current/paired_report.py <Host控制记录路径>`。
-
-项目沿用 MIT 许可，详见 `LICENSE` 和 `THIRD-PARTY-LICENSES/NOTICE.md`。发行包内另附 Node.js 与各 npm 依赖的原始许可。本项目不分发游戏、MOD、社区启动器或 DSH Desktop。
 ---
 ## ❤️ 特别鸣谢 / Special Thanks
 
