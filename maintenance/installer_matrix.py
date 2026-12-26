@@ -192,7 +192,12 @@ class Sandbox:
         proc = subprocess.run(args, env=self.env, cwd=self.root, timeout=120, stdin=subprocess.DEVNULL,
                               capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         if failure is None:
-            check(proc.returncode == 0, f"{Path(args[0]).name} failed, exit {proc.returncode}")
+            if proc.returncode:
+                # Setup keeps the Windows console code page when redirected.
+                encoding = "mbcs" if args[0] == self.setup else "utf8"
+                detail = proc.stderr.decode(encoding, "replace").strip()[-800:]
+                detail = detail.replace(str(self.root), "<sandbox>").replace(str(Path.home()), "<home>")
+                raise ValueError(f"{Path(args[0]).name} failed, exit {proc.returncode}: {detail}")
         else:
             check(proc.returncode == 1 and failure in proc.stderr, "unexpected rejection")
         return proc.stdout
