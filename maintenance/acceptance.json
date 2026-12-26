@@ -1,0 +1,323 @@
+{
+  "revision": 1,
+  "baseline": "maintenance/baseline-170.json",
+  "commands": {
+    "node": "python -B maintenance/regression.py",
+    "native": "python -B maintenance/regression.py",
+    "package": "pwsh -File maintain.ps1 Package",
+    "negative": "pwsh -File maintain.ps1 Package",
+    "installer": "pwsh -File maintain.ps1 Package",
+    "exchange": "pwsh -File m56/exchange/build.ps1 -P0 -Tests",
+    "release": "pwsh -File maintain.ps1 Package",
+    "local": "MAINTENANCE.md",
+    "remote": "python -B maintenance/verify_public.py",
+    "excluded": "Maintainer decision R2 §5"
+  },
+  "cases": [
+    {
+      "id": "B1.contract",
+      "entry": "mcp-server/src/model-layer.ts",
+      "expected": "compact and full discovery, legacy schemas, annotations, protocol and host scripts",
+      "runner": "package",
+      "tests": [
+        "B1.contract"
+      ]
+    },
+    {
+      "id": "B1.grants",
+      "entry": "bridge/include/core/p0_control.hpp",
+      "expected": "Both roles before Hold, full, limited and released match the frozen native catalog",
+      "runner": "native",
+      "tests": [
+        "P1_discovery"
+      ]
+    },
+    {
+      "id": "B1.legacy",
+      "entry": "mcp-server/src/tools.ts",
+      "expected": "Old requests still observe, submit, recover original receipts and release in both modes",
+      "runner": "package",
+      "tests": [
+        "B1.legacy"
+      ]
+    },
+    {
+      "id": "B1.delivery",
+      "entry": "mcp-server/src/response-page.ts",
+      "expected": "Pages, records, clocks, cursor handoff, interruption, MODs, original slot and war details",
+      "runner": "node",
+      "tests": [
+        "brief-170",
+        "wait-170",
+        "content-170",
+        "inspect-pages",
+        "solo-goal",
+        "component-edit",
+        "paired-delivery",
+        "desktop-reconnect",
+        "universal-control"
+      ]
+    },
+    {
+      "id": "U1.actions",
+      "entry": "mcp-server/src/player-menu.ts",
+      "expected": "Review and execute independent empire action discovery and appropriate candidate eligibility",
+      "runner": "node",
+      "tests": [
+        "upstream-180"
+      ]
+    },
+    {
+      "id": "U1.native",
+      "entry": "bridge/src/domains/space.cpp",
+      "expected": "Project only restrictions belonging to the authorized country",
+      "runner": "native",
+      "tests": [
+        "system_restrictions",
+        "fleet_reobserve",
+        "tradition_quote"
+      ]
+    },
+    {
+      "id": "A1.stdio",
+      "entry": "mcp-server/src/index.ts",
+      "expected": "Real distribution process through stdio and production IPC with only the game response supplied",
+      "runner": "package",
+      "tests": [
+        "A1.stdio"
+      ]
+    },
+    {
+      "id": "A1.failure",
+      "entry": "mcp-server/src/pipe-client.ts",
+      "expected": "Reconnect and reconcile a submitted order without duplicate cost. Player stop has priority",
+      "runner": "package",
+      "tests": [
+        "A1.failure"
+      ]
+    },
+    {
+      "id": "A1.live",
+      "entry": "bridge/src/dll_main.cpp",
+      "expected": "Isolated single player and a separate natural language DSH observation when available",
+      "runner": "local",
+      "tests": [
+        "single",
+        "dsh"
+      ]
+    },
+    {
+      "id": "M1.store",
+      "entry": "mcp-server/src/history-store.ts",
+      "expected": "SQLite transactions, upgrade, rollback, corrupted or busy database, archive and scoped backup",
+      "runner": "node",
+      "tests": [
+        "history-180"
+      ]
+    },
+    {
+      "id": "M1.identity",
+      "entry": "mcp-server/src/history-store.ts",
+      "expected": "Empire instance, branch and checkpoint lineage, same name, same day, earlier save and replacement",
+      "runner": "node",
+      "tests": [
+        "history-180"
+      ]
+    },
+    {
+      "id": "M1.save",
+      "entry": "mcp-server/src/save-history.ts",
+      "expected": "Read complete saves off the main thread, filter by owner first, reject malformed, partial and hidden input",
+      "runner": "node",
+      "tests": [
+        "save-180"
+      ]
+    },
+    {
+      "id": "M1.restart",
+      "entry": "mcp-server/src/governance.ts",
+      "expected": "Cross-process authorized rebind recovers the old facts and orders but no grants",
+      "runner": "package",
+      "tests": [
+        "M1.restart"
+      ]
+    },
+    {
+      "id": "G1.schedule",
+      "entry": "mcp-server/src/history-review.ts",
+      "expected": "Monthly through decennial reviews, coalescing, emergency re-evaluation and partial observations",
+      "runner": "node",
+      "tests": [
+        "governance-180"
+      ]
+    },
+    {
+      "id": "G1.goals",
+      "entry": "mcp-server/src/governance.ts",
+      "expected": "Plan revision, supersession, commitments, interrupted event handling and recovery",
+      "runner": "node",
+      "tests": [
+        "governance-180"
+      ]
+    },
+    {
+      "id": "G1.client",
+      "entry": "mcp-server/src/governance.ts",
+      "expected": "Unattended campaign handoff using the shipped preset and public tools",
+      "runner": "package",
+      "tests": [
+        "G1.client"
+      ]
+    },
+    {
+      "id": "P1.identity",
+      "entry": "bridge/src/core/steam_pair.cpp",
+      "expected": "Handshake, joint authorization and scoped visible data",
+      "runner": "native",
+      "tests": [
+        "P1_handshake",
+        "P1_permissions",
+        "P1_invalid_peer",
+        "P1_subset",
+        "P1_grant_drift"
+      ]
+    },
+    {
+      "id": "P1.faults",
+      "entry": "bridge/include/core/paired_wire.hpp",
+      "expected": "Order, missing and late messages, desync, rejoin, revoked generation",
+      "runner": "native",
+      "tests": [
+        "P1_ordering",
+        "P1_desync",
+        "P1_reloaded",
+        "P1_post_boundary",
+        "P1_stop_before_post",
+        "P1_interrupted_release"
+      ]
+    },
+    {
+      "id": "P1.research",
+      "entry": "bridge/include/core/p0_control.hpp",
+      "expected": "Busy slot cancel then reconnect or stop, at most one cancellation",
+      "runner": "native",
+      "tests": [
+        "P1_research_rejoin",
+        "P1_research_stop"
+      ]
+    },
+    {
+      "id": "P1.district",
+      "entry": "bridge/src/core/p0_build_follow.inc",
+      "expected": "District 7 to 8, single debit, original queue, cancellation, unrelated completion and handback",
+      "runner": "native",
+      "tests": [
+        "P1_district_rejoin",
+        "P1_district_cancelled",
+        "P1_district_unrelated",
+        "P1_district_handback"
+      ]
+    },
+    {
+      "id": "P1.exchange",
+      "entry": "m56/exchange/Exchange.cs",
+      "expected": "Run all Exchange cases, including seal, recovery and contradictory signals",
+      "runner": "exchange",
+      "tests": [
+        "exchange"
+      ]
+    },
+    {
+      "id": "P1.network",
+      "entry": "bridge/src/core/steam_pair.cpp",
+      "expected": "No real two-computer acceptance for this version by maintainer decision",
+      "runner": "excluded",
+      "tests": [
+        "two_computers"
+      ]
+    },
+    {
+      "id": "Q1.century",
+      "entry": "mcp-server/src/history-review.ts",
+      "expected": "At least 1200 monthly boundaries with war, peace, divergent branches and authority changes",
+      "runner": "node",
+      "tests": [
+        "century-180"
+      ]
+    },
+    {
+      "id": "Q1.faults",
+      "entry": "maintenance/regression.py",
+      "expected": "Control tests detect each of six deliberate boundary corruptions",
+      "runner": "negative",
+      "tests": [
+        "duplicate",
+        "future",
+        "authority",
+        "wake",
+        "peer",
+        "missing_module"
+      ]
+    },
+    {
+      "id": "Q1.performance",
+      "entry": "maintenance/baseline.mjs",
+      "expected": "Repeat frozen inputs, verify fields and compare request counts, latency, memory and persistent growth",
+      "runner": "package",
+      "tests": [
+        "Q1.performance"
+      ]
+    },
+    {
+      "id": "D1.matrix",
+      "entry": "m56/unified/InstallPlugin.cs",
+      "expected": "Fresh Setup, same-build reinstall, remove, restore, both roles and actual stdio discovery",
+      "runner": "installer",
+      "tests": [
+        "fresh",
+        "restore",
+        "roles"
+      ]
+    },
+    {
+      "id": "D1.upgrade",
+      "entry": "m56/unified/InstallPlugin.cs",
+      "expected": "Retain local configuration and history through upgrades and rollbacks from 1.6.1 and 1.7.0",
+      "runner": "local",
+      "tests": [
+        "upgrade_161",
+        "upgrade_170"
+      ]
+    },
+    {
+      "id": "D1.source",
+      "entry": "m56/unified/build.py",
+      "expected": "Clean exported source, no installed plugin and no git required, full production build",
+      "runner": "local",
+      "tests": [
+        "export_build"
+      ]
+    },
+    {
+      "id": "D1.delivery",
+      "entry": "maintenance/release.py",
+      "expected": "All assets, licenses, preset, user manuals and support matrix included",
+      "runner": "release",
+      "tests": [
+        "contents"
+      ]
+    },
+    {
+      "id": "R1.public",
+      "entry": ".github/workflows/release.yml",
+      "expected": "Published final version, tag SHA, live assets, signatures by SHA256, links and updater selection",
+      "runner": "remote",
+      "tests": [
+        "tag",
+        "assets",
+        "download",
+        "links"
+      ]
+    }
+  ]
+}
