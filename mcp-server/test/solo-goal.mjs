@@ -343,6 +343,38 @@ for(const mode of ["compact","full"]){
    assert.equal((await h.call("execute_batch",{...scope,queries:[{method:"get_identity",operation_id:"hold"}]})).status,"batch_stopped");
    assert.equal((await h.call("execute_batch",{...scope,queries:[{method:"get_planet_build_options"}]})).status,"batch_stopped");
  });
+ test(mode+" late-game fleet lists page at the source in decision views and preserve exact overrides",async()=>{
+   const h=harness(mode);await h.start();
+   const reads=[];
+   h.intercept=(method,{parameters:p})=>{
+     if(method!=="get_fleets")return;
+     reads.push(p);
+     const offset=p.offset??0,count=p.limit??100;
+     return session({offset,next_offset:offset+count,total_count:171,has_more:true,
+       fleets:Array.from({length:count},(_,i)=>({fleet_id:i+offset,display_name:String(i+offset).repeat(240)}))});
+   };
+   const batch={...scope,view:"decision",track:true,queries:[{method:"get_fleets"}]};
+   const page=await h.call("execute_batch",batch);
+   assert.equal(reads.length,1);
+   assert.equal(reads[0].limit,16);
+   assert.ok(page.view_token);
+   const row=page.results[0];
+   assert.ok(row.partial&&!row.response_incomplete);
+   assert.equal(row.data.next_offset,16);
+   const next=await h.call("execute_batch",{...batch,queries:[{method:"get_fleets",params:row.data.next_page}]});
+   assert.equal(next.results[0].data.offset,16);
+   await h.call("execute_batch",{...scope,since_view:page.view_token});
+   assert.equal(reads.at(-1).limit,16);
+   const list=params=>mode==="compact"?h.call("fleet",{...scope,op:"list",...params}):h.call("get_fleets",{...scope,...params});
+   await list({view:"records"});
+   assert.equal(reads.at(-1).limit,16);
+   await list({view:"decision",limit:3});
+   assert.equal(reads.at(-1).limit,3);
+   await list({view:"full"});
+   assert.equal(reads.at(-1).limit,undefined);
+   await h.call("execute_batch",{...batch,view:"full"});
+   assert.equal(reads.at(-1).limit,undefined);
+ });
  test(mode+" decision reads share a native observation, preserve partial results and reset when the observer changes",async()=>{
    const h=harness(mode);await h.start();
    let value=0,rev=7,partial=false;

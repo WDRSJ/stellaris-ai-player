@@ -95,6 +95,13 @@ function delta(previous:Sample|undefined,current:Sample){
   const patch=edit.length?{changes:edit,base_revision:previous.revision}:{unchanged:true,base_revision:previous.revision};
   return !edit.length||edit.length<65&&bytes(patch)<bytes(full)?patch:full;
 }
+// An unfiltered late-game fleet list can exceed the entire response budget.
+// Page at the original read so the continuation, offset and sampled filters agree.
+function decisionPaging(method:string,input:Row,mode:unknown){
+  if(method==="get_fleets"&&(mode==="decision"||mode==="records")&&
+    input.limit===undefined&&input.fleet_id===undefined&&!input.retrofit_options&&
+    input.list_key===undefined&&input.megastructure_offset===undefined)input.limit=16;
+}
 async function render(method:string,reply:Response,params:Row,mode:unknown,content:Query["content"],signal:AbortSignal,include?:Query["include"]){
   const compact=mode==="decision"||mode==="records";
   let v=compact?decisionView(method,reply,params):reply;
@@ -239,6 +246,7 @@ export class Observations{
           return answer;
         }
         if(ctx.inspectRead||view!=="decision"&&view!=="records"&&!include_content)return handler(args,ctx);
+        decisionPaging(method,args,view);
         const reply=await handler(args,{...ctx,inspectRead:true}),v=reply.structuredContent;
         if(!v||!record(v.data)||v.status!=="ok"||reply.isError)
           return v?layout(result(bounded(v),true),view):reply;
@@ -315,6 +323,7 @@ export class Observations{
       const parsed=entry.spec.inputSchema.safeParse({...filters,...who});
       if(!parsed.success){if(!invalid("read_fields_mismatch",{fields:invalidFields(parsed.error)}))break;continue;}
       const input=parsed.data as Row;
+      decisionPaging(method,input,mode);
       // Preserve an explicitly requested legacy digest on this route. Any
       // selected fields or definition links must come from the full source.
       if(mode==="full"||q.include||q.content||(input.brief??args.brief)!==true)delete input.brief;
