@@ -27,10 +27,17 @@ export async function isolated(plugin,folder,fn) {
   const pipe="sap_test_"+randomUUID().replaceAll("-","");
   let native;
   const server=createServer(socket=>{
-    socket.on("error",e=>{if(!["EPIPE","ECONNRESET"].includes(e.code))failed.push(e);});
+    // readline re-emits the input socket's error on its own EventEmitter.
+    // A client can disconnect between receiving a frame and writing its reply.
+    // The RPC caller still checks the expected reply or lost-response outcome.
+    const onPipeError=error=>{
+      if(!["EPIPE","ECONNRESET"].includes(error.code)&&!failed.includes(error))failed.push(error);
+    };
+    socket.on("error",onPipeError);
     sockets.add(socket);
     socket.on("close",()=>sockets.delete(socket));
     const lines=createInterface({input:socket});
+    lines.on("error",onPipeError);
     lines.on("line",async line=>{
       try{
         const req=JSON.parse(line);
@@ -39,7 +46,7 @@ export async function isolated(plugin,folder,fn) {
         assert.equal(req.build_id,context.build);
         assert(native,"No game frame expected in discovery");
         const result=await native(req,socket);
-        if(result!==undefined&&!socket.destroyed)socket.write(JSON.stringify({
+        if(result!==undefined&&socket.writable&&!socket.destroyed)socket.write(JSON.stringify({
           protocol_version:1,request_id:req.request_id,...result})+"\n");
       }catch(error){failed.push(error);socket.destroy();}
     });
