@@ -54,7 +54,7 @@ extern "C" bool SPKeepPrimary(Ptr actor,Ptr event,Ptr scope,Ptr handle)noexcept{
     if(!event_source::OwnedSubject(image,scope,feed->country,false,subject)||subject.kind!=type){
         ++feed->scopeUnknown;return false;
     }
-    if(!event_options::ChoiceAvailable(image,event,scope)){
+    if(!event_options::ChoiceAvailable(image,event,scope,{true,false})){
         ++feed->choiceUnknown;return false;
     }
     if(Pointer(handle)!=event||feed!=managed_events::active.load()||!feed->Live()||

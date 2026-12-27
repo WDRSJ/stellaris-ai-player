@@ -36,7 +36,7 @@ bool hasDomainAction(Ptr image,const std::string& session,Id country,std::string
 bool hasSpecialUpgrade(Ptr image,const std::string& session,Id country,std::string_view action="upgrade");
 bool hasGarrisonActions(Ptr image,const std::string& session,Id country,std::string_view action);
 bool hasExploration(Ptr image,const std::string& session,Id country,std::string_view method,std::string_view action);
-bool hasSiteChoices(Ptr image,const std::string& session,Id country);
+bool hasSiteChoices(Ptr image,const std::string& session,Id country,bool rift=false);
 J status(Ptr image,const std::string& session);
 J request(Ptr image,const std::string& session,const J& req,Operations& ledger,const authority::Connection& writer);
 }

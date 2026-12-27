@@ -61,6 +61,8 @@ export function attentionTargets(e:Row){
     add("get_situations",{event_chains:true,chain_key:e.chain_key});
   else if(e.source==="situation_log")add("get_situations",{event_chains:true});
   if(id(e.site_id))add("get_situations",{archaeological_sites:true,site_id:e.site_id});
+  if(id(e.astral_rift_id)&&e.event!=="attention_closed"&&e.review_method!=="get_star_systems")
+    add("get_situations",{astral_rifts:true,astral_rift_id:e.astral_rift_id});
   if(id(e.situation_id))add("get_situations",{situation_id:e.situation_id});
   if(id(e.leader_id))add("get_leaders",{leader_id:e.leader_id,...(e.type==="leader_unassigned"?{assignments:true}:{})});
   if(id(e.fleet_id))add("get_fleets",{fleet_id:e.fleet_id,detail:true});
@@ -176,6 +178,8 @@ export function attentionLinks<T extends {status:string;data:Row;session_id?:str
     }else if((e.event.startsWith("special_project_")||e.event.startsWith("species_project_")||e.event==="operation_result"||
         e.event.startsWith("collect_data_"))&&id(e.project_id)){
       method="get_situations";parameters={projects:true,project_id:e.project_id};
+    }else if(e.event==="astral_rift_event"&&id(e.astral_rift_id)){
+      method="get_situations";parameters={astral_rifts:true,astral_rift_id:e.astral_rift_id};
     }else if((e.event.startsWith("excavation_")||e.event.startsWith("archaeology_"))&&id(e.site_id)){
       method="get_situations";parameters={archaeological_sites:true,site_id:e.site_id};
     }else if((e.event==="war_declared"||e.event==="war_joined")&&id(e.war_id)){

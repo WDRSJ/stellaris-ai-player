@@ -126,6 +126,11 @@ const char* Fields(const Json& args,unsigned kind){
         }
         if(kind==reforms::Create||kind==reforms::Update){
             if(key=="trait_keys"&&value.is_array()&&value.size()<=MaxTraits)continue;
+            if((key=="plural"||key=="adjective")&&value.is_string()&&Identifier(value.get_ref<const std::string&>(),MaxNameBytes)){
+                if(!args.contains("name")||!args.at("name").is_string()||args.at("name")=="")
+                    return "species_name_forms_require_name";
+                continue;
+            }
             if(key=="name"&&value.is_string()&&(value==""||Identifier(value.get_ref<const std::string&>(),MaxNameBytes)))continue;
         }
         return "species_template_invalid_field_or_size";
@@ -173,9 +178,9 @@ bool Canonical(Ptr image,Id c,Ptr command,Json& result){
     const auto same=SameNames(image,original,draft);
     if(same<0)return false;
     if(!same||before.at("names")!=after.at("names")){
-        auto name=engine::String(draft+species::name+persistent::key);
-        if(!Identifier(name,MaxNameBytes)||!Literal(draft,name))return false;
-        result["name"]=std::move(name);
+        const auto names=Literal(draft);
+        if(!names)return false;
+        DescribeForms(*names,result);
     }
     result["trait_keys"]=std::move(desired.keys);
     return true;
@@ -208,10 +213,12 @@ const char* Build(Ptr image,Ptr actor,Id c,const Json& args,Command& cmd,Json& c
             {"preference_key_before",current.preference?Text(engine::String(current.preference+rt::CTrait_key)):Json(nullptr)},
             {"preference_key",desired.preference?Text(engine::String(desired.preference+rt::CTrait_key)):Json(nullptr)}});
         if(!cmd.assign(original,root))return "species_private_draft_unavailable";
-        const auto name=args.value("name","");
-        if(!name.empty()&&(!cmd.rename(name.data(),name.size())||!Literal(cmd.draft(),name)))return "species_literal_assignment_unconfirmed";
-        out["name_inherited"]=name.empty();
-        if(!name.empty())out["name"]=name;
+        const auto names=Forms(args);
+        out["name_inherited"]=names[0].empty();
+        if(!names[0].empty()){
+            if(!cmd.rename(names)||Literal(cmd.draft())!=names)return "species_literal_assignment_unconfirmed";
+            DescribeForms(names,out);
+        }
         if(const auto reason=Edit(image,actor,original,current,desired,cmd,out))return reason;
         const auto same=SameNames(image,original,cmd.draft());
         if(same<0)return "species_name_comparison_unavailable";
@@ -258,7 +265,7 @@ const char* Build(Ptr image,Ptr actor,Id c,const Json& args,Command& cmd,Json& c
         return "species_project_pairs_changed";
     if(kind==reforms::Create||kind==reforms::Update){
         if(canonical.at("trait_keys")!=out.at("trait_keys")||
-           (canonical.contains("name")&&(!args.contains("name")||canonical.at("name")!=args.at("name"))))
+           (canonical.contains("name")&&Forms(canonical)!=Forms(args)))
             return "species_template_payload_changed";
     }
     const auto valid=cmd.check();

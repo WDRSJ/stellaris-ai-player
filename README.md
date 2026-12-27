@@ -1,4 +1,27 @@
 # Stellaris AI Player
+
+**让 AI 和你同局经营另一个帝国。欢迎在这个基础上继续开发。**
+
+**Build a Stellaris AI player on top of this project. Forks and new maintainers are welcome.**
+
+Stellaris AI Player lets an LLM agent take over an independent AI empire through a local MCP server. Read live game state, issue native orders, check costs and outcomes, then hand control back to the game. Bring your own strategy and MCP client.
+
+你可以让 DeepSeek Harness（DSH）等客户端接管指定的 AI 帝国，自己继续玩自己的国家。模型决定策略，游戏引擎校验并执行命令。插件能按原单号追踪结果，区分受理、扣费和完工，也能把控制权交还原生 AI。
+
+| 想做什么 · Start here | 入口 · Links |
+|---|---|
+| 安装游玩 · Play | [正式版 1.9.0 · Release](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.9.0) · [中文安装指南](#玩家安装) · [English guide](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.0/Stellaris-AI-Player-v1.9.0-Guide-EN.pdf) |
+| 历史版本 · Earlier releases | [1.6.1](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.6.1) · [1.8.0 Preview 1](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.8.0-preview.1) |
+| 继续开发 · Build or fork | [开发者入口 · Developer overview](docs/DEVELOPER-OVERVIEW.md) · [1.9.0 源码 · Source](https://github.com/WDRSJ/stellaris-ai-player/tree/v1.9.0) · [操作对照 · Action matrix](docs/actions/README.md) |
+
+**Windows x64 · Stellaris 4.6.2 · Single-player + experimental private multiplayer.** Only the host needs a model. Both players need the same plugin build. Preview 1 has offline dual-instance coverage and has not been tested on two physical PCs.
+
+如果你也想做群星 AI、MCP 工具或多人同步，欢迎直接复用原生接口、订单追踪或配对代码。可以独立发布自己的分支，无需等待我合并。请保留 [MIT 许可](LICENSE)和[第三方署名](THIRD-PARTY-LICENSES/NOTICE.md)。
+
+**For developers** — [Start with the implementation map](docs/DEVELOPER-OVERVIEW.md). See the [1.9.0 verification record](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.0/Stellaris-AI-Player-v1.9.0-Acceptance.json) for the checks performed on this build.
+
+## 关于开发 · Development credits
+
 ![AI Developed](https://img.shields.io/badge/AI--Developed-Yes-8A2BE2)
 [![ChatGPT](https://img.shields.io/badge/ChatGPT-OpenAI-10A37F)](https://chatgpt.com/)
 [![Codex](https://img.shields.io/badge/Codex-OpenAI-412991)](https://github.com/codex)
@@ -6,7 +29,7 @@
 **由人类主导，人工智能开发。**
 *Human-directed, AI-developed.*
 
-本项目由 [WDRSJ](https://github.com/WDRSJ) 发起、设计并维护。
+本项目由 [WDRSJ](https://github.com/WDRSJ) 发起、设计并完成初期维护。
 除上游开源代码及第三方依赖外，几乎全部新增代码由人工智能在项目负责人的指导下编写和调试。
 
 特别感谢 [ChatGPT](https://chatgpt.com/) 在架构设计、技术研究、开发规划和问题分析中的贡献，以及 [OpenAI Codex](https://github.com/codex) 在代码编写、功能实现、调试和实机验证中的贡献。
@@ -21,15 +44,15 @@ DeepSeek models and DeepSeek Harness (DSH) contributed to code changes, progress
 
 本项目将本地 Stellaris 的游戏信息和操作入口提供给 MCP 客户端。模型决定如何经营帝国，游戏引擎负责合法性与执行。宿主会话工具和帝国授权相互独立。每次更换世界都要重新确认控制对象。
 
-**1.8.0 本地候选，尚未发布。** 目标为 Windows x64、Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）、协议 1。构建号见 [version.json](version.json)。上方鸣谢涉及历次开发和历史实测，本版测试范围以对应构建的验收报告为准。[已发布版本](https://github.com/WDRSJ/stellaris-ai-player/releases)请使用各自配套的手册。
+**1.9.0 正式版** 适用于 Windows x64、Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）、协议 1。构建号见 [version.json](version.json)。上方鸣谢涉及历次开发和历史实测，本版测试范围见[验收记录](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.0/Stellaris-AI-Player-v1.9.0-Acceptance.json)。请使用[各版本](https://github.com/WDRSJ/stellaris-ai-player/releases)配套的手册。
 
 ## 玩家安装
 
 [中文快速上手](docs/MCP-Quickstart.md) · [中文玩家手册源文件](docs/Player-Guide.zh-CN.html) · [安装与恢复](m56/unified/README.zh-CN.md) · [现场操作单](m56/package/现场操作单.md)
 
-单人玩家自己连接模型。本版保留并开放私人联机功能。房主与同伴应使用同一构建，只有房主需要连接模型。本版未进行真实双机实测。
+单人玩家自己连接模型。私人联机双方应使用同一构建，只有房主需要连接模型。本版未用真实 DSH 持续经营，也未做跨电脑 Steam 联机实测。建议先用存档副本试玩。
 
-1. **安装和启用**　先备份存档，退出游戏。运行本地构建的 `*-Setup.exe`，或解压 `*-Launcher.zip` 后在 [社区启动器 stl](https://github.com/Yidhar/stellaris-launcher/releases) 中导入直接含 `stl-plugin.json` 的目录。允许加载 DLL，在当前播放集勾选 **Stellaris AI Player**，从该启动器启动。安装器的 `--check` 可只读核对安装。
+1. **安装和启用**　先备份存档，退出游戏。运行发行包中的 `*-Setup.exe`，或解压 `*-Launcher.zip` 后在 [社区启动器 stl](https://github.com/Yidhar/stellaris-launcher/releases) 中导入直接含 `stl-plugin.json` 的目录。允许加载 DLL，在当前播放集勾选 **Stellaris AI Player**，从该启动器启动。安装器的 `--check` 可只读核对安装。
 2. **连接 DSH**　单人或房主在已安装目录运行 `Host-DSH.cmd`，在 DSH Desktop 的“插件 → 添加插件”中导入 `logs\DSH-registration` 并启用。已有服务先检查路径、重连。可选的 `*-DSH-Skill.zip` 解压到项目的 `.dsh\skills\`，新会话中加载 [stellaris-ai-player 技能](docs/stellaris-ai-player/SKILL.md)。登记、加载技能和授予帝国控制权是三个独立步骤。也可使用支持本地 stdio MCP 的其他客户端。
 3. **入局**　用存档副本核对游戏日期与名单。私人 Steam 联机双方各选不同的真人帝国，核对校验码、MOD 顺序、插件构建和配对。房主将第三个独立 AI 帝国交给模型。同伴只需安装并启用相同构建。
 4. **授权、续办与交还**　下列指令逐条发送。先把“帝国全名”换成唯一目标。全权包括战争与外交，模型调用按客户端设置计费。DSH 按自身设置管理目标、策略和长期记忆。插件只提供当前授权下的观测、执行、等待和回执。
@@ -48,7 +71,7 @@ DeepSeek models and DeepSeek Harness (DSH) contributed to code changes, progress
 
 [English MCP setup](docs/MCP-Quickstart-EN.md) · [Player guide source](docs/Player-Guide.en.html) · [Build and maintenance](MAINTENANCE.md)
 
-**1.8.0 is an unpublished local candidate** for Stellaris 4.6.2 on Windows x64. Private multiplayer remains available. Both players need the same build. Only the host connects a model. This version has not been playtested on two physical machines.
+**1.9.0** targets Stellaris 4.6.2 on Windows x64. Private multiplayer remains available. Both players need the same build. Only the host connects a model. This build has not been tested with a live DSH goal or two PCs over Steam. Start with a save copy.
 
 1. Back up your save and close the game. Run `*-Setup.exe` or import the unzipped Launcher folder containing `stl-plugin.json`. Allow DLLs and enable the plugin in the active community launcher playset.
 2. In single player or on the host, run `Host-DSH.cmd` from the installed directory. Import `logs\DSH-registration` in DSH and enable the service. DSH manages goals and memory. The optional skill does not grant control.
@@ -63,10 +86,6 @@ DeepSeek models and DeepSeek Harness (DSH) contributed to code changes, progress
 On reconnect, verify the game, grant and pending orders. Reauthorize after loading a save. If DSH disconnects, keep the game running and pause the goal. Disconnect the MCP service if necessary. Run `Host-Control.cmd` on the host or in single player. Enter inspects the current full-control session. Type `Y` only after checking the country ID. Wait for confirmed handback. Before upgrading, back up saves and DSH memory separately, then quit the game. Use Setup's `--upgrade` and keep the backup ID. Use `--list-backups` to locate the matching restore command. Remove the MCP registration before uninstalling through the launcher.
 
 ## 从源码构建与接手
-
-**1.8.0 是原维护者计划发布的最后一个功能版本。原维护者发布后停止主动开发，欢迎社区在许可证范围内继续维护或分叉。未承诺未来游戏版本适配。**
-
-The original maintainer plans 1.8.0 as the last feature release and will end active development after publication. Community maintenance and forks are welcome under the license. Future game compatibility is uncommitted.
 
 准备 Windows x64、Visual Studio 2022 桌面 C++ 与 CMake、.NET Framework 4.7.2+、PowerShell 7.3+、Node.js 22 x64 与 npm、Python 3.12+。生成 PDF 还需 Chrome 或 Edge。在仓库根目录运行下列命令。
 
@@ -112,3 +131,9 @@ By open-sourcing Stellaris AI Player, we hope to give back to the community and 
 If you enjoy this project, please consider visiting the original projects and giving them a ⭐ as well.
 
 ---
+
+## 维护者的话 · A note from the author
+
+我想在《群星》里和一个能自己经营帝国的 AI 同局游玩。受个人时间和资金限制，我决定停止主动开发。把源码、实测结果和没解决的问题留在这里，希望下一个有同样想法的人能少走一些弯路。欢迎把它做得更好。
+
+I wanted to play Stellaris alongside an AI that could run its own empire. I’ve stopped active development because my time and budget are limited. I’m sharing the code, test results and known gaps so the next person with the same idea can start further along. I’d love to see what you build.

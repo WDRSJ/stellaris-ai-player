@@ -40,6 +40,8 @@ struct PairedResearch {
     std::uintptr_t definition{};
 };
 bool ResearchProfile(std::uintptr_t base) noexcept;
+std::optional<bool> ResearchQueued(std::uintptr_t base,std::uint32_t country,std::uint32_t id,
+    std::uintptr_t& instance,std::string& key);
 bool PreparePairedResearch(std::uintptr_t base,std::uint32_t country,const nlohmann::json& args,
     std::uintptr_t& command,nlohmann::json& canonical,nlohmann::json& result);
 bool DecodePairedResearch(std::uintptr_t base,std::uint32_t country,std::uintptr_t command,nlohmann::json& canonical);

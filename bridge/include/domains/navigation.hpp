@@ -18,6 +18,7 @@ inline bool IsAction(std::string_view action) noexcept {
 }
 Json Bypasses(Ptr image,Id country,Id system);
 Json RouteEndpoint(Ptr image,Id country,Id system,Id bypassId);
+Ptr KnownBypassObject(Ptr image,Id country,Id bypassId);
 bool InstallReadback(Ptr image) noexcept;
 void RemoveReadback() noexcept;
 

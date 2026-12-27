@@ -40,7 +40,7 @@ inline bool validGrant(const J& allowed,const J& name){
     if(business(key))return true;
     if(key=="append_fleet_orders"||key=="replace_fleet_orders")
         return std::any_of(allowed.begin(),allowed.end(),[](const J& item){
-            return item.is_string()&&fleetQueueMethod(item.get_ref<const std::string&>());
+            return item=="set_domain_control"||(item.is_string()&&fleetQueueMethod(item.get_ref<const std::string&>()));
         });
     const char* parent=key=="cast_vote"?"set_domain_control":key=="build_civilian_ship"?"build_military_ship":
         key=="research_anomaly"||key=="auto_survey"?"order_survey":
@@ -214,6 +214,13 @@ inline J reconcile(const J& local,const J& remote,const std::string& op,const st
                         {"survey_scope",single?"planet":"system"},{"survey_orders",scans},{"survey_batch_count",scans.size()},
                         {"ship_contribution_confirmed",false},{"order_completion_confirmed",false}});
                 }else if(!equalField(h,args,"target_system_id"))return nullptr;
+                if(action=="order_fleet_move"){
+                    fleet_move::Point point;
+                    if(!fleet_move::Point::parse(args,point)||!point.matches(h)||!point.matches(p))return nullptr;
+                    if(fleet_move::Point::supplied(h)!=fleet_move::Point::supplied(p)||
+                       (fleet_move::Point::supplied(args)&&!fleet_move::Point::supplied(h)))return nullptr;
+                    if(fleet_move::Point::supplied(h))point.describe(r);
+                }
                 if(action=="order_build_outpost"){
                     const bool star=!args.contains("planet_id")&&!args.contains("station_type");
                     if(!full(h,"planet_id")||!equalField(h,p,"planet_id")||!equalField(h,p,"type")||
@@ -382,17 +389,28 @@ struct Round {
     }
     using Turn=std::array<unsigned,11>;
     std::deque<Turn> turns;
+    // A Peer waiting for a switch may keep simulating during a Steam
+    // interruption. Retain evicted rows only for that transition, never
+    // to establish a live link. Enough for over a game year at 10 steps/day.
+    std::deque<Turn> pendingWitnesses;
     bool witnessed(const J& t) const {
         if(!tick(t))return false;
         for(auto& value:t)if(!value.is_number_integer()||value<0||value>UINT32_MAX)return false;
         const auto native=t.get<Turn>();
-        return std::find(turns.begin(),turns.end(),native)!=turns.end();
+        return std::find(turns.rbegin(),turns.rend(),native)!=turns.rend()||
+               std::find(pendingWitnesses.rbegin(),pendingWitnesses.rend(),native)!=pendingWitnesses.rend();
     }
     void remember(const Turn& t,Time now){
         last=now;
         if(turns.empty()||turns.back()!=t){
             turns.push_back(t);
-            if(turns.size()>256)turns.pop_front();
+            if(turns.size()>256){
+                if(phase==2){
+                    if(pendingWitnesses.size()>=4096)pendingWitnesses.pop_front();
+                    pendingWitnesses.push_back(turns.front());
+                }
+                turns.pop_front();
+            }
         }
     }
     std::string boot,peerBoot,world,owner,holdOp,releaseOp;
@@ -484,7 +502,7 @@ struct Round {
             for(auto key:{"event_instance_id","event_definition","option_index","selected_dialog_option","recorded_option",
                 "subject_kind","subject_id","subject_fleet_id","selection_kind","event_effect_observed",
                 "event_after_observed","event_still_open","event_cleanup_observed","refresh_event_token",
-                "resolution_confirmed","completion_confirmed","site_id","site_stage","spy_stage","network_id","spy_operation_id","do_not_retry"})
+                "resolution_confirmed","completion_confirmed","site_id","astral_rift_id","site_stage","spy_stage","network_id","spy_operation_id","do_not_retry"})
                 if(detail->contains(key)&&detail->at(key).is_primitive())item[key]=detail->at(key);
         }
         if(detail&&std::string_view(event)=="queue_item_cancelled"){
@@ -590,6 +608,16 @@ struct Round {
         if(!linked(now)||(!version||releaseOp.empty()&&(expired||!producer||*strategyFault))){
             phase=1;armedAfter=0;return;
         }
+        if(armedAfter&&current()==armedAfter)return;
+        if(armedAfter&&current()>armedAfter+1){
+            // Nothing switched. Keep the original operation and the current
+            // mask, discard pre-gap challenges and require a fresh Peer ready
+            // before arming a new contiguous boundary. In particular, never
+            // strand the Host AI under an unrepeatable pending handback.
+            phase=1;armedAfter=0;pulses.clear();
+            notify("boundary_rearming",releaseOp.empty()?holdOp:releaseOp);
+            return;
+        }
         if(!armedAfter||current()!=armedAfter+1){
             phase=6;holdOK=false;pendingReason="common_turn_missed";notify("boundary_missed");return;
         }
@@ -605,6 +633,26 @@ struct Round {
         tailConfirmed=false;tailTurn=0;tailProposalBeat=0;tailOffers.clear();
     }
     static constexpr size_t HistoryOnWire=12;
+    unsigned peerMatchedTurn{};
+    J wireHistory() const {
+        // At high game speeds one machine can remain more than a wire
+        // window ahead. Show the other end the two most recent local rows
+        // around its last verified position, within the existing row cap.
+        // Never echo peer data as proof. Only records in our own bounded
+        // native Execute history are eligible, including after a reconnect.
+        J rows=J::array();
+        for(auto it=turns.rbegin();it!=turns.rend()&&rows.size()<HistoryOnWire;++it)
+            rows.push_back(*it);
+        if(!peerMatchedTurn||rows.size()<HistoryOnWire||
+           peerMatchedTurn>=tick(rows[HistoryOnWire-2]))return rows;
+        auto anchor=std::find_if(turns.rbegin()+HistoryOnWire-2,turns.rend(),
+            [&](const Turn& row){return row[10]==peerMatchedTurn;});
+        if(anchor!=turns.rend()&&anchor+1!=turns.rend()){
+            rows[HistoryOnWire-2]=*anchor;
+            rows[HistoryOnWire-1]=*(anchor+1);
+        }
+        return rows;
+    }
     bool tailWindowMoved() const {
         if(!released||turns.size()<HistoryOnWire||!remote.is_object()||!remote.contains("turns"))return false;
         const auto& history=remote.at("turns");
@@ -667,6 +715,7 @@ struct Round {
             if(!releasing){releaseOK=false;resetTail();}
             version=v;holdOp=other.at("hold");releaseOp=other.at("release");
             effective=applied=start;releaseTurn=released=0;witness=nullptr;
+            pendingWitnesses.clear();
             holdOK=false;phase=2;
         }
         if(version!=v||other.at("hold")!=holdOp||other.at("release")!=releaseOp)return;
@@ -681,10 +730,11 @@ struct Round {
             // A Peer acknowledges only a real, locally executed record. A
             // later position is never an instruction to catch up a switch.
             if(!witnessed(proof)){
-                if(current()>=at)phase=6;
+                if(current()>=at){phase=6;pendingWitnesses.clear();}
                 return;
             }
             effective=applied=start;releaseTurn=released=stop;witness=proof;
+            pendingWitnesses.clear();
             mask=m;phase=5;
         }
         if(p==6){holdOK=false;phase=6;return;}
@@ -826,10 +876,9 @@ struct Round {
         if(host()&&tailTurn&&!tailProposalBeat)tailProposalBeat=beat;
         pulses.push_back(now);
         if(pulses.size()>64)pulses.pop_front();
-        J history=J::array();
-        for(size_t i=0;i<turns.size()&&i<HistoryOnWire;i++)history.push_back(turns[turns.size()-1-i]);
+        auto history=wireHistory();
         return {{"build",Build},{"profile",game_profile::kProfile},{"run",frame.at("run")},{"host",host()},
-            {"members",frame.at("members")},{"ids",frame.at("ids")},{"epoch",frame.at("epoch")},{"turns",history},
+            {"members",frame.at("members")},{"ids",frame.at("ids")},{"epoch",frame.at("epoch")},{"turns",std::move(history)},
             {"boot",boot},{"beat",beat},{"echo",peerBoot},{"echo_beat",remoteBeat},{"hooks",hooks},{"adapters",adapters},
              {"version",version},{"mask",mask},{"hold",holdOp},{"release",releaseOp},{"seal",sealed},{"site_choices",siteChoices},{"action_profiles",profiles.words},
             {"interceptions",counts},{"events",wireEvents()},{"boundary",boundary()}};
@@ -859,7 +908,7 @@ struct Round {
         if(!echo(other,now)){++invalidEchoes;if(!common)pendingReason="peer_echo_pending";return;}
         // A shared label is never proof. Require an identical native turn
         // serial, simulation hour and both per-human ticks in this epoch.
-        bool match=false;
+        unsigned match{};
         for(const auto& t:other.at("turns")){
             const auto step=tick(t);
             if(!step)continue;
@@ -876,13 +925,14 @@ struct Round {
                 suspend(now,"paired_turn_conflict");
                 return;
             }
-            match=true;
+            match=(std::max)(match,step);
         }
         if(!match){++unmatchedTurns;
             if(common)suspend(now,"paired_turn_pending");
             else pendingReason="paired_turn_pending";
             return;
         }
+        peerMatchedTurn=match;
         const auto v=other.at("version").get<unsigned>(),m=flags(other,"mask");
         if(v<seenVersion)return;
         // A peer can still exchange files after it lost its local frame or
@@ -973,8 +1023,9 @@ struct Round {
                 any=true;
                 if((method=="order_survey"&&(key=="auto_survey"||key=="research_anomaly"))||
                    (method=="set_domain_control"&&key=="cast_vote"))out.push_back(key);
-                if((method=="order_fleet_move"&&key!="cancel")||
-                   (method=="order_survey"&&(key=="survey"||key=="collect_data"||key=="research_anomaly"))||
+                if((method=="set_domain_control"&&missions::queuedDomainAction(key))||
+                   (method=="order_fleet_move"&&key!="cancel")||
+                   (method=="order_survey"&&(key=="survey"||key=="collect_data"||key=="research_anomaly"||key=="auto_survey"))||
                    (method=="order_build_special_expansion"&&key=="build")||
                    (method=="order_military_action"&&(key=="direct_attack"||key=="follow_fleet"||key=="upgrade"))||
                    (method=="order_army_action"&&(key=="land"||key=="invade")))append=replace=true;
@@ -1007,6 +1058,16 @@ struct Round {
         if(method=="set_domain_control"&&action=="cast_vote"&&(!confirmed||!extra("cast_vote")))return "vote_not_granted";
         if(method=="order_survey"&&action=="research_anomaly"&&(!confirmed||!extra("research_anomaly")))return "anomaly_not_granted";
         if(method=="order_survey"&&action=="auto_survey"&&(!confirmed||!extra("auto_survey")))return "auto_survey_not_granted";
+        if(method=="set_domain_control"&&missions::queuedDomainAction(action)){
+            // Discovery may ask for just the action. A submitted native task
+            // always identifies a specific queue edit, including on resume.
+            const auto mode=args.find("queue_mode");
+            if(!confirmed||args.contains("append_queue")||args.contains("replace_current"))return "fleet_queue_change_not_granted";
+            const bool append=mode==args.end()?!submitting:*mode=="append";
+            const bool replace=mode==args.end()?!submitting:*mode=="replace";
+            return (append&&extra("append_fleet_orders"))||(replace&&extra("replace_fleet_orders"))?
+                nullptr:"fleet_queue_change_not_granted";
+        }
         if(!fleetQueueMethod(method))return nullptr;
         if((method=="order_fleet_move"||method=="order_build_special_expansion")&&action=="cancel"&&
            (!confirmed||!extra("replace_fleet_orders")))return "fleet_cancellation_requires_replace_grant";
@@ -1014,13 +1075,14 @@ struct Round {
         if(!append&&!replace)return nullptr;
         const bool supportedMode=(method=="order_military_action"&&(action=="direct_attack"||action=="follow_fleet"||action=="upgrade"))||
             (method=="order_army_action"&&(action=="land"||action=="invade"))||
-            (method=="order_survey"&&((action=="excavate_site"&&append)||action=="collect_data"||action=="research_anomaly"))||
+            (method=="order_survey"&&((action=="excavate_site"&&append)||action=="collect_data"||action=="research_anomaly"||action=="auto_survey"))||
             (method=="order_fleet_move"&&navigation::IsAction(action))||
             (!args.contains("action")&&method!="order_military_action"&&method!="order_army_action");
         return append==replace||!supportedMode||!extra(append?"append_fleet_orders":"replace_fleet_orders")?
             "fleet_queue_change_not_granted":nullptr;
     }
     bool archiveReady(const J& args)const {
+        if(args.contains("astral_rift_id"))return currentProfiles().has("rift_event_archive");
         return choice_receipt::isSpy(args)?currentProfiles().has("spy_event_archive"):commonSiteChoices();
     }
     bool availableVariant(std::string_view method,const J& args) const {
@@ -1097,6 +1159,7 @@ struct Round {
         }
         if(method=="resolve_event"){
             result["site_choices"]=commonSiteChoices();
+            result["rift_choices"]=bothProfiles.has("rift_event_archive");
             result["spy_choices"]=bothProfiles.has("spy_event_archive");
         }
         if(method=="set_domain_control"){
@@ -1190,7 +1253,7 @@ struct Round {
                 // list in every event poll. Retain negative eligibility when a
                 // profile is lost so menus cannot treat it as an unknown route.
                 for(auto key:{"experiment_eligible","reason","both_observers_ready","granted_actions",
-                              "supported_variants","supported_trade_sides","site_choices","spy_choices",
+                              "supported_variants","supported_trade_sides","site_choices","rift_choices","spy_choices",
                               "research_anomaly_targets"})
                     if(readiness.contains(key))entry[key]=std::move(readiness.at(key));
             }

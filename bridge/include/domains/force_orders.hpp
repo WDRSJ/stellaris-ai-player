@@ -523,17 +523,25 @@ inline std::optional<Order> Military(Ptr b,Id c,Id f,const std::string& action,I
     if((action=="merge"||action=="split_ship"||action=="split_template")&&!CaptureRegroup(b,o))return {};
     return o;
 }
-// Split/merge require the complete pre-command hull roster, partitioned into
-// exactly two (one for merge) current owned fleets, including the original.
+// Splitting partitions the input roster exactly. A travelling merge can
+// receive other ships while the original hulls are on their way.
 template<class Location,class OwnedRoster,class Composition>
 inline bool RegroupRoster(const Order& o,Json& edge,Location location,OwnedRoster rosterFor,Composition capture) {
+    const bool split=o.action=="split_template"||o.action=="split_ship";
+    if(o.ships.empty()||(!split&&o.action!="merge"))return false;
     Fleets ids;
-    for(auto [id,_]:o.ships) {
+    std::size_t atPrimary{},unlocated{};
+    for(const auto& [id,_]:o.ships) {
         Id f{};
-        if(!location(id,f))return false;
+        if(!location(id,f)){++unlocated;continue;}
+        atPrimary+=f==o.fleet;
         ids.insert(f);
     }
-    const bool split=o.action=="split_template"||o.action=="split_ship";
+    if(!split){
+        edge["original_ships_at_primary"]=atPrimary;
+        edge["original_ships_unlocated"]=unlocated;
+    }
+    if(unlocated)return false;
     if (split ? (ids.size()!=2 || !ids.contains(o.fleet)) :
         (ids.size()!=1 || !ids.contains(o.fleet))) return false;
     Ships after;
@@ -558,18 +566,20 @@ inline bool RegroupRoster(const Order& o,Json& edge,Location location,OwnedRoste
     }
     // Hull IDs include the reference generation. A refit during a long
     // rendezvous can change the design, but cannot replace a missing hull.
-    if (after.size()!=o.ships.size()) return false;
+    if(split&&after.size()!=o.ships.size())return false;
     unsigned changed{};
-    for(auto [id,design]:after){
-        auto prior=o.ships.find(id);
-        if(prior==o.ships.end())return false;
-        if(prior->second!=design)++changed;
+    for(const auto& [id,design]:o.ships){
+        auto current=after.find(id);
+        if(current==after.end())return false;
+        if(current->second!=design)++changed;
     }
+    edge["result_ship_count"]=after.size();
+    edge["additional_ship_count"]=after.size()-o.ships.size();
     if(detached!=InvalidId)edge["new_fleet_id"]=detached;
     edge["fleet_memberships"]=std::move(memberships);
     edge["result_fleet_templates"]=std::move(composition);
     edge["changed_design_count"]=changed;
-    edge["result_fleet_ids"]=ids;edge["verified_ship_count"]=after.size();
+    edge["result_fleet_ids"]=ids;edge["verified_ship_count"]=o.ships.size();
     return true;
 }
 inline bool Regroup(Ptr b,const Order& o,Json& edge) {
@@ -1290,11 +1300,14 @@ public:
                 for(const auto key:{"ground_outcome","system_id","in_ftl","order_present","active","landed_count",
                     "attacking_count","defending_count","ground_loss_count","ground_combat_id","ground_result_confirmed"})
                     if(edge.contains(key))recovery+="/"+edge.at(key).dump();
+            if(o.action=="merge"&&edge.contains("original_ships_at_primary"))
+                recovery+="/"+edge.at("original_ships_at_primary").dump()+"/"+edge.at("original_ships_unlocated").dump();
             if(o.action=="reinforce"&&edge.contains("reinforcements_joined")){
                 if(edge.contains("cancelled_queue_count"))recovery+="/cancelled/"+edge.at("cancelled_queue_count").dump();
                 for(const auto key:{"reinforcements_joined","reinforcements_ever_joined","reinforcement_deliveries_witnessed",
                                     "queued_reinforcements_remaining","template_target_assignments","native_equivalent_rebindings",
                                     "reinforcement_target_state","reinforcement_observation_ended","template_overwrite_count",
+                                    "currently_verified_ship_count",
                                     "reinforcement_common_fleet_id","reinforcement_common_original_hulls",
                                     "reinforcements_with_original_hulls","reinforcements_in_other_fleets",
                                     "reinforcement_unwitnessed_retired_items","reinforcement_deliveries","reason"})

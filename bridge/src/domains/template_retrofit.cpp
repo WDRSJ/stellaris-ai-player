@@ -84,21 +84,8 @@ static Ptr Registry(Ptr b,Id country,std::vector<Id>& models){
     if(!authority::Actor(b,country,actor)||!Refs(actor+ent::CCountry::fleet_template_manager+0x10,models))return 0;
     return actor;
 }
-// The UI derives the current owner's design collection from the selected
-// template (1603E11..1603E20), including shared fleets under actual control.
-static Ptr Collection(Ptr b,Ptr actor,Ptr model,Id& owner) noexcept {
-    __try{
-        owner=reinterpret_cast<Id(*)(Ptr)>(b+0xf40a60)(model);
-        if(owner>2)return 0;
-        return reinterpret_cast<Ptr(*)(Ptr,Id)>(b+0x7dfce0)(actor,owner);
-    }__except(EXCEPTION_EXECUTE_HANDLER){return 0;}
-}
-static Ptr Hull(Ptr b,Id design,Id stage){
-    const auto d=Resolve(b,db::CShipDesign,rt::CShipDesign_id,design);
-    Span stages;
-    if(!d||!stages.open(d+rt::CShipDesign_stages,32)||stage>=stages.size)return 0;
-    return Pointer(stages.data+stage*0x110+rt::CShipGrowthStage_ship_size);
-}
+using fleet_design::Collection;
+using fleet_design::Hull;
 using Key=std::pair<Id,Id>; // full design reference and stage
 struct Line {
     Id desired{},pending=InvalidId;

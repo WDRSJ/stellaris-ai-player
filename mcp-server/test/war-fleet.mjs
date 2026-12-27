@@ -1,0 +1,71 @@
+// Exercise real MCP schemas and menu generation without a game or write pipe.
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {Client} from "@modelcontextprotocol/sdk/client/index.js";
+import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
+import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js";
+import {registerTools} from "../dist/tools.js";
+import {LiteRuntime} from "../dist/lite.js";
+import {playerMenu} from "../dist/player-menu.js";
+import {draftError} from "../dist/p0-business.js";
+import {businessGrantIssue} from "../dist/p0.js";
+
+import {receiptFacts} from "../dist/brief-receipt.js";
+
+test("compact original order retains votes separately from visible war participants",()=>{
+  const facts={war_started:true,war_id:0,invited_attacker_ids:[0,4],joined_invited_ids:[0],
+    invited_not_observed_ids:[4],all_invited_joined:false,invitation_ballot_id:"12000000000000001",
+    invitation_vote_state:"passed",invitation_supported_ids:[0,4],invitation_rejected_ids:[]};
+  const brief=receiptFacts({operations:[{operation_id:"joint",...facts}]},"joint");
+  for(const [k,v] of Object.entries(facts))assert.deepEqual(brief[k],v,k);
+});
+
+test("ordinary war invitations need an exact quote and distinct third empires",()=>{
+  const p={country_id:1,target_country_id:2,casus_belli:"mod_cb",war_goal:"mod_goal",invited_attacker_ids:[0,3]};
+  for(const method of ["get_war_options","declare_war"]){
+    assert.equal(draftError(method,p),undefined);
+    for(const invited_attacker_ids of [[],[0,0],[0,1],[2],[0xffffffff]])
+      assert.ok(draftError(method,{...p,invited_attacker_ids}));
+  }
+  for(const different of [{war_id:0},{proxy_war:true},{casus_belli:undefined},{offset:1}])
+    assert.ok(draftError("get_war_options",{...p,...different}));
+});
+
+test("war, bombardment and planet weapon menus preserve native selections and queue grants",async()=>{
+  const server=new McpServer({name:"war",version:"1"});
+  const client=new Client({name:"war",version:"1"});
+  const settings={toolMode:"full",logEnabled:false},lite=new LiteRuntime(settings);
+  const schemas=new Map();
+  try{
+    registerTools(server,{request:()=>assert.fail("registry must not query a game")},settings,lite);
+    const [a,b]=InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a),client.connect(b)]);
+    for(const {name,inputSchema:s} of (await client.listTools()).tools)
+      schemas.set(name.replace(/^ai_player_/,""),Object.fromEntries(Object.keys(s.properties)
+        .map(k=>[k,{isOptional:()=>!s.required?.includes(k)}])));
+  }finally{lite.close();await Promise.all([server.close(),client.close()]);}
+  const menu=(method,list,row,params,policy)=>playerMenu(method,list,row,params,tool=>({tool}),
+    name=>schemas.get(name),!!policy,false,policy);
+  const pair={target_country_id:7,casus_belli:"mod_cb",war_goal:"mod_wg"};
+  const quote={...pair,invited_attacker_ids:[0,4]};
+  const offers=p=>menu("get_war_options","checks",{...quote,native_valid:true,can_submit:true},p);
+  assert.deepEqual(offers(quote).find(c=>c.tool==="declare_war")?.params,quote);
+  assert.deepEqual(offers({...quote,invited_attacker_ids:[0]}),[]);
+  const bombardment_options=[{bombardment_stance:"old",selected:true,available:true},
+    {bombardment_stance:"blocked",available:false},{bombardment_stance:"mod_stance",available:true}];
+  const choices=menu("get_fleets","fleets",{fleet_id:0,bombardment_options},{})
+    .filter(c=>c.params.action==="set_bombardment_stance");
+  assert.deepEqual(choices.map(c=>c.params.bombardment_stance),["mod_stance"]);
+  const action="use_planet_killer",method="set_domain_control",target={action,fleet_id:0,planet_id:0};
+  const row={...target,system_id:3,native_valid:true,queue_modes:["append","replace"],arguments:{...target,commit:true}};
+  const p={purpose:"planet_killer_targets",system_id:3,fleet_id:0};
+  const check=(override={},args=p,policy)=>menu("get_star_systems","systems",{...row,...override},args,policy);
+  assert.deepEqual(check().map(c=>c.params.queue_mode),["append","replace"]);
+  assert.deepEqual(check({native_valid:false}),[]);
+  assert.deepEqual(check({planet_id:1}),[]);
+  assert.deepEqual(check({},{...p,fleet_id:1}),[]);
+  const granted_methods=[method,"append_fleet_orders"];
+  const policy={scope:"full_strategy",granted_methods,actions:{[method]:{granted_actions:[action]}}};
+  assert.deepEqual(check({},p,policy).map(c=>c.params.queue_mode),["append"]);
+  assert.ok(businessGrantIssue(method,{...target,queue_mode:"replace"},granted_methods));
+});

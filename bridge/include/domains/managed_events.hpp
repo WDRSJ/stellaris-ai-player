@@ -765,7 +765,9 @@ struct Watch {
         auto& e=it->second;const auto& r=e.decision->row;
         if(!event_source::Recheck(b,r)) return Error("event_identity_or_state_changed","invalid_target");
         if(method=="get_event_details") {
-            auto data=event_options::Details(b,r.event,r.scope,r.primary,offset,limit,e.historyComplete&&CanDialog(feed->country,r));
+            const bool controlled=CanDialog(feed->country,r);
+            auto data=event_options::Details(b,r.event,r.scope,r.primary,offset,limit,
+                {controlled&&e.historyComplete,controlled&&r.dialog!=engine::InvalidId});
             if(!data.is_object() || !data.contains("options") || !data["options"].is_array()) return Error("visible_options_unverified");
             if(r.dialog!=engine::InvalidId)data["dialog_response"]=event_options::DialogResponse(b,r);
             if(!Eligible(e) || !feed->Live() || !event_source::Recheck(b,r)) return Error("event_changed");
@@ -791,7 +793,9 @@ struct Watch {
         if(!e.shown.contains(index)||!r.primary||(dialog&&(!e.historyComplete||!CanDialog(feed->country,r)))||
            !event_options::Legal(b,r.event,r.scope,true,index,dialog))
             return Error("option_not_visible_or_disallowed","invalid_target");
-        if(!event_options::ChoiceAvailable(b,r.event,r.scope))return Error("forced_or_unique_option");
+        const bool controlled=CanDialog(feed->country,r);
+        if(!event_options::ChoiceAvailable(b,r.event,r.scope,
+           {controlled&&e.historyComplete,controlled&&r.dialog!=engine::InvalidId}))return Error("forced_or_unique_option");
         auto decision=std::make_shared<Decision>();
         decision->row=r;decision->index=index;decision->lease=writer;decision->dialog=dialog;
         Id now{};

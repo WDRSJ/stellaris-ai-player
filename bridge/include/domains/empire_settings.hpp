@@ -104,9 +104,14 @@ public:
         Id id;
         bool stored;
         bool activated;
+        Id group, slot;
+        Byte state;
+        Address type;
     };
+    const std::map<Id,Exhibit>* slots() const noexcept { return complete_ ? &slots_ : nullptr; }
 private:
     std::map<Address, std::optional<Exhibit>> exhibits_;
+    std::map<Id,Exhibit> slots_;
     std::optional<bool> autoBuy_;
     bool complete_{};
 public:
@@ -124,7 +129,7 @@ public:
         Byte enabled{};
         if (Read(inventory + automatic, enabled) && enabled < 2) autoBuy_ = enabled != 0;
         unsigned remaining = 8192;
-        const auto gather = [&](Address at, bool stored) {
+        const auto gather = [&](Address at, bool stored, Id group) {
             const auto data = engine::Pointer(at);
             Id size{};
             if (!Read(at + 12, size) || size > remaining ||
@@ -138,10 +143,13 @@ public:
                 if (!object || !Matches(object + ent::CExhibit::owner, country)) return false;
                 // 6B69B2..6B6A0D and 87C17B..87C190. Empty slots have no definition.
                 const auto type = engine::Pointer(object + ent::CExhibit::specimen + 8);
-                if (!type) continue;
-                Byte flag{};
+                Byte state{}, flag{};
+                if (!Read(object + ent::CExhibit::exhibit_state, state)) return false;
                 if (!Read(object + ent::CExhibit::activated, flag) || flag > 1) return false;
-                const auto [it, unique] = exhibits_.try_emplace(type, Exhibit{id, stored, flag != 0});
+                Exhibit row{id, stored, flag != 0, group, i, state, type};
+                if (!slots_.try_emplace(id,row).second) return false;
+                if (!type) continue;
+                const auto [it, unique] = exhibits_.try_emplace(type,row);
                 if (!unique) it->second.reset();
             }
             return engine::Pointer(at) == data && Matches(at + 12, size);
@@ -153,8 +161,8 @@ public:
         if (!Read(inventory + 0x34, count) || count > 256 ||
             (count && (!groups || groups % alignof(Address) || groups > UINTPTR_MAX - count * 0x18))) return;
         for (Id i = 0; i < count; ++i)
-            if (!gather(groups + i * 0x18 + 8, false)) return;
-        complete_ = gather(inventory + storage, true) && engine::Pointer(inventory + 0x28) == groups &&
+            if (!gather(groups + i * 0x18 + 8, false, i)) return;
+        complete_ = gather(inventory + storage, true, InvalidId) && engine::Pointer(inventory + 0x28) == groups &&
             Matches(inventory + 0x34, count) && current();
     }
     std::optional<Exhibit> find(Address type) const {

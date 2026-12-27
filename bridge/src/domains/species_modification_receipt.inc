@@ -124,16 +124,19 @@ bool Result(Ptr image,Id c,const Json& p,Witness& state,Json& effect){
        appearance.at("class_key")!=original.at("class_key")||appearance.at("portrait")!=original.at("portrait"))
         return false;
     if(p.contains("name")){
-        if(!mod::Literal(actual,p.at("name").get_ref<const std::string&>()))return false;
+        if(mod::Literal(actual)!=mod::Forms(p))return false;
     }else if(appearance.at("names")!=original.at("names"))return false;
     effect.update({{"trait_keys_before",before.at("trait_keys")},{"preference_key_before",before.at("preference_key")},
         {"base_species_id",before.at("base_species_id")},{"new_species_id",successor},
         {"template_configuration_confirmed",true},{"unrelated_templates_preserved",true},
         {"completed",true},{"completion_confirmed",true}});
-    const auto& names=original.at("names");
-    if(!p.contains("name")&&names.at(0).at("literal")==true&&names.at(0)==names.at(1)&&names.at(0)==names.at(2)&&
-       names.at(0).at("key").get_ref<const std::string&>().size()<=mod::MaxNameBytes)
-        effect["unchanged_literal_name"]=names.at(0).at("key");
+    if(!p.contains("name")){
+        if(const auto names=mod::Literal(actual)){
+            effect["unchanged_literal_name"]=(*names)[0];
+            if((*names)[1]!=(*names)[0])effect["unchanged_literal_plural"]=(*names)[1];
+            if((*names)[2]!=(*names)[0])effect["unchanged_literal_adjective"]=(*names)[2];
+        }
+    }
     if(*kind==Update)effect["previous_template_removed"]=true;
     return true;
 }

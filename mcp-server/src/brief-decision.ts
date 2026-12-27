@@ -25,7 +25,7 @@ const lists = names(`
   candidates queued_items options rows choices contacts actions items ships fleets fragments
   planets colonies systems surveyed_sites designs hulls templates armies
   hired_leaders non_roster_candidates assignment_options edicts policies council_positions
-  offers first_contacts situations wars events pending_events
+  offers first_contacts situations wars events pending_events exhibits
 `);
 const orders = names(`
   operations unresolved_operations pending active_orders unconfirmed_orders terminal_orders

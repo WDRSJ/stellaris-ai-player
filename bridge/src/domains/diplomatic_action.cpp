@@ -11,6 +11,7 @@
 #include "domains/subject_details.hpp"
 #include "domains/diplomacy_read.hpp"
 #include "domains/space.hpp"
+#include "domains/observation_mission.hpp"
 #include "domains/space_station.hpp"
 #include "domains/special_entity.hpp"
 #include "sdk/semantics.hpp"

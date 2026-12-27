@@ -41,7 +41,8 @@ inline fleets::Answer Dispatch(Address base,Address state,Id c,std::string_view 
         auto it=p.find(key);
         if (it==p.end() || !it->is_string()) return {};
         const auto& s=it->get_ref<const std::string&>();
-        return s.size()<=256 && s.find('\0')==std::string::npos ? std::string_view(s) : std::string_view{};
+        const auto bound=std::string_view(key)=="war_goal"||std::string_view(key)=="casus_belli"?4096u:256u;
+        return s.size()<=bound && s.find('\0')==std::string::npos ? std::string_view(s) : std::string_view{};
     };
     const fleets::Answer bad{"invalid_request"};
     const auto owner=relations::Country(base,c);
@@ -228,6 +229,13 @@ inline fleets::Answer Dispatch(Address base,Address state,Id c,std::string_view 
     }
     if (method=="get_war_options") {
         const auto from=number("offset",0x100000),limit=number("limit",32);
+        if(p.contains("war_goal")||p.contains("casus_belli")||p.contains("invited_attacker_ids")){
+            const bool quote=p.contains("invited_attacker_ids");
+            if(token("war_goal").empty()||token("casus_belli").empty()||(p.contains("offset")&&!from)||
+               (quote&&from.value_or(0))||(p.contains("limit")&&(!limit||!*limit))||
+               p.size()!=3u+quote+from.has_value()+limit.has_value())return bad;
+            return {"ok",war_actions::Invitations(base,state,c,*t,from.value_or(0),limit.value_or(8),p)};
+        }
         if(p.contains("proxy_war")||p.contains("attacker_country_id")) {
             const auto attacker=number("attacker_country_id");
             if(!p.contains("proxy_war")||p.at("proxy_war")!=true||(p.contains("attacker_country_id")&&!attacker)||
@@ -281,16 +289,20 @@ inline fleets::Answer Dispatch(Address base,Address state,Id c,std::string_view 
         }
     } else if (method=="declare_war") {
         const auto cb=token("casus_belli"),goal=token("war_goal");
-        if (p.size()!=3 || cb.empty() || goal.empty()) return bad;
+        if (p.size()!=3u+p.contains("invited_attacker_ids") || cb.empty() || goal.empty()) return bad;
         data["casus_belli"]=cb;
         data["war_goal"]=goal;
-        const auto before=wars::Read(base,owner,c);
-        outcome=war_actions::Execute(base,state,c,*t,cb,goal,InvalidId,{},&diagnostic);
+        if(p.contains("invited_attacker_ids"))data["invited_attacker_ids"]=p.at("invited_attacker_ids");
+        auto before=wars::Read(base,owner,c);
+        war_actions::BeginInvitation(base,c,p,before);
+        outcome=war_actions::Execute(base,state,c,*t,cb,goal,InvalidId,{},&diagnostic,&p,&data);
         if(outcome==Submitted||outcome==OutcomeUnknown) {
+            war_actions::ObserveInvitation(base,c,p,before,data);
             data["do_not_retry"]=true;
             if(!war_actions::DeclarationResult(base,c,p,before,data)) {
                 data["readback_confirmed"]=nullptr;
                 data["readback_limit"]="new_war_principals_or_bound_goal_unverified";
+                if(p.contains("invited_attacker_ids"))data["waiting_for"]="war_declaration";
             }
         }
     } else if (method=="offer_peace") {

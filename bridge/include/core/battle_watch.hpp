@@ -51,6 +51,9 @@ public:
                 {"our_side",w.value("our_side","unknown")},{"start_day",w.contains("start_day")?w.at("start_day"):Json(nullptr)},
                 {"our_principal",w.contains("our_principal")?w.at("our_principal"):Json(nullptr)},
                 {"peace_query",w.contains("peace_query")?w.at("peace_query"):Json(nullptr)}});
+            if(started&&w.value("our_side","")=="attacker"){
+                for(auto key:{"attackers","attacker_war_goal"})if(w.contains(key))out.back()[key]=w.at(key);
+            }
         }
         if (wars_) for (Id id:*wars_) if (!next.contains(id)) {
             // Leaving an alliance or an invalidated war reference does not

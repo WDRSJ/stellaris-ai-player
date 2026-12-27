@@ -7,12 +7,19 @@ export const folders = {
   civic:"governments/civics", origin:"governments/civics", authority:"governments/authorities", hull:"ship_sizes",
   agenda:"council_agendas", designation:"colony_types",
   section:"section_templates", component:"component_templates", component_set:"component_sets",
-  resolution:"resolutions", army:"armies", starbase_module:"starbase_modules", starbase_building:"starbase_buildings"
+  resolution:"resolutions", army:"armies", starbase_module:"starbase_modules", starbase_building:"starbase_buildings",
+  relic:"relics", artifact_action:"artifact_actions", astral_action:"astral_actions", specimen:"specimens",
+  patron_calling:"patrons/callings",
+  crisis_path:"crisis_paths", crisis_level:"crisis_levels", crisis_objective:"crisis_objectives",
+  situation:"situations", approach:"situations", project:"special_projects", site:"archaeological_site_types",
+  astral_rift:"astral_rifts", operation:"espionage_operation_types", war_goal:"war_goals", casus_belli:"casus_belli",
+  megastructure:"megastructures", megastructure_module:"megastructure_modules", overclock:"megastructure_overclock_types",
+  bombardment:"bombardment_stances"
 } as const;
 export type Kind = keyof typeof folders;
 type Row = Record<string,unknown>;
 export type Visible = {kind:Kind; key:string; name?:string; description?:string; group?:string; nativeCost?:unknown;
-  nativeCostRaw?:unknown; multipleQuotes?:boolean;
+  nativeCostRaw?:unknown; multipleQuotes?:boolean; callingTier?:number;
   nativeEffects?:string; modifiers?:unknown; untypedTradition?:boolean};
 export function validKey(key:unknown):key is string {
   return typeof key==="string" && key.length>0 && key.length<=4096 && !/[\x00-\x1f]/u.test(key);
@@ -72,6 +79,7 @@ export function visibleObjects(method:string,data:Row) {
         if(method==="get_government"){
           if(field==="civics" || field==="civic_keys" || field==="current_civic_keys")add("civic",child);
           if(field==="ethics")add("ethic",child);
+          if(field==="objective_keys"&&parent.active===true&&validKey(parent.path_key))add("crisis_objective",child);
         }
         if(method==="get_ship_design_options" && field==="hull_keys" && validKey(parent.section_key))add("hull",child);
         if(field==="definition_keys" && method==="get_traditions" && !Array.isArray(parent.choices)){
@@ -105,6 +113,48 @@ export function visibleObjects(method:string,data:Row) {
       if(field==="authorities")add("authority",row.key,row);
     }
     if((method==="get_species"||method==="get_leaders") && (field==="traits"||field==="trait_options"))add("trait",row.key,row);
+    if(method==="get_situations"){
+      if(row.site_id!=null)add("site",row.definition_key,row);
+      if(row.astral_rift_id!=null)add("astral_rift",row.rift_key,row);
+      if(row.project_id!=null)add("project",row.project_key,row);
+      if(row.kind==="situation"&&row.situation_id!=null&&validKey(row.key)){
+        add("situation",row.key,row);
+        add("approach",row.approach,undefined,row.key);
+        // Only approaches revealed by the game, never all script branches.
+        if(Array.isArray(row.approach_keys))
+          for(const key of row.approach_keys)add("approach",key,undefined,row.key);
+      }
+    }
+    if(method==="get_government"){
+      if(field==="crisis_progression"&&row.active===true){
+        add("crisis_path",row.path_key);
+        add("crisis_level",row.current_level_key);
+        add("crisis_level",row.next_level_key);
+      }
+      if(field==="patron_relations"&&row.callings_readable===true&&row.calling&&typeof row.calling==="object"){
+        const current=row.calling as Row;
+        const entry=add("patron_calling",current.calling_key,current);
+        if(entry&&typeof current.tier==="number"&&Number.isSafeInteger(current.tier))entry.callingTier=current.tier;
+      }
+      if(field==="held_relics")add("relic",row.relic_key,row);
+      if(field==="exhibits"&&row.exhibit_id!=null)add("specimen",row.specimen_key,row);
+      if(field==="rows"&&data.discoveries==="astral_actions")add("astral_action",row.action_key,row);
+      if(field==="rows"&&data.discoveries==="artifact_actions")add("artifact_action",row.action_key,row);
+    }
+    if(method==="get_war_options"||method==="get_wars"){
+      add("war_goal",row.war_goal,row);
+      add("casus_belli",row.casus_belli);
+    }
+    if(method==="get_diplomacy"&&row.native_visible===true&&row.network_id!=null)
+      add("operation",row.operation_key,row);
+    if(method==="get_fleets"&&(field==="bombardment_options"||row.fleet_id!=null))
+      add("bombardment",row.bombardment_stance);
+    if(method==="get_fleets"&&row.megastructure_id!=null){
+      add("megastructure",row.internal_key,row);
+      if(Array.isArray(row.module_options))for(const key of row.module_options)add("megastructure_module",key);
+      if(Array.isArray(row.overclock_options))for(const key of row.overclock_options)add("overclock",key);
+    }
+    if(method==="get_fleets"&&field==="modules"&&parent.megastructure_id!=null)add("megastructure_module",row.module_key,row);
     if(method==="get_ship_design_options")add("component_set",row.set_key,{localized_name:row.set_localized_name});
     if(method==="get_military_ship_build_options" && data.starbase_management===true &&
        ["rows","modules","buildings","orders"].includes(field) &&

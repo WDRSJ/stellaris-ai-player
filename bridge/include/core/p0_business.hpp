@@ -1,4 +1,5 @@
 #pragma once
+#include "core/additional_actions.hpp"
 #include "core/operations.hpp"
 #include "core/p0_action_profiles.hpp"
 #include "core/colony_receipt.hpp"
@@ -6,6 +7,7 @@
 #include "domains/diplomatic_agreement_receipt.hpp"
 #include "domains/fleet_merge.hpp"
 #include "domains/fleet_group.hpp"
+#include "domains/fleet_automation.hpp"
 #include "domains/navigation.hpp"
 #include <array>
 #include <algorithm>
@@ -30,9 +32,24 @@ inline bool archivedEvent(std::string_view method,const J& args){
     return method=="resolve_event"&&choice_receipt::archived(args);
 }
 inline constexpr std::array domesticNames{"starbase_construction","starbase_dismantle","edict_add","edict_remove","policy","hire_leader","dismiss_leader","choose_leader_trait","set_autopick_leader_traits","assign_envoy","recall_envoy","change_envoy_task","start_spy_operation","cancel_spy_operation","set_spy_operation_auto_accept","assign_fleet_leader","unassign_fleet_leader","cancel_queue","raise_queue","lower_queue","tradition","ascension_perk","situation","cast_vote","auto_ship_design","assign_governor","assign_general","assign_council","unassign_governor","unassign_general","unassign_council","assign_first_contact","market_trade","monthly_trade_add","monthly_trade_update","monthly_trade_remove","toggle_building","destroy_building","downgrade_building","destroy_district","enact_decision","set_species_right","set_default_species_right","reset_species_rights","set_default_species","begin_uplifting","set_colony_designation","clear_colony_designation","ascend_colony","resettle_pop","set_job_limit","set_automated_job_limit","set_favorite_job","retrofit_fleet_template","set_system_restriction","auto_research"};
+constexpr bool queuedDomainAction(std::string_view action) noexcept {
+    return action=="lock_bypass"||action=="active_reconnaissance"||action=="assist_detection"||action=="terraform_fleet"||
+           action=="explore_astral_rift"||action=="initiate_cosmic_storm"||action=="sustain_cosmic_storm"||
+           action=="send_gravity_snare"||action=="use_planet_killer";
+}
 constexpr unsigned domesticFlag(std::string_view action){
     if(action=="set_system_restriction")return exploration;
     if(action=="auto_research")return policy;
+    if(additional::Has(action)){
+        if(action=="leave_archaeological_site"||action=="cancel_special_project"||action.ends_with("_first_contact"))return situation;
+        if(action=="downgrade_starbase"||action=="dismantle_starbase"||action=="overclock_megastructure"||
+           action=="build_megastructure_module"||action=="dismantle_megastructure_module")return queueManagement;
+        if(queuedDomainAction(action)||action=="switch_fleet_mission"||action=="set_fleet_automation"||action=="set_bombardment_stance"||
+           action=="set_ship_design_upgrade_target"||action.ends_with("_fleet_template")||
+           action=="disband_fleet"||action=="set_force_evasive_pathfinding"||action=="toggle_fleet_rally_troops"||
+           action.ends_with("_cloaking")||action=="set_space_fauna_growth_stance")return militaryExtended;
+        return policy;
+    }
     if(action=="create_species_template"||action=="modify_species_template"||action=="delete_species_template"||
        action=="apply_species_template"||action=="reform_government_civics")return policy;
     if(action=="cast_vote"||galactic_orders::Recognized(action))return voting;
@@ -86,6 +103,7 @@ inline J supportedActions(std::string_view method,unsigned adapters=mask){
     if(method=="order_build_special_expansion")return J::array({"build","upgrade","cancel","dismantle","abort_dismantle"});
     if(method=="set_domain_control"){
         J actions=J::array();
+        for(auto key:additional::names)if(adapters&domesticFlag(key))actions.push_back(key);
         for(const auto* key:domesticNames)if(adapters&domesticFlag(key))actions.push_back(key);
         if(adapters&voting)for(const auto* key:galactic_orders::Actions)actions.push_back(key);
         if(adapters&adapter("create_ship_design"))actions.push_back("delete_ship_design");
@@ -265,6 +283,28 @@ inline bool effectReceipt(const J& h,const J& p,const J& args,J& out){
     for(auto key:{"p0","confirm","country_id","expected_world_id","expected_control_version"})requested.erase(key);
     if(h.at("method")=="set_domain_control"){
         const auto verb=requested.value("action","");
+        if(additional::Has(verb)){
+            const auto& e=h.at("effect");
+            if(!yes(requested,"commit")||h.at("paired_action")!=requested||!yes(e,"completed")||
+                !yes(e,"readback_confirmed")||!yes(e,"completion_confirmed")||!e.contains("completion_scope")||
+                e.at("completion_scope")!=verb||!e.contains("country_id")||!h.contains("country_id")||
+                !p.contains("country_id")||h.at("country_id")!=e.at("country_id")||p.at("country_id")!=e.at("country_id")||
+                (args.contains("country_id")&&args.at("country_id")!=e.at("country_id"))||
+                !e.contains("step")||!e.contains("hours"))return false;
+            for(const auto& [k,v]:requested.items())
+                if(k!="commit"&&(!e.contains(k)||e.at(k)!=v))return false;
+            if(verb=="set_fleet_automation"){
+                if(!e.contains("automation_group")||!e.at("automation_group").is_number_integer()||
+                   !e.contains("automation_keys")||!e.contains("previous_automation_keys")||
+                   e.at("automation_keys")==e.at("previous_automation_keys")||!e.contains("defaults_cleared")||
+                   e.at("defaults_cleared")!=e.at("automation_keys").empty())return false;
+                for(const char* k:{"automation_keys","previous_automation_keys"}){
+                    if(!e.contains(k)||!e.at(k).is_array())return false;
+                    out[k]=e.at(k);
+                }
+            }
+            for(const auto& [k,v]:e.items())if(v.is_primitive()&&k!="step"&&k!="hours"&&k!="observed")out[k]=v;
+        }
         if(verb=="set_system_restriction"||verb=="auto_research"){
             const auto& e=h.at("effect");
             const bool system=verb=="set_system_restriction";
@@ -774,9 +814,23 @@ inline bool effectReceipt(const J& h,const J& p,const J& args,J& out){
     if(h.at("method")=="order_fleet_move"&&requested.value("action","")=="cancel"){
         const auto& e=h.at("effect");
         if(requested.size()!=4||!yes(requested,"commit")||!yes(e,"completed")||!yes(e,"other_orders_preserved")||
-           !yes(e,"cancellation_confirmed")||!yes(e,"readback_confirmed")||e.value("order_token",0u)!=0x2d0d||
+           !yes(e,"cancellation_confirmed")||!yes(e,"readback_confirmed")||
            !e.contains("preceding_order_ids")||!e.at("preceding_order_ids").is_array()||
            e.at("preceding_order_ids").size()>100||!e.contains("native_order_ids")||!e.at("native_order_ids").is_array())return false;
+        const auto token=e.value("order_token",0u);
+        const auto task=e.value("cancelled_task","");
+        if(token==0x4681){
+            if(task!="auto_survey"||!e.contains("automation_options")||!fleet_automation::Mask(e))return false;
+        }else if(token==0x2d0d){
+            if(!task.empty())return false;
+        }else if(!((token==0x3b0d&&task=="lock_bypass")||(token==0x3335&&task=="active_reconnaissance")||
+                    (token==0x3334&&task=="assist_detection")||(token==0x45b7&&task=="terraform_fleet")||
+                    (token==0x3add&&task=="use_planet_killer")||
+                    (token==0x4282&&task=="explore_astral_rift")||(token==0x43ea&&task=="initiate_cosmic_storm")||
+                    (token==0x43ec&&task=="sustain_cosmic_storm"&&e.value("storm_id",UINT32_MAX)!=UINT32_MAX)||
+                    (token==0x42f2&&task=="send_gravity_snare"&&e.value("system_id",UINT32_MAX)!=UINT32_MAX&&
+                     e.value("snare_design_id",UINT32_MAX)!=UINT32_MAX))||
+                 e.value("effective_target_id",UINT32_MAX)==UINT32_MAX)return false;
         for(const auto* key:{"fleet_id","native_order_id","action"})
             if(!requested.contains(key)||!e.contains(key)||requested.at(key)!=e.at(key))return false;
         const auto index=e.value("queue_index",100u);
@@ -1055,7 +1109,20 @@ inline bool effectReceipt(const J& h,const J& p,const J& args,J& out){
             if(!replace)requested["append_queue"]=true;
             out.update({{"status","accepted"},{"native_accepted",true},{"readback_confirmed",false},
                 {"dual_anomaly_queue",true},{"anomaly_state","accepted"},{"do_not_retry",true}});
-        }else if(append||replace||e.at("native_order_ids").size()!=1)return false;
+        }else{
+            const auto settings=fleet_automation::Mask(requested);
+            if(!settings||e.at("native_order_ids").size()!=1)return false;
+            const auto options=fleet_automation::Options(settings);
+            // Older survey-only archives recorded neither a mode nor the
+            // activity array. Never infer either for explicit queue edits.
+            const bool legacy=settings==fleet_automation::Survey&&!append&&!replace&&
+                !h.at("paired_action").contains("append_queue");
+            if(e.contains("automation_options")?e.at("automation_options")!=options:!legacy)return false;
+            if(settings==fleet_automation::Survey)requested.erase("automation_options");
+            else requested["automation_options"]=options;
+            if(!replace&&!legacy)requested["append_queue"]=true;
+            out["automation_options"]=options;
+        }
         for(auto key:{"action","fleet_id","planet_id","ship_id","anomaly_key","native_order_id","native_order_ids",
                       "order_token","queue_prefix_preserved","prior_orders_replaced","preceding_order_ids","queue_mode",
                       "native_order_active","native_order_present","automation_enabled"})
@@ -1282,12 +1349,29 @@ inline bool effectReceipt(const J& h,const J& p,const J& args,J& out){
     }
     if(h.at("method")=="declare_war"){
         const auto& e=h.at("effect");
-        if(!yes(e,"completed")||!e.contains("attacker_war_goal")||!e.contains("war_id")||
-           !e.contains("start_day")||!yes(e,"readback_confirmed")||!h.contains("country_id"))return false;
-        const auto& goal=e.at("attacker_war_goal");
-        if(!goal.contains("actor_id")||goal.at("actor_id")!=h.at("country_id"))return false;
-        for(auto k:{"target_country_id","war_goal","casus_belli"})
-            if(!requested.contains(k)||!goal.contains(k)||goal.at(k)!=requested.at(k))return false;
+        if(!h.contains("country_id")||h.at("paired_action")!=requested||!e.contains("step")||!e.contains("hours"))return false;
+        if(requested.contains("invited_attacker_ids")){
+            const auto& invited=requested.at("invited_attacker_ids");
+            if(yes(e,"completed")){
+                if(!jointWarConfirmed(requested,e,h.at("country_id").get<Id>()))return false;
+            }else{
+                if(!invited.is_array()||invited.empty()||e.value("waiting_for","")!="war_declaration"||
+                   !e.contains("country_id")||h.at("country_id")!=e.at("country_id")||
+                   yes(e,"readback_confirmed")||yes(e,"completion_confirmed"))return false;
+                for(auto k:{"target_country_id","war_goal","casus_belli","invited_attacker_ids"})
+                    if(!requested.contains(k)||!e.contains(k)||requested.at(k)!=e.at(k))return false;
+                out.update({{"status","submitted"},{"readback_confirmed",false},{"operation_confirmed",false},
+                    {"waiting_for","war_declaration"},{"late_readback_eligible",true}});
+            }
+        }else{
+            if(!yes(e,"completed")||!e.contains("attacker_war_goal")||!e.contains("war_id")||
+               !e.contains("start_day")||!yes(e,"readback_confirmed")||
+               e.contains("invited_attacker_ids")||e.contains("joined_invited_ids"))return false;
+            const auto& goal=e.at("attacker_war_goal");
+            if(!goal.contains("actor_id")||goal.at("actor_id")!=h.at("country_id"))return false;
+            for(auto k:{"target_country_id","war_goal","casus_belli"})
+                if(!requested.contains(k)||!goal.contains(k)||goal.at(k)!=requested.at(k))return false;
+        }
         out.update(fields(e));
     }
     if(h.at("effect").contains("proposal")){
@@ -1627,11 +1711,13 @@ struct Ticket {
     Id stationPlanet{UINT32_MAX};
     std::uint8_t stationClass{};
     Id site{UINT32_MAX};
+    bool astralRift{};
     Id archiveSequence{};
     Id surveyPlanet{UINT32_MAX};
     std::uint64_t eventSubjectKind{};
     Id eventSubjectId{UINT32_MAX},eventSubjectFleet{UINT32_MAX};
     Id spyNetwork{UINT32_MAX},spyOperation{UINT32_MAX};
+    fleet_move::Point point;
     bool archived()const noexcept {return site!=UINT32_MAX||spyOperation!=UINT32_MAX;}
     auto operator==(const Ticket&) const -> bool = default;
 };

@@ -30,6 +30,10 @@ function localeKeys(item:View,description:boolean){
   if(kind==="policy" || kind==="job" || kind==="edict")out.push(kind+"_"+key+suffix);
   if(kind==="starbase_module" || kind==="starbase_building")out.push("sm_"+key+suffix);
   if(kind==="agenda")out.push("council_agenda_"+key+(description?"_desc":"_name"));
+  if(kind==="war_goal"||kind==="casus_belli"||kind==="bombardment")out.push(kind+"_"+key+suffix);
+  if(kind==="astral_rift")out.push("astral_rift_"+key+suffix);
+  if(kind==="specimen")out.push("specimen_"+key+suffix);
+  if(kind==="crisis_objective"&&!description)out.push(key+"_name");
   out.push(key+suffix);
   if(kind==="trait"){
     const replaced=item.facts?.related.get("replace_traits");
@@ -105,6 +109,10 @@ async function describe(catalog:ContentCatalog,object:Visible,full:boolean,keys:
   const facts=view.facts;
   const flags:string[]=[];
   if(object.nativeEffects && needs(object.nativeEffects))row.native_effects=object.nativeEffects;
+  if(kind==="patron_calling"&&object.callingTier!=null){
+    const trigger=await localised(catalog,view,"calling_trigger",[key+"_tier"+object.callingTier+"_trigger_desc"],showEffects);
+    if(trigger)row.calling_trigger=trigger;
+  }
   if(object.modifiers!=null && needs(object.modifiers))row.effective_modifiers=object.modifiers;
   if(facts){
     const links=references(facts,keys);

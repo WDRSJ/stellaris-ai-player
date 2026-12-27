@@ -159,7 +159,7 @@ bool eventPayload(Ptr cmd,Ticket& t) noexcept {
         !Read(cmd+choice::event,t.definition)||t.definition>INT32_MAX||
         !Read(cmd+choice::option,t.option)||t.option>=64)return false;
     Id site=InvalidId,network=InvalidId,spy=InvalidId,sequence{};
-    if(archaeology::PairedSelectionPayload(base,t.country,cmd,t.event,t.definition,t.option,t.source,site,sequence)){
+    if(archaeology::PairedSelectionPayload(base,t.country,cmd,t.event,t.definition,t.option,t.source,site,sequence,t.astralRift)){
         t.site=site;t.archiveSequence=sequence;
         return site!=InvalidId&&sequence&&t.sequence!=sequence;
     }
@@ -196,7 +196,7 @@ bool openEvent(const Ticket& t,PendingEvent* out=nullptr) noexcept {
     if(t.archived()){
         const auto event=t.spyOperation!=InvalidId?
             spy_event::PairedSelectionEvent(base,t.country,t.event,t.definition,t.option,t.spyNetwork,t.spyOperation,t.source,t.archiveSequence):
-            archaeology::PairedSelectionEvent(base,t.country,t.event,t.definition,t.option,t.site,t.source,t.archiveSequence);
+            archaeology::PairedSelectionEvent(base,t.country,t.event,t.definition,t.option,t.site,t.source,t.archiveSequence,t.astralRift);
         if(!event||!history(t,false))return false;
         if(out)*out={event};
         return true;
@@ -326,7 +326,8 @@ bool payload(Ptr c,const Profile& p,Ticket& t) noexcept {
     if(p.bit==Move){
         std::uint16_t flags{};
         return Pointer(c+fly::target)==base+sdk::vt::CCelestialCoordinate&&
-            !Pointer(c+0x30)&&!Pointer(c+0x38)&&!Pointer(c+0x40)&&Read(c+0x4c,flags)&&!flags;
+            Read(c+0x30,t.point.x)&&Read(c+0x38,t.point.y)&&t.point.valid()&&
+            !Pointer(c+0x40)&&Read(c+0x4c,flags)&&!flags;
     }
     if(p.bit==Colonize)return true;
     Id kind{},holder{};std::uint8_t cls{};
@@ -431,7 +432,7 @@ bool checkPayload(Ptr cmd,const Profile& p,const Ticket& wanted) noexcept {
     Ticket check{};
     return payload(cmd,p,check)&&check.fleet==wanted.fleet&&check.target==wanted.target&&
         check.replace==wanted.replace&&check.stationClass==wanted.stationClass&&check.stationPlanet==wanted.stationPlanet&&
-        check.surveyPlanet==wanted.surveyPlanet;
+        check.surveyPlanet==wanted.surveyPlanet&&check.point==wanted.point;
 }
 bool make(Ptr& cmd,const Profile& p,const Ticket& wanted) noexcept {
     __try {
@@ -443,6 +444,10 @@ bool make(Ptr& cmd,const Profile& p,const Ticket& wanted) noexcept {
            initial!=(p.bit==Stance?0:InvalidId)||(p.queue&&(!Read(cmd+p.queue,mode)||mode)))return false;
         *reinterpret_cast<Id*>(cmd+fly::fleet)=wanted.fleet;
         *reinterpret_cast<Id*>(cmd+p.target)=wanted.target;
+        if(p.bit==Move){
+            *reinterpret_cast<std::int64_t*>(cmd+0x30)=wanted.point.x;
+            *reinterpret_cast<std::int64_t*>(cmd+0x38)=wanted.point.y;
+        }
         if(p.bit==Survey&&wanted.surveyPlanet!=InvalidId){
             *reinterpret_cast<Id*>(cmd+scan::galactic_object)=InvalidId;
             *reinterpret_cast<Id*>(cmd+scan::deposit_holder+8)=0;
@@ -510,7 +515,7 @@ const char* prepareChoice(Ptr image,Id country,Id source,const J& p,Ptr& cmd,J& 
     if(!chosen(entry,r,p)||!(entry.shown&(1ULL<<option))||
        (dialog&&(!entry.historyComplete||r.dialog==option||entry.completedDialogs&(1ULL<<option)))||!event_execution::Ready()||
        !event_options::Legal(image,r.event,r.scope,true,option,dialog))return "option_not_shown_or_unavailable";
-    if(!event_options::ChoiceAvailable(image,r.event,r.scope))return "forced_or_unique_option";
+    if(!event_options::ChoiceAvailable(image,r.event,r.scope,{entry.historyComplete,r.dialog!=InvalidId}))return "forced_or_unique_option";
     if(!event_source::MultiplayerRecheck(image,r)||!makeChoice(cmd,r,option)||
        !event_options::Legal(image,r.event,cmd+choice::scope,true,option,dialog)||
        !event_source::MultiplayerRecheck(image,r))return "event_changed_or_validation_failed";
@@ -580,7 +585,8 @@ J queryEvent(Ptr image,Id country,std::string_view method,const J& p){
     if(method!="get_event_details"||!occurrences.contains(id)||!page->open.contains(id))return fail("event_not_open");
     auto& o=occurrences.at(id);const auto& r=page->open.at(id);
     if(!chosen(o,r,p))return fail("event_instance_changed");
-    auto result=event_options::Details(image,r.event,r.scope,true,offset,limit,event_execution::Ready()&&o.historyComplete);
+    auto result=event_options::Details(image,r.event,r.scope,true,offset,limit,
+        {event_execution::Ready()&&o.historyComplete,r.dialog!=InvalidId});
     if(!result.is_object()||!result.contains("options")||!result.at("options").is_array())
         return fail("event_changed_or_unreadable");
     if(r.dialog!=InvalidId)result["dialog_response"]=event_options::DialogResponse(image,r);
@@ -728,6 +734,7 @@ const char* prepare(Ptr image,Id country,Id source,unsigned bit,const J& p,Ptr& 
             if(k=="army_id"||k=="fleet_id"||k=="target_system_id"||(k=="action"&&v=="move"))continue;
             return "p0_transport_move_only";
         }
+        if(bit==Move&&(k=="target_x_raw"||k=="target_y_raw"))continue;
         if(k=="fleet_id"||k==(bit==Colonize?"planet_id":"target_system_id")||(bit==Survey&&k=="planet_id")||
            (k=="ship_id"&&bit!=Colonize))continue;
         if((k=="append_queue"||k=="replace_current")&&v.is_boolean())continue;
@@ -747,6 +754,7 @@ const char* prepare(Ptr image,Id country,Id source,unsigned bit,const J& p,Ptr& 
     if(id==InvalidId||target==InvalidId||(p.contains("ship_id")&&ship==InvalidId)||
        !authority::OwnFleet(base,country,id))return "fleet_or_target_invalid";
     Ticket wanted{country,source,0,id,target,bit};
+    if(bit==Move&&!fleet_move::Point::parse(p,wanted.point))return "invalid_local_coordinates";
     wanted.surveyPlanet=surveyPlanet;
     const bool append=yes(p,"append_queue"),replace=yes(p,"replace_current");
     if(append&&replace)return "mutually_exclusive_queue_modes";
@@ -780,7 +788,7 @@ const char* prepare(Ptr image,Id country,Id source,unsigned bit,const J& p,Ptr& 
     if(system==InvalidId)return "target_system_unknown";
     const auto s=space::ReadSurveyState(base,country,system);
     if(!s.known||!s.readable||s.country!=f.country||s.system_id!=system)return "target_system_unknown";
-    if((bit==Move||bit==Transport)&&system==f.system_id)return "already_at_target";
+    if((bit==Move||bit==Transport)&&system==f.system_id&&!fleet_move::Point::supplied(p))return "already_at_target";
     if(bit==Survey&&(!f.science||!f.leader_readable||!f.has_leader||!f.scientist||!f.can_survey||
         !s.survey_readable||!s.total_holders||s.surveyed))return "scientist_or_survey_target_unavailable";
     if(surveyPlanet!=InvalidId&&std::ranges::find(s.unsurveyed_planets,surveyPlanet)==s.unsurveyed_planets.end())
@@ -819,6 +827,7 @@ const char* prepare(Ptr image,Id country,Id source,unsigned bit,const J& p,Ptr& 
        military::InCombat(f.fleet)!=false)return "native_fleet_validation_failed";
     out.update({{"fleet_id",id},{"ship_id",f.ship_id},{"target_system_id",system},{"source",source},
         {"country_id",country},{"method",bit==Transport?"order_army_action":names[i]},{"completion_confirmed",false}});
+    if(bit==Move)wanted.point.describe(out);
     return nullptr;
 }
 bool arm(Ptr cmd,const std::string& id,const J& r){
@@ -832,7 +841,7 @@ bool arm(Ptr cmd,const std::string& id,const J& r){
         if(!eventPayload(cmd,t)||!openEvent(t)||t.archived()!=archived)return false;
         if((archived?(!keys.target(r)||t.archiveSequence!=number(r,"archive_sequence")||
            (keys.spy?(t.spyOperation!=number(r,"spy_operation_id")||t.spyNetwork!=number(r,"network_id")):
-                     t.site!=number(r,"site_id"))):
+                     t.site!=number(r,t.astralRift?"astral_rift_id":"site_id"))):
            (!occurrences.contains(t.event)||occurrences.at(t.event).sent||
             occurrences.at(t.event).subject.kind!=t.eventSubjectKind||occurrences.at(t.event).subject.id!=t.eventSubjectId||
             occurrences.at(t.event).subject.fleet!=t.eventSubjectFleet||number(r,"subject_fleet_id")!=t.eventSubjectFleet||
@@ -848,6 +857,7 @@ bool arm(Ptr cmd,const std::string& id,const J& r){
     Ticket t{number(r,"country_id"),number(r,"source"),0,number(r,"fleet_id"),
         number(r,bit==Colonize?"planet_id":"target_system_id"),bit};
     t.replace=yes(r,"replace_current");
+    if(bit==Move&&!fleet_move::Point::parse(r,t.point))return false;
     if(bit==Survey)t.surveyPlanet=number(r,"planet_id");
     if(bit==Outpost&&r.contains("station_class")){
         t.stationClass=r.at("station_class").get<std::uint8_t>();
@@ -918,7 +928,8 @@ Ticket before(Ptr cmd) noexcept {
             if(!obj||obj==none||!space::ReadOrderForReceipt(base,obj,current,old)||old.id==InvalidId)return {};
             for(Id j=0;j<pre.oldCount;++j)if(pre.prior[j]==old.id)return {};
             pre.prior[pre.oldCount++]=old.id;
-            if(t.replace&&current&&t.bit==Move&&old.move&&old.target_system_id!=InvalidId&&old.target_system_id!=t.target)pre.retarget=old.id;
+            if(t.replace&&current&&t.bit==Move&&old.move&&old.target_system_id!=InvalidId&&
+               (old.target_system_id!=t.target||old.point!=t.point))pre.retarget=old.id;
         }
     }
     std::unique_lock lock(guard,std::try_to_lock);
@@ -1009,6 +1020,7 @@ void after(const Ticket& t) noexcept {
         for(Id j=0;j<result.oldCount;++j)if(item.id==result.prior[j]&&
             !(t.replace&&current&&item.move&&item.id==result.retarget))return;
         if(item.target_system_id!=result.system)return;
+        if(t.bit==Move&&item.move&&item.point!=t.point)return;
         for(Id j=0;j<result.count;++j)if(result.orders[j]==item.id)return;
         const bool main=(t.bit==Move||t.bit==Transport)?item.move:t.bit==Survey?item.survey:t.bit==Outpost?
             (item.station&&item.holder_kind==0&&special_receipt::Matches(result.stationProof,item.id)&&
@@ -1055,7 +1067,7 @@ void after(const Ticket& t) noexcept {
     }
     if(survey)surveys[nextSurvey++%surveys.size()]={t,result.primary,result.surveyShip,std::move(survey),nullptr};
     if(t.bit==Move&&result.count==1){
-        auto watch=fleet_move::Bind(base,t.country,t.fleet,t.target,result.primary);
+        auto watch=fleet_move::Bind(base,t.country,t.fleet,t.target,result.primary,t.point);
         if(watch)moves[nextMove++%moves.size()]={t,result.primary,std::move(watch),nullptr};
     }
     if(landing)landings[nextLanding++%landings.size()]={t,result.primary,result.landingShip,result.landingSpecies,
@@ -1099,7 +1111,7 @@ void CompareSurvey(SurveyTrack& tr,const J& remote){
 }
 bool SameMove(const MoveTrack& tr,const J& row){
     const auto& t=tr.ticket;
-    return tr.watch&&number(row,"source")==t.source&&number(row,"sequence")==t.sequence&&
+    return tr.watch&&t.point.matches(row)&&number(row,"source")==t.source&&number(row,"sequence")==t.sequence&&
         number(row,"country_id")==t.country&&number(row,"fleet_id")==t.fleet&&
         number(row,"target_system_id")==t.target&&number(row,"native_order_id")==tr.native;
 }
@@ -1176,7 +1188,7 @@ void collect(J& events){
             if(w.t.archived()){
                 const auto& keys=w.t.spyOperation!=InvalidId?choice_receipt::spy:choice_receipt::site;
                 if(keys.spy)e.update({{"network_id",w.t.spyNetwork},{"spy_operation_id",w.t.spyOperation}});
-                else e["site_id"]=w.t.site;
+                else e[w.t.astralRift?"astral_rift_id":"site_id"]=w.t.site;
                 e.update({{keys.stage,"select"},{"archive_sequence",w.t.archiveSequence},
                           {keys.selectionStep,w.siteStep},{keys.selectionHours,w.siteHours}});
             }else e.update({{"subject_kind",event_source::SubjectKind(w.t.eventSubjectKind)},
@@ -1199,6 +1211,7 @@ void collect(J& events){
             {"method",w.t.bit==Transport?"order_army_action":names[indexFor(w.t.bit)]},{"stage","executed"},{"executed",true},
             {"fleet_id",w.t.fleet},{"target_system_id",w.system},{"native_order_id",w.primary},
             {"native_order_ids",std::move(ids)}};
+        if(w.t.bit==Move)w.t.point.describe(e);
         if(w.t.bit==Colonize)e.update({{"planet_id",w.t.target},{"ship_id",w.landingShip},
             {"loaded_species_id",w.landingSpecies}});
         if(w.t.bit==Survey){
@@ -1240,6 +1253,7 @@ void collect(J& events){
         events.push_back({{"move_follow",std::move(proof)},{"native_order_id",tr.native},
             {"country_id",t.country},{"fleet_id",t.fleet},{"target_system_id",t.target},
             {"source",t.source},{"sequence",t.sequence}});
+        t.point.describe(events.back());
         break;
     }
     if(!isHost)for(unsigned i=0;i<surveys.size();++i){
@@ -1320,6 +1334,7 @@ void follow(Ptr image,Id country,J& op){
         bool found=false,active=false;
         for(const auto& o:f.orders){
             if(o.target_system_id!=system||std::find(ids.begin(),ids.end(),J(o.id))==ids.end())continue;
+            if(bit==Move&&!o.point.matches(op))continue;
             if(!((bit==Move||bit==Transport)?o.move:bit==Survey?o.survey&&(!op.contains("planet_id")||
                 (!o.holder_kind&&o.holder_id==number(op,"planet_id"))):bit==Outpost?
                 (op.contains("planet_id")?o.station&&o.outpost==(number(op,"station_class")==action_orders::OutpostClass)&&

@@ -2,7 +2,7 @@ import {z} from "zod";
 import {groupedRoute} from "./model-layer.js";
 import {readL2,spyAssets,resolutionFavors} from "./l2.js";
 import {missionMethods,missionError,eventReads,queueMissions,unsupportedVariant,isEmpireSetting} from "./p0-business.js";
-import {actionDefinition,actions as playerActions} from "./player-actions.js";
+import {additionalFields,actionDefinition,actions as playerActions} from "./player-actions.js";
 import {setTimeout as wait} from "node:timers/promises";
 import {gameDay, deadlineEvidence, nativeClockStalled, type DeadlineCause} from "./l0-delivery.js";
 import type {P0Scope,WaitInput} from "./continuity.js";
@@ -118,13 +118,26 @@ export const domainActions={
   delete_species_template:playerActions.delete_species_template.required,
   reform_government_civics:playerActions.reform_government_civics.required,
   set_system_restriction:playerActions.set_system_restriction.required,
-  auto_research:playerActions.auto_research.required
+  auto_research:playerActions.auto_research.required,
+  // JSON Schema references the first use of each shared validator. Append
+  // new fields so existing clients keep their construction_key reference.
+  ...additionalFields
 } as const;
 const postFields=["replace_leader_id","previous_location_type","previous_location_id"];
 const civicFields=playerActions.reform_government_civics.optional;
 const actionFields=[...new Set<string>([...Object.values(domainActions).flat(),"all_species","price","currency_key","project_key","link_index","target_planet_class",...postFields,...civicFields,...playerActions.create_species_template.optional,...playerActions.apply_species_template.optional,...playerActions.assign_envoy.optional,...playerActions.assign_fleet_leader.optional,
-  ...playerActions.delete_ship_design.optional,...playerActions.activate_astral_action.optional,...playerActions.reroll_tenets.optional])];
+  "ship_category_key","designation_key",...playerActions.delete_ship_design.optional,...playerActions.activate_astral_action.optional,...playerActions.reroll_tenets.optional])];
 const scriptKey=z.string().min(1).max(256).refine(k=>!k.includes("\0")&&Buffer.byteLength(k)<=256);
+const automationKeys=z.array(z.string().regex(/^[^,\s/\0]+(?:\/[^,\s/\0]+)?$/u)
+  .refine(k=>Buffer.byteLength(k)<=4096)).max(100).refine(keys=>{
+    const seen=new Set<string>();
+    for(const key of keys){
+      const slash=key.indexOf("/");
+      if(seen.has(key)||slash>=0&&!seen.has(key.slice(0,slash)))return false;
+      seen.add(key);
+    }
+    return true;
+  },"Use each fleet default once, with the parent key before its subkeys.");
 function checkDomainAction(args:Fields){
   if(args.p0!==true&&args.action===undefined){
     if(args.commit!==undefined||actionFields.some(k=>k!=="enabled"&&args[k]!==undefined))return "domain_action_fields_mismatch";
@@ -136,9 +149,10 @@ function checkDomainAction(args:Fields){
   if(args.p0!==true&&(!args.session_id||!args.player_id||String(args.player_id).startsWith("p0-")||
       (!special?.soloCommit&&args.confirm!==true)||typeof args.operation_id!=="string"))
     return "singleplayer_full_strategy_confirmation_and_id_required";
-  if(args.domain!==undefined||(args.enabled!==undefined&&args.action!=="auto_research")||args.commit!==true||
+  if(args.domain!==undefined||(args.enabled!==undefined&&!special?.required.includes("enabled"))||args.commit!==true||
      typeof args.action!=="string"||!Object.hasOwn(domainActions,args.action))return "p0_domain_action_required";
   const required:readonly string[]=domainActions[args.action as keyof typeof domainActions];
+  if((args.plural!==undefined||args.adjective!==undefined)&&args.name===undefined)return "species_name_required";
   const newSlot=args.action==="starbase_construction"&&args.category!=="upgrade"&&args.category!=="platform";
   if(args.action==="starbase_dismantle"&&(args.category==="upgrade"||args.category==="platform"))return "dismantle_requires_module_or_building";
   if(newSlot&&args.slot_index===undefined)return "starbase_slot_index_required";
@@ -210,18 +224,30 @@ export function p0Input(method:string,base:z.AnyZodObject,token:z.ZodTypeAny){
   if(method==="set_domain_control"){
     shape.domain=base.shape.domain.optional();
     const actions=Object.keys(domainActions) as [keyof typeof domainActions,...(keyof typeof domainActions)[]];
-    shape.action=z.enum(actions).optional().describe("Use commit=true and operation_id. Legacy actions also use confirm=true. Omit domain. Only auto_research accepts enabled with action.");
+    shape.action=z.enum(actions).optional().describe("Use commit=true and operation_id. Legacy actions also use confirm=true. Omit domain. Use enabled only for actions requiring a boolean setting.");
     shape.commit=yes;
     for(const name of actionFields)shape[name]=name==="add_civics"||name==="remove_civics"?z.array(scriptKey).max(128).optional():
       name==="favors"?resolutionFavors:
       name==="asset_ids"?spyAssets:
-      name==="enabled"?base.shape.enabled.optional().describe("Domain control flag or the target auto_research preference for one area. The latter preserves the research Hold and does not confirm a technology selection."):
+      name==="enabled"?base.shape.enabled.optional().describe("Domain flag or target boolean setting, as listed for this action."):
       name==="area"?z.enum(["physics","society","engineering"]).optional().describe("Exactly one research area for auto_research."):
       name==="auto_accept"?z.boolean().optional().describe("Whether this spy operation should automatically handle its events."):
       name==="restricted"?z.boolean().optional().describe("For set_system_restriction set the absolute target on a known system_id. Recheck restricted_by_empire. Existing fleet routes may not change."):
       name==="trait_keys"?z.array(scriptKey).max(128).optional().describe("Complete ordered trait keys. Omit to inherit."):
       name==="colony_ids"?z.array(objectId).min(1).max(256).optional().describe("Exact owned colonies. Omit to apply to eligible source populations across the empire."):
-      name==="name"?scriptKey.optional().describe("Template name, omitted to inherit."):
+      name==="queue_mode"?z.enum(["append","replace"]).optional():
+      name==="automation_group"?z.number().int().min(-2).max(255).optional()
+        .describe("Use the native automation_group of an owned fleet. This changes empire defaults for the group."):
+      name==="automation_keys"?automationKeys.optional()
+        .describe("Complete set from automation_key_options. Include each parent before key/subkey. [] clears custom defaults. Dispatch separately with order_survey."):
+      name==="active_accord"?z.number().int().min(0).max(2147483646).optional():
+      name==="calling_key"?scriptKey.optional().describe("Current Shroud patron calling from get_government(civic_targets=true). Rejecting changes this objective."):
+      name==="completion_id"?objectId.optional().describe("From patron_relations[].next_completion. Acknowledges that completed calling, without discarding the current objective."):
+      name==="heir"?z.boolean().optional():
+      name==="male"||name==="female"?scriptKey.optional():
+      name==="stance"?z.union([z.literal(0),z.literal(1)]).optional():
+      name==="bombardment_stance"?scriptKey.optional().describe("Choose a key from the fleet's bombardment_options. This changes its orbital stance only."):
+      name==="name"?scriptKey.optional().describe("New name or template name."):
       name==="task"?z.enum(["spy_network","patron_attunement","galactic_community","federation",
         "strengthen_imperial_authority","undermine_imperial_authority"]).optional():
       name==="category"?z.enum(["module","building","upgrade","platform"]).optional():
@@ -250,7 +276,7 @@ export function p0Input(method:string,base:z.AnyZodObject,token:z.ZodTypeAny){
   if(method==="set_construction_mode"){
     shape.p0_accept=yes.describe("One isolated Host test. Require scope=full_strategy, confirmed_roster and a 1-48 character prefix. Wait for research confirmation before construction, then release and observe two common turns before sealing. Resume with the original prefix and approvals. Omit for ongoing control.");
     shape.granted_methods=z.array(z.string().regex(/^[a-z_]{1,64}$/)).min(1).max(64).optional()
-      .describe("Optional restriction for persistent full_strategy. Omit for the complete set of jointly supported player methods and related subpermissions at acquisition. Supplying a list restricts authority to those exact entries. Use cast_vote with set_domain_control, zone, replace_district or upgrade_building with queue_construction, research_anomaly / auto_survey with order_survey or build_civilian_ship with build_military_ship. For move, survey, outpost, special expansion or colonization, require the method plus append_fleet_orders or replace_fleet_orders for the indicated queue mode. Never infer other authority.");
+      .describe("Optional restriction for persistent full_strategy. Omit for all jointly supported methods and subpermissions. Use cast_vote with set_domain_control, zone, replace_district or upgrade_building with queue_construction, research_anomaly / auto_survey with order_survey or build_civilian_ship with build_military_ship. Fleet queue edits, including set_domain_control with queue_mode, require the method plus append_fleet_orders or replace_fleet_orders for that mode.");
     shape.require_busy=yes.describe("Only for one-shot acceptance with explicit replacement. Never substitute idle research.");
     shape.replace_current=z.boolean().optional();
     shape.cancel_confirm=z.boolean().optional();
@@ -303,7 +329,7 @@ export function p0Invalid(method:string,args:Fields){
   if(args.granted_methods!==undefined){
     const allowed=args.granted_methods;
     if(method!=="set_construction_mode"||args.p0!==true||args.scope!=="full_strategy"||args.p0_accept||!Array.isArray(allowed)||
-       new Set(allowed).size!==allowed.length||allowed.some(m=>m==="append_fleet_orders"||m==="replace_fleet_orders"?!allowed.some(v=>queueMissions.has(v)):
+       new Set(allowed).size!==allowed.length||allowed.some(m=>m==="append_fleet_orders"||m==="replace_fleet_orders"?!allowed.some(v=>v==="set_domain_control"||queueMissions.has(v)):
          m==="cast_vote"?!allowed.includes("set_domain_control"):
          m==="build_civilian_ship"?!allowed.includes("build_military_ship"):
          (m==="replace_district"||m==="zone"||m==="upgrade_building"||m==="replace_building"||m==="repair_building")?!allowed.includes("queue_construction"):
@@ -368,6 +394,13 @@ function validReply(r:Response,s:P0Scope,preflight:Fields){
 // original single-domain hold, never a substitute for a strategic grant.
 export function businessGrantIssue(method:string,params:Fields,granted:unknown){
   if(isEmpireSetting(method,params.action)&&!Array.isArray(granted))return "outside_granted_methods";
+  if(method==="set_domain_control"&&actionDefinition(method,params)?.required.includes("queue_mode")){
+    // Menu seeds can omit the mode. Concrete requests also pass the action schema.
+    if(!Array.isArray(granted)||!granted.includes(method)||params.append_queue!==undefined||params.replace_current!==undefined||
+      !((params.queue_mode===undefined||params.queue_mode==="append")&&granted.includes("append_fleet_orders")||
+        (params.queue_mode===undefined||params.queue_mode==="replace")&&granted.includes("replace_fleet_orders")))
+      return "fleet_queue_mode_not_granted";
+  }
   const fleetGrant=queueMissions.has(method)?
     (params.append_queue===true?"append_fleet_orders":(params.replace_current===true||
       ((method==="order_build_special_expansion"||method==="order_fleet_move")&&params.action==="cancel"))?"replace_fleet_orders":undefined):undefined;
@@ -437,7 +470,7 @@ export class P0 {
         actions[key]={experiment_eligible:a.experiment_eligible,granted_actions:a.granted_actions,
           ...(a.granted_actions==null?{supported_actions:a.supported_actions}:{}),
           supported_variants:a.supported_variants,supported_trade_sides:a.supported_trade_sides,
-          site_choices:a.site_choices,spy_choices:a.spy_choices,research_anomaly_targets:a.research_anomaly_targets};
+          site_choices:a.site_choices,rift_choices:a.rift_choices,spy_choices:a.spy_choices,research_anomaly_targets:a.research_anomaly_targets};
       }
     }
     answer.data.p0={world_id:scope.world_id,country_id:scope.country_id,player_id:scope.player_id,
@@ -768,7 +801,8 @@ export class P0 {
              typeof hold==="string"&&hold===state.hold_operation_id&&(phase==="not_requested"||phase==="not_submitted")){
             r.data[kind+"_selection_next"]={tool:"ai_player_resolve_event",requires_new_operation_id:true,arguments:{
               [kind+"_stage"]:"select",archive_operation_id:id,
-              ...(kind==="spy"?{network_id:archive.network_id,spy_operation_id:archive.spy_operation_id}:{site_id:archive.site_id}),
+              ...(kind==="spy"?{network_id:archive.network_id,spy_operation_id:archive.spy_operation_id}:
+                archive.astral_rift_id!=null?{astral_rift_id:archive.astral_rift_id}:{site_id:archive.site_id}),
               event_instance_id:archive.event_instance_id,option_index:archive.option_index,
               session_id:scope.session_id,player_id:scope.player_id,country_id:scope.country_id,p0:true,confirm:true,commit:true,
               expected_world_id:scope.world_id,expected_control_version:state.control_version

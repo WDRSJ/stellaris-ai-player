@@ -1,5 +1,16 @@
 type Fields = Record<string, unknown>;
 
+// Stable native option order. The same sets feed discovery, input schemas
+// and canonical order arguments for idempotent retries.
+const scienceOnly=["explore","survey","anomalies","astral_rifts","digsites","gravity_snares"] as const;
+const sharedProjects="special_projects";
+const constructionOnly=["mining_stations","research_stations","observation_posts"] as const;
+export const automationByRole = {
+  science:[...scienceOnly,sharedProjects],
+  constructor:[sharedProjects,...constructionOnly]
+} as const;
+export const automationOptions=[...scienceOnly,sharedProjects,...constructionOnly] as const;
+
 type Refresh = { method: string; params: Fields; menu: true };
 type Action = {
   method: string;
@@ -59,7 +70,99 @@ export const galacticActions = {
   }
 } as const satisfies Record<string,Action>;
 
+// One contract for full/compact discovery, validation, orders and refresh.
+function extra(required:readonly string[],refresh:Action["refresh"],optional?:readonly string[]):Action{
+  return {method:"set_domain_control",required,soloCommit:true,refresh,...(optional?{optional}:{})};
+}
+const siteRead=(a:Fields)=>read("get_situations",{archaeological_sites:true,...params(a,["site_id"])});
+const contactRead=(a:Fields)=>read("get_diplomacy",{first_contacts:true,...params(a,["first_contact_id"])});
+const archiveRead=()=>read("get_government",{archive:true});
+const baseRead=(a:Fields)=>read("get_military_ship_build_options",{starbase_management:true,...params(a,["starbase_id"])});
+const fleetRead=(a:Fields)=>read("get_fleets",{detail:true,...params(a,["fleet_id"])});
+const sectorsRead=(a:Fields)=>read("get_galaxy",{sectors:true,...params(a,["sector_id"])});
+const civicRead=()=>read("get_government",{civic_targets:true});
+const leaderRead=(a:Fields)=>read("get_leaders",params(a,["leader_id"]));
+const systemRead=(a:Fields)=>read("get_star_systems",params(a,["system_id"]));
+const armyRead=()=>read("get_armies",{});
+const templateRead=(a:Fields)=>read("get_fleets",{role:"templates",...params(a,["template_id"])});
+const projectRead=(a:Fields)=>read("get_situations",params(a,["project_id"]));
+const megaRead=()=>read("get_fleets",{megastructure_offset:0});
+export const additionalActions={
+  switch_fleet_mission:extra(["fleet_id","mission_key"],fleetRead),
+  set_bombardment_stance:extra(["fleet_id","bombardment_stance"],fleetRead),
+  set_fleet_automation:extra(["automation_group","automation_keys"],fleetRead),
+  lock_bypass:extra(["fleet_id","bypass_id","queue_mode"],fleetRead),
+  active_reconnaissance:extra(["fleet_id","planet_id","queue_mode"],fleetRead),
+  assist_detection:extra(["fleet_id","target_fleet_id","queue_mode"],fleetRead),
+  terraform_fleet:extra(["fleet_id","planet_id","queue_mode"],fleetRead),
+  explore_astral_rift:extra(["fleet_id","astral_rift_id","queue_mode"],fleetRead),
+  initiate_cosmic_storm:extra(["fleet_id","planet_id","queue_mode"],fleetRead),
+  sustain_cosmic_storm:extra(["fleet_id","planet_id","storm_id","queue_mode"],fleetRead),
+  send_gravity_snare:extra(["fleet_id","system_id","target_fleet_id","queue_mode"],fleetRead),
+  use_planet_killer:extra(["fleet_id","planet_id","queue_mode"],fleetRead),
+  set_ship_design_upgrade_target:extra(["fleet_id","ship_id","target_design_id"],fleetRead),
+  overclock_megastructure:extra(["megastructure_id","overclock_key"],megaRead),
+  build_megastructure_module:extra(["megastructure_id","module_key","slot_index"],megaRead),
+  dismantle_megastructure_module:extra(["megastructure_id","module_key","slot_index"],megaRead),
+  cancel_special_project:extra(["project_id"],projectRead),
+  cull_vivarium_critter:extra(["vivarium_critter_id"],()=>read("get_government",{archive:"vivarium"})),
+  configure_auto_culling:extra(["enabled"],archiveRead,["ship_category_key"]),
+  create_fleet_template:extra([],templateRead),
+  copy_fleet_template:extra(["template_id"],templateRead),
+  overwrite_fleet_template:extra(["template_id"],templateRead),
+  destroy_fleet_template:extra(["template_id"],templateRead),
+  rename_council_titles:extra(["position_id","male","female"],civicRead),
+  rename_ruler_titles:extra(["heir","male","female"],civicRead),
+  activate_accord:extra(["relation_id","active_accord"],civicRead),
+  reject_calling:extra(["relation_id","calling_key"],civicRead),
+  confirm_calling_completion:extra(["relation_id","completion_key_id","completion_id"],civicRead),
+  faction_action:extra(["faction_id","action_key"],civicRead),
+  unlock_council_position:extra(["position_key"],civicRead),
+  emergency_election:extra([],civicRead),
+  elect_ruler:extra(["leader_id"],civicRead),
+  support_election_candidate:extra(["leader_id"],civicRead),
+  leave_archaeological_site:extra(["site_id"],siteRead),
+  track_first_contact:extra(["first_contact_id","enabled"],contactRead),
+  pin_first_contact:extra(["first_contact_id","enabled"],contactRead),
+  configure_auto_buy:extra(["enabled"],archiveRead),
+  sell_specimen:extra(["exhibit_id"],archiveRead),
+  store_specimen:extra(["exhibit_id"],archiveRead),
+  display_specimen:extra(["exhibit_id"],archiveRead),
+  toggle_exhibit:extra(["exhibit_id","enabled"],archiveRead),
+  unlock_exhibit:extra(["exhibit_id"],archiveRead),
+  downgrade_starbase:extra(["starbase_id"],baseRead),
+  dismantle_starbase:extra(["starbase_id"],baseRead),
+  disband_fleet:extra(["fleet_id"],fleetRead),
+  set_force_evasive_pathfinding:extra(["fleet_id","enabled"],fleetRead),
+  toggle_fleet_rally_troops:extra(["fleet_id","enabled"],fleetRead),
+  activate_cloaking:extra(["fleet_id"],fleetRead),
+  deactivate_cloaking:extra(["fleet_id"],fleetRead),
+  set_space_fauna_growth_stance:extra(["fleet_id","stance"],fleetRead),
+  rename_country:extra(["name"],civicRead),
+  rename_planet:extra(["planet_id","name"],sectorsRead),
+  rename_fleet:extra(["fleet_id","name"],fleetRead),
+  rename_ship:extra(["ship_id","name"],fleetRead),
+  rename_army:extra(["army_id","name"],armyRead),
+  rename_system:extra(["system_id","name"],systemRead),
+  rename_leader:extra(["leader_id","name"],leaderRead),
+  rename_sector:extra(["sector_id","name"],sectorsRead),
+  rename_faction:extra(["faction_id","name"],civicRead),
+  rename_ideology:extra(["ideology_id","name"],civicRead),
+  rename_waystation_network:extra(["waystation_network_id","name"],civicRead),
+  create_sector:extra(["planet_id"],sectorsRead),
+  move_capital:extra(["planet_id"],civicRead),
+  move_sector_capital:extra(["sector_id","planet_id"],sectorsRead),
+  add_to_sector:extra(["sector_id","system_id"],sectorsRead),
+  remove_from_sector:extra(["sector_id","system_id"],sectorsRead),
+  delete_sector:extra(["sector_id"],sectorsRead),
+  set_sector_auto_expand:extra(["sector_id","enabled"],sectorsRead),
+  set_colony_automation:extra(["planet_id","enabled"],sectorsRead),
+  set_pending_colony_designation:extra(["ship_id","enabled"],fleetRead,["designation_key"]),
+};
+export const additionalFields=Object.fromEntries(Object.entries(additionalActions).map(([k,v])=>[k,v.required])) as
+  Record<keyof typeof additionalActions,readonly string[]>;
 export const actions = {
+  ...additionalActions,
   ...galacticActions,
   auto_research:{
     method:"set_domain_control",required:["area","enabled"],soloCommit:true,
@@ -130,12 +233,12 @@ export const actions = {
     refresh: a => read("get_ship_designs", { design_id: a.design_id, detail: true })
   },
   create_species_template: {
-    method: "set_domain_control", required: ["species_id"], optional: ["name","trait_keys"], soloCommit: true,
-    refresh: a => read("get_species", { modification:true, species_id:a.species_id, template_action:"create", ...params(a,["name","trait_keys"]) })
+    method: "set_domain_control", required: ["species_id"], optional: ["name","plural","adjective","trait_keys"], soloCommit: true,
+    refresh: a => read("get_species", { modification:true, species_id:a.species_id, template_action:"create", ...params(a,["name","plural","adjective","trait_keys"]) })
   },
   modify_species_template: {
-    method: "set_domain_control", required: ["species_id"], optional: ["name","trait_keys"], soloCommit: true,
-    refresh: a => read("get_species", { modification:true, species_id:a.species_id, template_action:"modify", ...params(a,["name","trait_keys"]) })
+    method: "set_domain_control", required: ["species_id"], optional: ["name","plural","adjective","trait_keys"], soloCommit: true,
+    refresh: a => read("get_species", { modification:true, species_id:a.species_id, template_action:"modify", ...params(a,["name","plural","adjective","trait_keys"]) })
   },
   apply_species_template: {
     method: "set_domain_control", required: ["species_id"], optional: ["source_species_id","colony_ids"], soloCommit: true,

@@ -65,8 +65,22 @@ test("visible definitions follow mounts, load once, retain native facts and refr
   await put("game/localisation/english/a_l_english.yml",'l_english:\n second:0 "Prior"\n');
   await put("user/mod/b/localisation/replace/english/extra_l_english.yml",
     'l_english:\n second:0 "Visible"\n sample_desc: "$second$ effect"\n');
+  await put("game/common/special_projects/p.txt",'special_project = { key = "P_TEST" days_to_research = 90 }');
+  await put("user/mod/b/common/situations/s.txt",[
+    'mod_sit = { approach = { name = reply modifier = { speed = 1 } } approach = { name = unseen } }',
+    'other = { approach = { name = reply modifier = { speed = 2 } } }'
+  ].join("\n"));
   let opens=0;
   const enrich=makeContentEnricher(async()=>{opens++;return {game:join(root,"game"),user:join(root,"user")};});
+  const events=await enrich("get_situations",reply({items:[
+    {kind:"situation",key:"mod_sit",situation_id:0,approach_keys:["reply"]},
+    {kind:"situation",key:"other",situation_id:11,approach_keys:["reply"]},
+    {project_key:"P_TEST",project_id:8},{site_id:12,definition_key:"private",hidden:true}
+  ],next_query:{project_key:"UNSEEN",project_id:9}}),{detail:"full"});
+  const options=events.data.content.items;
+  assert.deepEqual(options.filter(x=>x.kind==="approach").map(x=>x.effects[0].speed).sort(),[1,2]);
+  assert.ok(options.some(x=>x.kind==="project"&&x.key==="P_TEST"&&!x.issue&&!!x.source));
+  assert.ok(!options.some(x=>["unseen","private","UNSEEN"].includes(x.key)));
   const read=async(query,session)=>(await enrich("get_research",reply(research,session),query)).data.content;
   const [a,b]=await Promise.all([read({limit:1,detail:"full"}),read({search:"visible",related_to:"sample"})]);
   assert.equal(opens,1);

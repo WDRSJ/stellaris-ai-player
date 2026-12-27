@@ -126,7 +126,7 @@ bool world(bool mp) noexcept {
 }
 #include "sp_primary_events.inc"
 enum class Eligibility { ordinary,specialChoice,special,unknown };
-Eligibility classify(Ptr open,Ptr handle,int count,Ptr game,Id country,bool multiplayer) noexcept {
+Eligibility classify(Ptr open,Ptr handle,int count,Ptr game,Id country,bool multiplayer,bool& continuing) noexcept {
     // Owner and event scope are independent. Never delay a choice that
     // cannot be addressed by the active instance reader.
     Byte primary{},chosen{},timed{};
@@ -141,6 +141,7 @@ Eligibility classify(Ptr open,Ptr handle,int count,Ptr game,Id country,bool mult
     if(chosen&&!event_source::DialogSelected(open,definition,prior,[](Ptr at,auto& v){return Read(at,v);})){
         ++stats.alreadyChosen;return Eligibility::special;
     }
+    continuing=chosen!=0; // DialogSelected verified the exact prior question.
     std::uint64_t scopeType{};
     if(!Read(definition+0xb0,scopeType))return Eligibility::unknown;
     event_source::Subject subject;
@@ -261,16 +262,20 @@ extern "C" bool P04InspectChoice(Ptr planner,Ptr open,Ptr handle,Ptr frame) noex
     ++stats.visits;
     stats.lastCountry=country;stats.lastInstance=instanceId;stats.lastCount=count;
     if(!count){++stats.after;return early;}
-    if(count==1){++stats.unique;return early;}
-    const auto eligibility=classify(open,handle,count,Pointer(image+sdk::glob::g_CurrentGameState),country,control&&!single);
+    // Fast path for ordinary automatic resolutions. After a non-closing
+    // answer the last question can disappear, leaving only the exit.
+    Byte chosen{};
+    if(count==1&&(!Read(open+0x190,chosen)||chosen!=1)){++stats.unique;return early;}
+    bool continuing=false;
+    const auto eligibility=classify(open,handle,count,Pointer(image+sdk::glob::g_CurrentGameState),country,control&&!single,continuing);
     if(eligibility==Eligibility::unknown)return unknown(control);
     const bool ordinary=eligibility==Eligibility::ordinary||eligibility==Eligibility::specialChoice;
+    Id terminals{};
     if(ordinary){
         // CD9561 records even a dialog-only option. B2F159 gives it
-        // zero AI weight and AAC844 skips the terminal history. Do not
-        // turn one actual native result plus dialog text into a hold.
+        // zero AI weight and AAC844 skips the terminal history.
         const auto indices=Pointer(frame+8),options=Pointer(Pointer(handle)+0x628);
-        Id n{},terminals{};
+        Id n{};
         if(!indices||!options||!Read(Pointer(handle)+0x634,n)||n>64)return unknown(control);
         std::uint64_t seen{};
         for(int i=0;i<count;++i){
@@ -281,13 +286,13 @@ extern "C" bool P04InspectChoice(Ptr planner,Ptr open,Ptr handle,Ptr frame) noex
             if(!option||!Read(option+0x4eb,dialog)||dialog>1)return unknown(control);
             terminals+=dialog==0;
         }
-        if(terminals<2){++stats.unique;return early;}
+        if(!event_options::Conversation{true,continuing}.pending(terminals,count-terminals)){++stats.unique;return early;}
     }
     if(eligibility==Eligibility::specialChoice)++stats.specialChoices;
     else if(ordinary)++stats.ordinary;
     else ++stats.special;
     if(!defer(control&&mode.load()==Mode::control&&
-              (single?solo::held(country):p0::events_held(country)),ordinary,count))return early;
+              (single?solo::held(country):p0::events_held(country)),ordinary,terminals,count-terminals,continuing))return early;
     if(single)offer(Pointer(planner+8),open,handle,frame,country,instanceId,count);
     ++stats.deferred;
     return true;

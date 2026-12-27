@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 namespace ai_player::archaeology {
+bool Excavator(std::uintptr_t image,std::uint32_t country,std::uint32_t site,std::uint32_t& fleet) noexcept;
 bool InstallReadback(std::uintptr_t image) noexcept;
 void RemoveReadback() noexcept;
 bool ReadArgument(const nlohmann::json& parameters,const std::string& key,const nlohmann::json& value);
@@ -32,9 +33,11 @@ struct PairedArchive {
     std::uintptr_t world{},siteObject{},eventRow{},open{},handle{},definition{};
     std::uint32_t country{},site{},event{},definitionId{};
     std::string text;
+    bool rift{};
     bool operator==(const PairedArchive&) const = default;
 };
 bool PairedChoiceProfile(std::uintptr_t image) noexcept;
+bool PairedRiftProfile(std::uintptr_t image) noexcept;
 bool PreparePairedArchive(std::uintptr_t image,std::uint32_t country,const nlohmann::json& args,
     std::uintptr_t& command,nlohmann::json& canonical,PairedArchive& capture);
 bool DecodePairedArchive(std::uintptr_t image,std::uint32_t country,std::uintptr_t command,nlohmann::json& canonical,
@@ -46,9 +49,9 @@ bool PreparePairedSelection(std::uintptr_t image,std::uint32_t country,const nlo
     std::uintptr_t& command,nlohmann::json& result);
 bool PairedSelectionPayload(std::uintptr_t image,std::uint32_t country,std::uintptr_t command,std::uint32_t event,
     std::uint32_t definition,std::uint32_t option,std::uint32_t source,std::uint32_t& site,
-    std::uint32_t& archiveSequence) noexcept;
+    std::uint32_t& archiveSequence,bool& rift) noexcept;
 std::uintptr_t PairedSelectionEvent(std::uintptr_t image,std::uint32_t country,std::uint32_t event,std::uint32_t definition,
-    std::uint32_t option,std::uint32_t site,std::uint32_t source,std::uint32_t archiveSequence) noexcept;
+    std::uint32_t option,std::uint32_t site,std::uint32_t source,std::uint32_t archiveSequence,bool rift) noexcept;
 
 class Watch {
 public:
@@ -76,7 +79,7 @@ private:
         std::uint64_t orderScope;
         std::uintptr_t siteObject,open,handle;
         std::string archivedBy;
-        bool archiveConfirmed{},attemptedSelection{};
+        bool archiveConfirmed{},attemptedSelection{},rift{};
     };
     std::vector<Selection> selections;
 };

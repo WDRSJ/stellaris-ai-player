@@ -14,6 +14,7 @@
   "mcp-server/test/upstream-180.mjs",
   "mcp-server/test/century-180.mjs",
   "mcp-server/test/host-control-180.mjs",
+  "mcp-server/test/war-fleet.mjs",
   "scripts/test_m56_system_restrictions.cpp",
   "maintenance/native/CMakeLists.txt",
   "m56/exchange/TestExchange.cs"

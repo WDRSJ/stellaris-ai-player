@@ -1,9 +1,12 @@
 #pragma once
+#include "core/additional_actions.hpp"
 #include "core/army_receipts.hpp"
 #include "core/choice_receipt.hpp"
+#include "core/joint_declaration.hpp"
 #include "domains/diplomatic_limits.hpp"
 #include "core/operation_pages.hpp"
 #include "domains/fleet_merge.hpp"
+#include "domains/move_point.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
@@ -20,7 +23,7 @@
 
 namespace ai_player::m56 {
 using J=nlohmann::json;
-inline constexpr char Build[]="M5.6-p0-20261226.4";
+inline constexpr char Build[]="M5.6-p0-20261227.3";
 // Both queue and ship references must describe a set. Equal vector sizes
 // cannot establish delivery when several rows name the very same hull.
 inline bool reinforcementRefs(const J& refs){
@@ -43,7 +46,34 @@ inline J fields(const J& from) {
     // only from a verified transition, including an explicit false value.
     if(yes(from,"readback_confirmed")&&yes(from,"completion_confirmed")&&from.contains("completion_scope")){
         const auto& scope=from.at("completion_scope");
-        if(scope=="system_restriction"){
+        if(scope.is_string()&&additional::Has(scope.get_ref<const std::string&>())&&scope==from.value("action","")){
+            // Preserve the verified identity of a newly created object, and distinguish
+            // a confirmed queue change from the subsequent gameplay outcome.
+            if(scope=="set_fleet_automation")
+                for(auto key:{"automation_keys","previous_automation_keys"})
+                    if(from.contains(key)&&from.at(key).is_array())data[key]=from.at(key);
+            for(auto key:{
+                "activated","exhibit_state","stored_count","displayed_count","automation_group","defaults_cleared","created_template_id","template_overwritten","template_removed","desired_count","previous_queued_count",
+                "payment_recheck_required","previous_design_id","installed_design_id","previous_target_design_id","pending_upgrade_design_id",
+                "previous_fleet_id","previous_enabled","native_research_queued","research_queue_removed","sale_proceeds_confirmed",
+                "effective_target_id","native_order_id","queue_confirmed","mission_completion_confirmed","previous_mission_key",
+                "starbase_removed","fleet_removed","fleet_retired","previous_level","current_level",
+                "downgraded","previous_stance","previous_cloaked","is_cloaked","cloaking_cooldown",
+                "native_execute_returned","start_date_hours","construction_started","module_active","scripted_followups_confirmed",
+                "last_activation_hours","same_action_still_available","witness","refund_matches_quote","election_active","support_count",
+                "previous_support_count","previous_capital_colony_id","system_in_sector","fleet_id","target_fleet_id",
+                "ship_id","army_id","faction_id","position_id","colony_id",
+                "system_id","planet_id","sector_id","leader_id","starbase_id","astral_rift_id","storm_id","snare_design_id",
+                "megastructure_id","bypass_id","waystation_network_id","ideology_id","relation_id",
+                "calling_key","next_calling_key","completion_id","completion_key_id","pending_completions","previous_pending_completions","calling_rejected","completion_acknowledged",
+                "active_accord","project_id","first_contact_id","site_id","exhibit_id",
+                "vivarium_critter_id","previous_vivarium_count","vivarium_count","critter_removed","cull_reward_confirmed",
+                "template_id","target_design_id","enabled","stance","queue_mode",
+                "name","mission_key","heir","male","female","bombardment_stance","previous_bombardment_stance","planet_killer_weapon",
+                "slot_index","position_key","designation_key","module_key","overclock_key",
+                "ship_category_key","action_key","project_key"})
+                if(from.contains(key)&&from.at(key).is_primitive())data[key]=from.at(key);
+        }else if(scope=="system_restriction"){
             for(auto key:{"restricted","previous_restricted","other_restrictions_preserved"})
                 if(from.contains(key)&&from.at(key).is_boolean())data[key]=from.at(key);
         }else if(scope=="auto_research"&&from.contains("previous_enabled")&&from.at("previous_enabled").is_boolean())
@@ -90,6 +120,9 @@ inline J fields(const J& from) {
                     "target_colony_id","moved","source_size","source_size_before","target_size","target_size_before","category_key"})
             if(from.contains(k)&&from.at(k).is_primitive())data[k]=from.at(k);
     }
+    if(yes(from,"readback_confirmed")&&(from.value("action","")=="create_species_template"||
+       from.value("action","")=="modify_species_template"))
+        for(auto key:{"name","plural","adjective"})if(from.contains(key)&&from.at(key).is_string())data[key]=from.at(key);
     for(auto k:{"default_species_confirmed","base_species_id","default_species_id","previous_default_species_id","all_species","matched_count","changed_count","default_rights","reset_confirmed","right_group","right_key","current_key","previous_key","change_unlocked_hours","can_change_now"})
         if(from.contains(k)&&from.at(k).is_primitive())data[k]=from.at(k);
     if(from.contains("right_group")||yes(from,"reset_confirmed"))for(auto k:{"changes","previous_rights","current_rights"})
@@ -159,6 +192,9 @@ inline J fields(const J& from) {
                 "process_started","process_kind","final_ideology_change_confirmed",
                 "proxy_attacker_count","proxy_war_confirmed","proxy_war_effect_source","completion_scope","individual_war_outcomes_confirmed",
                 "agreement_effect_source","defender_war_goal_set","war_start_hours_raw","war_goal","casus_belli","start_day",
+                "war_started","invitation_reason","attacker_country_id",
+                "invitation_ballot_id","invitation_state","invitation_dispatch_confirmed","invitation_source",
+                "invitation_vote_state","invitation_start_hours_raw","invitation_deadline_hours_raw","all_invited_joined",
                 "confirmed_count","all_members_eligible",
                 "native_accepted","arrival_observed"})
         if(from.contains(k)&&from.at(k).is_primitive())data[k]=from.at(k);
@@ -172,7 +208,9 @@ inline J fields(const J& from) {
         if(from.contains(k)&&from.at(k).is_object()&&from.at(k).dump().size()<=diplomatic_terms::MaxWireBytes)data[k]=from.at(k);
     for(auto k:{"fleet_ids","fleet_results","attackers"})
         if(from.contains(k)&&from.at(k).is_array()&&from.at(k).size()<=32)data[k]=from.at(k);
-    for(auto k:{"survey_orders","survey_commits"})
+    for(auto k:{"survey_orders","survey_commits","invited_attacker_ids","joined_invited_ids","invited_not_observed_ids",
+                "invitation_supported_ids","invitation_rejected_ids","invitation_pending_ids",
+                "invitation_expired_ids","invitation_unanswered_ids"})
         if(from.contains(k)&&from.at(k).is_array()&&from.at(k).size()<=100)data[k]=from.at(k);
     for(auto k:{"type","toward_system_id","builder_ship_id","owned_entity_id","entity_kind","native_finish_step",
                 "dual_construction_queue","construction_stopped","zero_cost_confirmed","builder_fleet_id","station_class",
@@ -181,11 +219,12 @@ inline J fields(const J& from) {
                 "first_station_payment_step",
                 "native_order_removed","order_completion_confirmed","no_credit_confirmed",
                 "dual_move_queue","move_observer_bound","arrival_confirmed","move_finish_kind","move_finish_step",
+                "target_x_raw","target_y_raw",
                 "dual_survey_queue","survey_scope","survey_observer_bound","survey_target_count","survey_batch_count",
                 "survey_batch_confirmed","scan_work_observed","ship_seen_at_target","ship_contribution_confirmed",
                 "move_finish_hours","queue_prefix_preserved","retargeted_in_place","target_system_seen",
                 "native_finish_hours","payment_step","payment_hours","refund_hours","refund_confirmed","refund_window",
-                "refund_status","reserved_table_cleared","other_orders_preserved","cancelled_native_order_id","cancelled_active_order",
+                "refund_status","reserved_table_cleared","other_orders_preserved","cancelled_native_order_id","cancelled_active_order","cancelled_task","effective_target_id",
                 "construction_started","work_done","work_required","work_raw","required_work_raw","station_fleet_id",
                 "site_clear_before_finish","native_station_link_confirmed","native_station_create_returned",
                 "native_station_create_called","native_station_holder_verified","native_station_finish_without_creation",
@@ -253,7 +292,7 @@ inline J fields(const J& from) {
     for(auto key:{"merge_fleet_ids","merge_orders","merge_queue_transitions","original_fleet_templates",
                   "prior_fleet_templates","result_fleet_templates"})
         if(from.contains(key)&&from.at(key).is_array()&&from.at(key).size()<=32)data[key]=from.at(key);
-    for(auto key:{"ship_ids","new_queue_items","remaining_queue_items","reinforcement_queues","rebound_hulls","rebound_hull_columns",
+    for(auto key:{"ship_ids","factory_ship_ids","new_queue_items","remaining_queue_items","reinforcement_queues","rebound_hulls","rebound_hull_columns",
                   "template_cancelled_items","cancelled_queue_items","template_cancelled_orders","template_cancellations","queue_cancellations"})
         if(from.contains(key)&&from.at(key).is_array()&&from.at(key).size()<=128)data[key]=from.at(key);
     if(from.contains("upgrade_hulls")&&from.at("upgrade_hulls").is_array()&&from.at("upgrade_hulls").size()<=12)
@@ -277,6 +316,7 @@ inline J fields(const J& from) {
                 "all_items_cancelled","cancelled_queue_items_truncated","uncancelled_deliveries_confirmed","reinforcement_accounting_complete",
                 "template_observed_merge_comparisons","template_merge_writer_design_changes",
                 "template_overwrite_observer","template_overwrite_count","template_overwrite_quota_changes","template_overwrites_truncated",
+                "currently_verified_ship_count","factory_ship_ids_truncated",
                 "reinforcement_factory_delivery_confirmed","reinforcement_target_state","reinforcements_ever_joined","reinforcement_observation_ended",
                 "template_model_writes","template_paid_attachment_increments","items_with_repeated_attachment_increments",
                 "items_changed_during_payment","items_retargeted_before_attachment","template_first_write_details_truncated",
@@ -301,7 +341,8 @@ inline J fields(const J& from) {
                 "changed_stage_count","verified_refit_count","matched_upgrade_hulls","upgrade_hulls_truncated",
                 "witnessed_upgrade_queue_items","all_upgrades_confirmed","source_order_records_preserved","order_records_truncated","queued_design_policy",
                 "other_fleet_id","source_fleet_id","original_ship_count","verified_ship_count",
-                "order_token","naval_stage","orbit_target_id","orbit_target_kind","dual_installed_roster_confirmed",
+                "original_ships_at_primary","original_ships_unlocated","result_ship_count","additional_ship_count",
+                "order_token","storm_id","snare_design_id","astral_rift_id","naval_stage","orbit_target_id","orbit_target_kind","dual_installed_roster_confirmed",
                 "dual_fleet_roster_confirmed","original_regroup_verified","merge_queue_transition_verified","cancel_orders",
                 "primary_queue_transition_verified","primary_queue_preserved","prior_orders_removed","primary_fleet_retained",
                 "result_template_id","regroup_observation_ended",
@@ -385,6 +426,7 @@ inline J fields(const J& from) {
     for(auto key:{"fleet_contribution_confirmed","assigned_to_order_fleet","project_objective_met","projects_completed",
         "dual_anomaly_queue","anomaly_state","anomaly_key","anomaly_finish_hours","anomaly_finish_returned",
         "anomaly_cleared","anomaly_still_listed","automation_enabled","anomaly_scope","known_anomaly_count",
+        "automation_group","defaults_cleared",
         "anomaly_ordered_count","anomaly_finished_count","unqueued_anomaly_count","unqueued_anomalies_truncated",
         "anomaly_orders_present","active_anomaly_planet_id",
         "dual_collect_queue","collect_data_state","collect_scope","collect_candidate_count","collect_ordered_count",
@@ -399,10 +441,11 @@ inline J fields(const J& from) {
         "observed_destination_system_id","navigation_witness_hours",
         "in_requested_orbit","objective_observed","native_order_present"})
         if(from.contains(key)&&from.at(key).is_primitive())data[key]=from.at(key);
-    for(auto key:{"collect_data_orders","collect_data_targets","collect_data_locations","unqueued_project_ids",
+    for(auto key:{"automation_options","automation_keys","previous_automation_keys",
+                  "collect_data_orders","collect_data_targets","collect_data_locations","unqueued_project_ids",
                   "anomaly_orders","anomaly_finishes","unqueued_anomaly_planet_ids"})
         if(from.contains(key)&&from.at(key).is_array()&&from.at(key).size()<=100)data[key]=from.at(key);
-    for(auto k:{"platform_refits","reserved_resources_raw","refund_raw","release_readback","points_at_request","points_before_cancel","points_after_selection","design_quote","host_source_references","other_areas","preceding_order_ids","paired_effect","paired_action","effect","full_strategy","l0_pair","cancel_stage","selection_stage","charge_raw","domain_hold","native_order_ids","collect_data_targets","transport_manifest","last_replacement","truce_before","truce_after","cost_raw","unquoted_delta_raw","stockpile_delta_raw","research_stockpile_raw","requested_cost_raw","cost_incomplete_reasons"})
+    for(auto k:{"sale_proceeds_raw","cull_reward_raw","platform_refits","reserved_resources_raw","refund_raw","release_readback","points_at_request","points_before_cancel","points_after_selection","design_quote","host_source_references","other_areas","preceding_order_ids","paired_effect","paired_action","effect","full_strategy","l0_pair","cancel_stage","selection_stage","charge_raw","domain_hold","native_order_ids","collect_data_targets","transport_manifest","last_replacement","truce_before","truce_after","cost_raw","unquoted_delta_raw","stockpile_delta_raw","research_stockpile_raw","requested_cost_raw","cost_incomplete_reasons"})
         if(from.contains(k)&&from.at(k).size()<=((std::string_view(k)=="native_order_ids"||std::string_view(k)=="preceding_order_ids")?100u:64u))data[k]=from.at(k);
     return data;
 }
@@ -598,6 +641,45 @@ inline const char* proposalFollowPhase(const J& v){
     const auto state=v.value("subject_integration_state","");
     return state=="active"||state=="awaiting_removal"?"executing":"outcome_unknown";
 }
+// An actual new war settles the declaration regardless of how many
+// invitees joined. Keep the observable participation as a separate fact.
+inline bool jointWarConfirmed(const J& args,const J& outcome,std::uint32_t country){
+    if(!yes(outcome,"war_started")||!yes(outcome,"readback_confirmed")||!yes(outcome,"completion_confirmed")||
+       !outcome.contains("war_id")||!outcome.at("war_id").is_number_integer()||outcome.at("war_id")<0||
+       outcome.at("war_id")>=UINT32_MAX||!outcome.contains("start_day")||!outcome.at("start_day").is_number_integer()||
+       !outcome.contains("attacker_war_goal")||!outcome.at("attacker_war_goal").is_object()||
+       !args.contains("invited_attacker_ids")||!args.at("invited_attacker_ids").is_array()||args.at("invited_attacker_ids").empty())return false;
+    const auto& goal=outcome.at("attacker_war_goal");
+    if(!goal.contains("actor_id")||goal.at("actor_id")!=country)return false;
+    for(auto k:{"target_country_id","war_goal","casus_belli"})
+        if(!args.contains(k)||!goal.contains(k)||args.at(k)!=goal.at(k))return false;
+    return joint::matches(args,outcome);
+}
+// The original Execute witness is immutable. Subsequent reads can add
+// votes from the bound ballot or the exact resulting war, never a new order.
+inline bool updateDeclaration(J& r,const J& proof){
+    const bool war=yes(proof,"war_started");
+    const bool displaced=proof.value("invitation_state","")=="superseded";
+    const bool vote=joint::sameVote(r,proof);
+    if((proof.contains("invitation_ballot_id")&&!vote)||(!war&&!displaced&&!vote))return false;
+    if(vote&&r.value("invitation_vote_state","")!="pending"&&
+       r.value("invitation_vote_state","")!=proof.value("invitation_vote_state",""))return false;
+    const char* phase=war?"completed":displaced?"interrupted":joint::ballotEnd(proof);
+    if(!phase){
+        bool changed=false;
+        for(const auto& [key,value]:proof.items())if(!r.contains(key)||r.at(key)!=value){changed=true;break;}
+        if(!changed)return false;
+    }
+    if(vote)for(auto k:{"invitation_pending_ids","invitation_expired_ids","invitation_unanswered_ids"})r.erase(k);
+    r.update(fields(proof));
+    if(phase){
+        r.update({{"status",phase},{"operation_phase",phase},{"operation_confirmed",war},
+            {"readback_confirmed",war},{"completion_confirmed",war},{"late_readback_eligible",false},{"do_not_retry",true}});
+        r.erase("waiting_for");
+        if(war)r.erase("readback_limit");
+    }
+    return true;
+}
 inline bool proposalComplete(const J& v){
     if(!yes(v,"proposal_exact")||!v.contains("proposal_accepted")||!v.at("proposal_accepted").is_boolean()||
        (v.contains("response_confirmed")&&!yes(v,"response_confirmed")))return false;
@@ -743,6 +825,9 @@ class Operations {
         return linkedPair&&a!=pairActors.end()&&b!=pairActors.end()&&a->second==b->second;
     }
     static bool observingDiplomacy(const J& r){
+        if(r.value("method","")=="declare_war")
+            return yes(r,"execution_verified")&&yes(r,"late_readback_eligible")&&!yes(r,"completion_confirmed")&&
+                r.contains("invited_attacker_ids")&&r.value("waiting_for","")=="war_declaration";
         if(!yes(r,"execution_verified")||!yes(r,"proposal_exact")||!r.contains("proposal_id"))return false;
         if(!r.contains("proposal_state"))return yes(r,"federation_vote")&&r.value("federation_vote_state","")=="pending";
         const auto state=r.value("proposal_state","");
@@ -794,7 +879,7 @@ class Operations {
     static bool sameWork(const Entry& entry,const std::string& method,const J& args) {
         if(entry.method!=method)return false;
         for(const auto key:{"action","build_token","fleet_id","colony_id","planet_id","target_country_id",
-            "site_id","project_id","starbase_id","base_design_id","hull_key","event_token","army_id","leader_id","megastructure_id",
+            "site_id","astral_rift_id","project_id","starbase_id","base_design_id","hull_key","event_token","army_id","leader_id","megastructure_id",
             "war_id","proposal_id","area","first_contact_id","relic_key"}){
             if(!compatible(entry.arguments,args,key))return false;
         }
@@ -1055,15 +1140,18 @@ public:
         }
     }
     void linkSiteChoices(J& page,const std::string& actor,std::uint64_t scope,bool paired) {
-        if(!page.is_object()||!page.contains("archaeological_sites")||!page.at("archaeological_sites").is_array()||
+        const bool rift=page.contains("astral_rifts");
+        const char* collection=rift?"astral_rifts":"archaeological_sites";
+        const char* targetKey=rift?"astral_rift_id":"site_id";
+        if(!page.is_object()||!page.contains(collection)||!page.at(collection).is_array()||
            !fullRef(page,"country_id")||actor.empty())return;
         using Identity=std::pair<std::uint32_t,std::uint32_t>;
         std::map<Identity,J*> visible;
-        for(auto& site:page.at("archaeological_sites")){
-            if(!fullRef(site,"site_id")||!site.contains("pending_choices")||!site.at("pending_choices").is_array())continue;
+        for(auto& site:page.at(collection)){
+            if(!fullRef(site,targetKey)||!site.contains("pending_choices")||!site.at("pending_choices").is_array())continue;
             for(auto& option:site.at("pending_choices")){
                 if(!fullRef(option,"event_instance_id"))continue;
-                const Identity key{site.at("site_id").get<std::uint32_t>(),option.at("event_instance_id").get<std::uint32_t>()};
+                const Identity key{site.at(targetKey).get<std::uint32_t>(),option.at("event_instance_id").get<std::uint32_t>()};
                 auto [it,unique]=visible.emplace(key,&option);
                 if(!unique)it->second=nullptr;
             }
@@ -1074,10 +1162,10 @@ public:
             const auto& entry=entries.at(id);
             const auto& args=entry.arguments;
             if(entry.method!="resolve_event"||!owns(entry,actor,scope)||yes(args,"p0")!=paired||!visiblePair(entry)||
-               !fullRef(args,"site_id")||!fullRef(args,"event_instance_id")||!fullRef(args,"option_index")||
+               !fullRef(args,targetKey)||!fullRef(args,"event_instance_id")||!fullRef(args,"option_index")||
                (paired&&(!same(args,page,"country_id")||args.value("site_stage","")!="archive"))||
                definitelyUnposted(entry.receipt))continue;
-            const auto target=visible.find({args.at("site_id").get<std::uint32_t>(),args.at("event_instance_id").get<std::uint32_t>()});
+            const auto target=visible.find({args.at(targetKey).get<std::uint32_t>(),args.at("event_instance_id").get<std::uint32_t>()});
             if(target==visible.end()||!target->second)continue;
             auto& choice=*target->second;
             choice.update({{"archive_operation_id",id},{"original_option_index",args.at("option_index")},
@@ -1371,11 +1459,27 @@ public:
         r.swap(next);
         return true;
     }
+    template<class Observe,class Events>
+    void refreshInvitations(const std::string& session,const std::string& actor,const std::string& date,
+                            Events& events,Observe&& observe){
+        if(actor.starts_with("p0-"))return;
+        std::lock_guard guard(lock);
+        if(world!=session)return;
+        for(auto& [id,e]:entries){
+            auto& r=e.receipt;
+            if(e.method!="declare_war"||e.player!=actor||terminal(r)||r.value("invitation_vote_state","")!="pending")continue;
+            J proof=J::object();
+            if(!observe(e.arguments,r,proof)||!joint::sameVote(r,proof)||!updateDeclaration(r,proof))continue;
+            proof.update({{"event","war_invitation_updated"},{"game_date",date},{"operation_id",id},
+                {"operation_phase",r.at("operation_phase")},{"target_country_id",e.arguments.at("target_country_id")}});
+            events.push_back(std::move(proof));
+        }
+    }
     void event(const std::string& session,const std::string& actor,J& edge,std::uint64_t scope=0) {
         const auto type=edge.value("event","");
         // This is a condensed location notification. Only the garrison
         // result or its exact follow-up can advance the operation itself.
-        if(type=="army_batch_embarked")return;
+        if(type=="army_batch_embarked"||type=="war_invitation_updated")return;
         if(type=="design_commit_completed"||type=="design_commit_failed") {
             if(edge.contains("country_id")&&edge.at("country_id").is_number_integer())
                 acceptDesign(session,actor,edge.at("country_id").get<std::uint32_t>(),edge,scope);
@@ -1559,7 +1663,12 @@ public:
                 if(type.ends_with("_completed")&&(!yes(edge,"delivery_confirmed")||
                    !fullRef(edge,"ship_id")||!fullRef(edge,"fleet_id")))continue;
             }
-            if(edge.contains("operation_id")&&!edge.at("operation_id").is_null()){
+            // A delayed declaration is attributed by the war record below. A lone
+            // event (even one with an order ID) cannot confirm a paired order.
+            if(type=="war_declared"){
+                if(e.method!="declare_war"||e.player.starts_with("p0-")||!fullRef(edge,"war_id")||
+                   (edge.contains("operation_id")&&!edge.at("operation_id").is_null()&&!exact))continue;
+            }else if(edge.contains("operation_id")&&!edge.at("operation_id").is_null()){
                 if(same(r,edge,"operation_id")){match=&e;break;}
                 continue;
             }
@@ -1568,8 +1677,16 @@ public:
             const bool research=e.method=="set_research"&&same(r,edge,"area")&&
                 (same(r,edge,"tech_key")||(edge.contains("to")&&r.contains("tech_key")&&edge.at("to")==r.at("tech_key")))&&
                 (type=="research_replaced"||type=="research_action_failed"||type=="research_preference_applied");
-            const bool declaration=e.method=="declare_war"&&type=="war_declared"&&yes(edge,"our_principal")&&
-                edge.value("our_side","")=="attacker"&&edge.contains("peace_query")&&same(r,edge.at("peace_query"),"target_country_id");
+            const auto declaration=e.method=="declare_war"&&type=="war_declared"&&yes(edge,"our_principal")&&
+                edge.value("our_side","")=="attacker"&&edge.contains("attacker_war_goal")&&[&]{
+                    const auto& goal=edge.at("attacker_war_goal");
+                    if(!fullRef(goal,"actor_id")||
+                       !actor.starts_with("observer-"+session+"-"+std::to_string(goal.at("actor_id").get<std::uint32_t>())+"-"))return false;
+                    for(auto key:{"target_country_id","war_goal","casus_belli"})
+                        if(!same(e.arguments,goal,key))return false;
+                    return !e.arguments.contains("invited_attacker_ids")||
+                        (edge.contains("attackers")&&edge.at("attackers").is_array());
+                }();
             const bool delivery=ship||(same(r,edge,"build_token")&&type.starts_with("army_recruit")&&e.method=="recruit_army");
             if(!(research || declaration || named || same(r,edge,"event_token") || delivery ||
                 (e.method=="offer_peace" && same(r,edge,"war_id") && (type=="war_ended"||type=="war_participation_ended")) ||
@@ -1751,7 +1868,15 @@ public:
             if(edge.contains("settlement_attribution"))r["settlement_attribution"]=edge.at("settlement_attribution");
             if(r["operation_phase"]!="rejected"&&r["operation_phase"]!="expired")r["operation_phase"]="war_ended";
         }else if(type=="war_declared"){
-            r["war_id"]=edge.at("war_id");r["operation_phase"]="completed";r["operation_confirmed"]=true;
+            r.update({{"war_id",edge.at("war_id")},{"war_started",true},{"attacker_war_goal",edge.at("attacker_war_goal")},
+                {"operation_phase","completed"},{"operation_confirmed",true},{"readback_confirmed",true},
+                {"completion_confirmed",true},{"effect_source","new_war_with_exact_principals_goal_and_casus_belli"}});
+            if(edge.contains("start_day"))r["start_day"]=edge.at("start_day");
+            r.erase("readback_limit");
+            if(match->arguments.contains("invited_attacker_ids")){
+                joint::participants(match->arguments,edge.at("attackers"),r);
+                r.erase("waiting_for");
+            }
         }else if(type=="research_preference_applied"||(type=="research_replaced"&&yes(edge,"selection_confirmed"))){
             r.update(fields(edge));
             r["operation_phase"]="completed";r["operation_confirmed"]=true;
@@ -1864,6 +1989,22 @@ public:
            !yes(op,"execution_verified")||!op.contains("paired_effect")||
            !yes(op.at("paired_effect"),"peer_confirmed")||!op.at("paired_effect").contains("host"))return;
         const auto& proof=op.at("paired_effect").at("host");
+        if(op.value("method","")=="declare_war"){
+            std::lock_guard guard(lock);
+            if(world!=session||!proof.is_object())return;
+            auto i=entries.find(op.at("operation_id").get_ref<const std::string&>());
+            if(i==entries.end()||i->second.player!=owner||i->second.method!="declare_war")return;
+            auto& r=i->second.receipt;
+            if(!observingDiplomacy(r)||!fullRef(r,"country_id"))return;
+            for(auto k:{"method","operation_id","country_id","source","sequence","control_version","paired_action","effect"})
+                if(!same(r,op,k))return;
+            if(yes(proof,"war_started")&&(!jointWarConfirmed(r.at("paired_action"),proof,r.at("country_id").get<std::uint32_t>())||
+               (fullRef(r,"war_id")&&!same(r,proof,"war_id"))))return;
+            if(!updateDeclaration(r,proof))return;
+            r["paired_effect"]=op.at("paired_effect");
+            changed=true;
+            return;
+        }
         if(!proof.is_object()||!same(proof,op,"proposal_id"))return;
         const bool ballot=proof.contains("federation_vote_state")&&!proof.contains("proposal_state");
         const auto phase=ballot?proof.value("federation_vote_state",""):proof.value("proposal_state","");
@@ -2184,6 +2325,8 @@ public:
         if(i==entries.end()||i->second.player!=owner||i->second.method!="order_fleet_move")return;
         auto& r=i->second.receipt;
         if(terminal(r)||!yes(r,"execution_verified")||!yes(r,"dual_move_queue"))return;
+        fleet_move::Point destination;
+        if(!fleet_move::Point::parse(r,destination)||!destination.matches(proof)||!destination.matches(op))return;
         for(auto k:{"method","operation_id","country_id","source","sequence","control_version","native_order_ids",
                     "native_order_id","fleet_id","target_system_id","preceding_order_ids","append_queue","replace_current"})
             if(!same(r,op,k))return;

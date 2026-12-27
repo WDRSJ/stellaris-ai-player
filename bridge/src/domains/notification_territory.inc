@@ -400,6 +400,8 @@ void AstralRifts(const Frame& f,Source& out){
         if(engine::Read(object+rift::coordinate+ent::CCelestialCoordinate::origin,system)&&system!=Invalid)
             fact["system_id"]=system;
         if(explorer==f.country){
+            fact["review_method"]="get_situations";
+            fact["review_parameters"]={{"astral_rifts",true},{"astral_rift_id",id}};
             if(engine::Read(object+rift::explorer_fleet,fleet)&&fleet!=Invalid&&authority::OwnFleet(f.image,f.country,fleet))
                 fact["fleet_id"]=fleet;
             if(engine::Read(object+rift::leader,leader)&&leader!=Invalid){

@@ -7,6 +7,7 @@
 #include "core/operations.hpp"
 #include "core/p0_business.hpp"
 #include "domains/force_orders.hpp"
+#include "domains/joint_vote.hpp"
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
@@ -70,6 +71,70 @@ struct Data {
         std::memcpy(reinterpret_cast<void*>(address()+at),&value,sizeof(T));
     }
 };
+// Reproduce the serial and proposer in independent game-state fixtures.
+// A different serial or an expired native object must not match.
+void jointVote(){
+    namespace vote=ai_player::joint_vote;
+    constexpr Ptr first=0x7cf438;
+    const J terms={{"target_country_id",2u},{"war_goal","wg_test"},{"casus_belli","cb_test"},
+        {"invited_attacker_ids",J::array({4u,7u})}};
+    auto run=[&](Id serial,bool deadline){
+        Data image(0x335b000-first),world(0x170),other(0x170),db(0x48),owner(0x1e10),wrong(0x1e10),
+            proposal(0x30),action(0x90),goal(0x88),cause(0x40),refs(8),answers(0x20);
+        const Ptr b=image.address()-first;
+        image.put(0x7cf438-first,0x2D7F00000088B881ULL);image.put(0x7cf45f-first,0x4C000000848E8B44ULL);
+        image.put(0x7cf494-first,0x8B489000001C57E8ULL);image.put(0x7d1161-first,0x8E8B0000016886FFULL);
+        image.put(0x7d1177-first,0xA0AF058B304F8948ULL);image.put(0x7d1190-first,0x012847C7014847C6ULL);
+        image.put(sdk::glob::g_CurrentGameState-first,world.address());image.put(sdk::db::CCountry-first,db.address());
+        db.put(0x18,db.address()+0x28);db.put(0x20,1u);db.put(0x30,owner.address());
+        owner.put(0x1e00,proposal.address());owner.put(0x1e0c,1u);
+        world.put(0xc0,4200u);world.put(0x168,serial);
+        const auto key=std::uint64_t(serial+1)<<32; // country zero
+        proposal.put(8,action.address());proposal.put(0x10,4200u);proposal.put(0x20,answers.address());proposal.put(0x2c,2u);
+        action.put(0,b+0x25aad00);action.put(0x24,2u);action.put(0x28,1u);action.put(0x30,key);
+        action.put(0x38,4400u);action.put(0x48,std::uint8_t{1});action.put(0x50,b+0x25922c8);
+        action.put(0x58,goal.address());action.put(0x78,refs.address());action.put(0x84,2u);action.put(0x88,UINT32_MAX);
+        goal.put(0x80,cause.address());
+        ai_player::engine::PdxString name{};name.size=7;name.capacity=15;
+        std::memcpy(name.inline_text,"wg_test",7);goal.put(0x20,name);
+        std::memcpy(name.inline_text,"cb_test",7);cause.put(0x20,name);
+        refs.put(0,4u);refs.put(4,7u);
+        answers.put(8,4u);answers.put(12,0u);answers.put(24,7u);answers.put(28,2u);
+        J before,out;
+        assert(vote::Begin(b,0,terms,before));
+        world.put(0x168,serial+1);
+        auto missed=before;
+        action.put(0x30,key+(1ULL<<32));
+        assert(!vote::Describe(b,0,terms,missed,out));
+        action.put(0x30,key);
+        assert(!vote::Describe(b,0,terms,missed,out)); // never bind on retry
+        assert(vote::Describe(b,0,terms,before,out));
+        assert(out.at("invitation_ballot_id")==std::to_string(key)&&out.at("invitation_pending_ids")==J::array({7u}));
+        if(!deadline)answers.put(28,1u);
+        vote::Tally(b,wrong.address(),proposal.address(),1,false);
+        refs.put(4,8u);vote::Tally(b,owner.address(),proposal.address(),1,false);refs.put(4,7u);
+        action.put(0x30,key+(1ULL<<32));vote::Tally(b,owner.address(),proposal.address(),1,false);action.put(0x30,key);
+        owner.put(0x1e0c,0u);
+        vote::Tally(b,owner.address(),proposal.address(),1,false);
+        assert(!vote::Describe(b,0,terms,before,out)); // disappearance is not rejection
+        owner.put(0x1e0c,1u);
+        vote::Tally(b,owner.address(),proposal.address(),2,deadline);
+        proposal.put(8,Ptr{0});
+        assert(vote::Describe(b,0,terms,before,out)&&!out.contains("invitation_pending_ids"));
+        assert(out.at("invitation_vote_state")== (deadline?"expired_without_passage":"failed"));
+        assert(out.at(deadline?"invitation_expired_ids":"invitation_rejected_ids")==J::array({7u}));
+        auto unrelated=terms;unrelated["war_goal"]="wg_other";
+        assert(!vote::Describe(b,0,unrelated,before,out));
+        image.put(sdk::glob::g_CurrentGameState-first,other.address());
+        assert(!vote::Describe(b,0,terms,before,out));
+        image.put(sdk::glob::g_CurrentGameState-first,world.address());
+        vote::Clear();
+        assert(!vote::Describe(b,0,terms,before,out));
+        return out;
+    };
+    const auto host=run(33,false),peer=run(33,false),expired=run(34,true);
+    assert(host==peer&&joint::sameVote(host,peer)&&!joint::sameVote(host,expired));
+}
 void homeBase(){
     namespace home=ai_player::home_base;
     namespace forces=ai_player::force_orders;
@@ -180,7 +245,61 @@ void homeBase(){
     }
 }
 }
+// A declaration can become visible only after the invited empires respond.
+static void delayedDeclaration(){
+    Operations ops;
+    const std::string world="sp-42-55-3",actor="observer-"+world+"-0-1";
+    ops.bind(world);
+    J args={{"target_country_id",3u},{"casus_belli","cb_subjugation"},{"war_goal","wg_subjugation"},
+            {"invited_attacker_ids",J::array({8u,9u})}};
+    assert(!ops.begin("joint",actor,"declare_war",args));
+    J sent=args;
+    sent.update({{"submitted",true},{"readback_confirmed",nullptr},{"completion_confirmed",false},
+                 {"readback_limit","new_war_principals_or_bound_goal_unverified"}});
+    ops.finish("joint","ok",sent);
+    auto state=[&]()->J{return ops.list(actor,"joint").at("operations").at(0);};
+    J goal={{"actor_id",0u},{"target_country_id",3u},{"casus_belli","cb_subjugation"},{"war_goal","wg_subjugation"}};
+    J edge={{"event","war_declared"},{"war_id",22u},{"our_principal",true},{"our_side","attacker"},
+            {"attackers",J::array({0u,6u})},{"attacker_war_goal",goal},{"start_day",123u}};
+    edge["attacker_war_goal"]["actor_id"]=6u;
+    ops.event(world,actor,edge);
+    assert(!yes(state(),"completion_confirmed")&&!edge.contains("operation_id"));
+    edge["attacker_war_goal"]=goal;
+    edge["attackers"].push_back(8u);
+    ops.event(world,actor,edge);
+    const auto result=state();
+    assert(result.at("operation_phase")=="completed"&&yes(result,"operation_confirmed")&&yes(result,"readback_confirmed")&&
+           yes(result,"completion_confirmed")&&!result.contains("readback_limit")&&result.at("war_id")==22u&&
+           result.at("joined_invited_ids")==J::array({8u})&&result.at("invited_not_observed_ids")==J::array({9u})&&
+           !yes(result,"all_invited_joined")&&!result.contains("invitation_rejected_ids"));
+    // A rejected ballot is observable without a declaration. A stale
+    // ballot must not close a fresh order for the same target.
+    assert(!ops.begin("again",actor,"declare_war",args));
+    J vote={{"invitation_ballot_id","4294967296"},{"invitation_start_hours_raw",104u},
+        {"invitation_deadline_hours_raw",305u},{"invitation_dispatch_confirmed",true},
+        {"invitation_vote_state","pending"},{"invitation_state","awaiting_war"},
+        {"invitation_pending_ids",args.at("invited_attacker_ids")}};
+    J next=vote;
+    next.update({{"submitted",true},{"waiting_for","war_declaration"}});
+    ops.finish("again","ok",next);
+    std::vector<J> events;
+    vote.erase("invitation_pending_ids");
+    vote.update({{"invitation_vote_state","failed"},{"invitation_state","failed"},
+        {"invitation_rejected_ids",J::array({8u})},{"invitation_unanswered_ids",J::array({9u})}});
+    const auto observe=[&](const J&,const J&,J& proof){proof=vote;return true;};
+    vote["invitation_ballot_id"]="8589934592";
+    ops.refreshInvitations(world,actor,"2220.01.12",events,observe);
+    assert(events.empty());
+    vote["invitation_ballot_id"]="4294967296";
+    ops.refreshInvitations(world,actor,"2220.01.12",events,observe);
+    const auto closed=ops.list(actor,"again").at("operations").at(0);
+    assert(events.size()==1u&&closed.at("operation_phase")=="failed"&&!closed.contains("waiting_for")&&
+           !closed.contains("invitation_pending_ids")&&!yes(closed,"war_started")&&
+           closed.at("invitation_rejected_ids")==J::array({8u})&&closed.at("invitation_unanswered_ids")==J::array({9u}));
+}
 int main(){
+    delayedDeclaration();
+    jointVote();
     homeBase();
     std::cout<<"PASS home base, native payload, manual flag, reservations and dual receipt checks\n";
     hotJoinConstruction();

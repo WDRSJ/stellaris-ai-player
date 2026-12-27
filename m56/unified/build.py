@@ -161,7 +161,7 @@ def check_profile_layout():
     boundary = re.search(r'\binitialCommunity\s*=\s*(\d+)', header)
     extra = re.findall(r'all\[i\+\+\]\s*=\s*"([A-Za-z0-9_]+)"', header)
     check(community and boundary and extra == ["retrofit_fleet_template", "create_ship_design_from_hull",
-                                               "set_home_base", "set_system_restriction", "auto_research"],
+                                               "set_home_base", "set_system_restriction", "auto_research", "rift_event_archive"],
           "unknown native profile extension")
     # Add new bits after the extended community registry. Moving either
     # extension across the second loop would change the meaning of older bits.
@@ -170,7 +170,15 @@ def check_profile_layout():
     actions = re.findall(r'"([A-Za-z0-9_]+)"', re.sub(r"//[^\n]*", "", community[1]))
     split = int(boundary[1])
     check(keys and split == 12 and len(actions) >= split, "missing community action prefix")
-    keys.extend(actions[:split] + extra[:1] + actions[split:] + extra[1:])
+    # The header also appends the domain registry between these two
+    # literals. Count its real bits for both transport and archive readers.
+    domain_source = (ROOT / "bridge/include/core/additional_actions.hpp").read_text("utf8")
+    names = re.search(r"\bnames\s*\{([^}]+)\}", domain_source)
+    check(names and header.index('"auto_research"') < header.index("for(auto name:additional::names)") <
+          header.index('"rift_event_archive"'), "missing or reordered domain action profiles")
+    appended = re.findall(r'"([A-Za-z0-9_]+)"', re.sub(r"//[^\n]*", "", names[1]))
+    check(appended, "empty domain action profiles")
+    keys.extend(actions[:split] + extra[:1] + actions[split:] + extra[1:-1] + appended + extra[-1:])
     check(len(keys) == len(set(keys)), "duplicate native action profile")
     prefix = int(re.search(r"legacyWords\s*=\s*(\d+)", header)[1])
     low, high = (int(re.search(name + r"\s*=\s*(\d+)", cs)[1])
@@ -368,7 +376,7 @@ def public_sources():
     paths.update(meta)
     paths.update({"AGENTS.md", "README.md", "version.json", "maintain.ps1", "MAINTENANCE.md",
                   "docs/Player-Guide.zh-CN.html", "docs/Player-Guide.en.html",
-                  "docs/MCP-Quickstart.md", "docs/MCP-Quickstart-EN.md", "maintenance/guides.py",
+                  "docs/MCP-Quickstart.md", "docs/MCP-Quickstart-EN.md", "docs/DEVELOPER-OVERVIEW.md", "maintenance/guides.py",
                   "maintenance/version.py", "maintenance/compat.py", "maintenance/COMPAT.md",
                   "maintenance/regression.py", "maintenance/tests.json", "maintenance/live.py",
                   "maintenance/release.py", "maintenance/clean.py", "maintenance/changes.json",

@@ -63,7 +63,10 @@ struct Homeworld {
             {"pre_ftl_pacts",nullptr},{"pre_ftl_age",nullptr},{"homeworld_visible",true},
             {"action_query",{{"target_country_id",target}}},{"review_method","get_star_systems"},
             {"review_arguments",{{"system_id",system}}}};
-        if(observation!=InvalidId)row["observation_fleet_id"]=observation;
+        if(observation!=InvalidId){
+            row["observation_fleet_id"]=observation;
+            observation_mission::Describe(b,actor,observation,row);
+        }
         if(waystation!=InvalidId)row["waystation_id"]=waystation;
         dt::Registry ages;
         const auto era=Pointer(other+nation::preftl_age);

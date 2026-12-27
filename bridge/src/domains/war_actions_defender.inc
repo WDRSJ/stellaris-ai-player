@@ -45,7 +45,7 @@ struct Defense {
         if(!actor||!dw::Array(actor+wars::detail::active,wars::detail::maxWars,refs)||
            std::count(refs.begin(),refs.end(),ref)!=1)return false;
         war=engine::Resolve(b,sdk::db::CWar,sdk::rt::CWar_id,ref);
-        return LeadingDefender(b,war,ref,c,target,assigned)&&Read(war+0xC8,start);
+        return LeadingDefender(b,war,ref,c,target,assigned)&&PlayerGoal(b,type,war)==GoalAccess::Allowed&&Read(war+0xC8,start);
     }
 };
 struct DefensiveOrder {
@@ -210,8 +210,14 @@ Json DefenderPage(Address b,Address state,Id c,Id target,Id offset,Id limit,Id r
             Json choice={{"action",DefenderAction},{"target_country_id",target},{"war_id",ref},
                          {"casus_belli",casus},{"war_goal",key}};
             row.update(choice);
-            auto name=engine::Localize(b,key);
-            if(!name.empty())row["localized_name"]=std::move(name);
+            GoalNames(b,row);
+            if(const auto gate=PlayerGoal(b,goal,war);gate!=GoalAccess::Allowed){
+                row.update({{"reason",GoalReason(gate)},{"can_submit",false}});
+                if(gate==GoalAccess::Unknown)complete=false;
+                else row.update({{"native_valid",false},{"currently_available",false}});
+                page["checks"].push_back(std::move(row));
+                continue;
+            }
             DefensiveOrder order(b);bool valid{};Json decoded;
             if(order.Init(c,ref,goal)&&order.Check(valid)&&DecodeDefender(b,order.command,c,decoded)&&decoded==choice) {
                 row["native_valid"]=valid;row["currently_available"]=valid;row["can_submit"]=valid;

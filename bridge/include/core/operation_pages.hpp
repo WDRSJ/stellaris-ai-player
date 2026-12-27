@@ -42,11 +42,16 @@ inline Json header(const Json& r){
             "readback_confirmed","completion_confirmed","completion_basis","partial_execution","last_event",
             "do_not_retry","deduplicated","reason","project_id","species_id","design_id","base_design_id",
             "new_design_id","fleet_id","planet_id","colony_id","native_order_id","queue_item_id","ship_id",
+            "native_design_method","revision_mode","source_preserved","replaces_existing","dual_saved_layout_confirmed",
+            "dual_source_references_confirmed","station_platform_references_preserved","design_stage_count",
             "target_design_id","refit_group_count","refit_groups_truncated","pending_physical_refit_count",
             "native_equivalent_rebindings","pending_targets_cleared","equivalent_pending_targets_retained",
             "charge_matches_queue_records","reinforcement_item_count","queued_reinforcements_remaining",
+            "original_ship_count","verified_ship_count","original_ships_at_primary","original_ships_unlocated","result_ship_count","additional_ship_count",
+            "vivarium_critter_id","previous_vivarium_count","vivarium_count","critter_removed",
             "reinforcement_deliveries_witnessed","reinforcement_factory_delivery_confirmed","reinforcements_joined",
             "reinforcements_ever_joined","reinforcement_target_state","reinforcement_unwitnessed_retired_items",
+            "factory_ship_ids_truncated","currently_verified_ship_count",
             "reinforcement_common_fleet_id","reinforcement_common_original_hulls","reinforcement_original_hull_count",
             "reinforcements_with_original_hulls","reinforcements_in_other_fleets",
             "delivery_samples_truncated","template_target_assignments","physical_refit_confirmed","native_hull_selection_verified",
@@ -63,6 +68,8 @@ inline Json header(const Json& r){
     }
     // Preserve all original rows in detail_receipt. Most small reinforcements can
     // be followed by ID in a single read, including moves after initial arrival.
+    if(auto ids=r.find("factory_ship_ids");ids!=r.end()&&ids->is_array()&&ids->size()<=128)
+        h["factory_ship_ids"]=*ids;
     const auto deliveries=r.find("reinforcement_deliveries");
     if(deliveries!=r.end()&&deliveries->is_array()&&!deliveries->empty()){
         Json sample=Json::array();

@@ -34,7 +34,7 @@ const core = names(`
   cancel_confirmed_turn expected_current_tech_key final_slot_state old_saved_after_cancel_raw
   stored_before_raw stored_after_cancel_raw saved_after_raw stored_after_raw
   proposal_id proposal_state proposal_accepted response_submitted effect_observed
-  event last_event event_instance_id option_index site_stage spy_stage event_resolution_active
+  event last_event event_instance_id option_index astral_rift_id site_stage spy_stage event_resolution_active
   refresh_event_token dialog_step selection_kind native_deadline_game_hour
   site_selection_next site_selection_lookup spy_selection_next spy_selection_lookup
   reinforcement_item_count queued_reinforcements_remaining reinforcement_deliveries_witnessed

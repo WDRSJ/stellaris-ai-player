@@ -14,6 +14,7 @@
 #include <mutex>
 #include <intrin.h>
 #include <MinHook.h>
+#include "domains/fleet_automation.hpp"
 #include "move_receipt.inc"
 #endif
 
@@ -763,6 +764,7 @@ Json Control::Order::Receipt() const {
         {"append_queue", append}, {"replace_current", replace}};
     if(survey||(!build_outpost&&!colonize&&mega.empty()))row["preceding_order_ids"]=preceding_ids;
     if(!survey&&!build_outpost&&!colonize&&mega.empty()){
+        point.describe(row);
         if(confirmed&&native_ids.size()==1){
             row["native_order_id"]=native_ids.front();
             row["retargeted_in_place"]=replace&&retargetable_move==native_ids.front();
@@ -1081,12 +1083,12 @@ Result Control::Submit(Order& o) {
         o.next_move_id=next==invalid?0:next;
     }
     const auto movement=fleet_native::Submit(scope_.state, o.country, o.fleet, o.target, o.survey, o.append,
-        &count, &o.native_ids, &o.full, o.replace,o.survey?o.planet:invalid);
+        &count, &o.native_ids, &o.full, o.replace,o.survey?o.planet:invalid,o.point);
 #ifdef M56_PRODUCTION
     if(o.survey&&movement==Result::Submitted)
         o.survey_watch=survey_receipt::Bind(scope_.base,o.country,o.fleet,o.ship,o.target,o.planet,o.native_ids);
     if(!o.survey&&movement==Result::Submitted&&o.native_ids.size()==1)
-        o.move_watch=fleet_move::Bind(scope_.base,o.country,o.fleet,o.target,o.native_ids.front());
+        o.move_watch=fleet_move::Bind(scope_.base,o.country,o.fleet,o.target,o.native_ids.front(),o.point);
 #endif
     return movement;
 }
@@ -1155,7 +1157,7 @@ Answer Control::CancelMove(Id country,Id fleet,Id native){
         return Failure("unavailable_action","fleet_cancellation_profile_unavailable");
     fleet_move::Removal before;
     if(!fleet_move::SelectRemoval(scope_.base,country,fleet,native,before)||!scope_.Live())
-        return Failure("invalid_target","unique_active_or_pending_native_move_required");
+        return Failure("invalid_target","unique_movement_or_task_order_required");
     const auto result=special_native::CancelMove(scope_.base,country,fleet,native);
     if(result==Result::Rejected)return Failure("invalid_fleet_order","native_validation_rejected");
     if(result==Result::Unavailable)return Failure("unavailable_action","fleet_cancellation_profile_unavailable");
@@ -1163,8 +1165,9 @@ Answer Control::CancelMove(Id country,Id fleet,Id native){
         {"preceding_order_ids",before.prior},{"submitted",result==Result::Submitted?Json(true):Json(nullptr)},
         {"do_not_retry",true},{"readback_confirmed",false}};
     if(result!=Result::Submitted||!scope_.Live()||!fleet_move::ConfirmRemoval(scope_.base,before,data)){
-        data["reason"]="single_move_removal_not_verified";return {"outcome_unknown",std::move(data)};
+        data["reason"]="single_order_removal_not_verified";return {"outcome_unknown",std::move(data)};
     }
+    if(before.automation||before.task)return {"ok",std::move(data)};
     if(auto e=countries_.find(country);e!=countries_.end()){
         auto& empire=e->second;
         // Handback moves submitted orders to passive_fleet, keyed by the
@@ -1278,6 +1281,10 @@ Answer Control::Dispatch(Id country, bool survey, const Json& params, bool build
     }
 #endif
     auto target = Parse(params, "target_system_id");
+    fleet_move::Point point;
+    const bool coordinates=fleet_move::Point::supplied(params);
+    if(coordinates&&(survey||build_outpost||colonize||special||!fleet_move::Point::parse(params,point)))
+        return Failure("invalid_request","invalid_local_coordinates");
     if(survey&&params.contains("planet_id")){
         if(!planet||(params.contains("target_system_id")&&!target))return Failure("invalid_request","invalid_survey_target");
         if(!scope_.Live())return Failure("session_changed","stale_session");
@@ -1304,7 +1311,7 @@ Answer Control::Dispatch(Id country, bool survey, const Json& params, bool build
     if (!fleet || (colonize ? !planet || ship || survey || build_outpost : !target) || (params.contains("ship_id") && !ship)
         || (params.contains("append_queue") && !params.at("append_queue").is_boolean())
         || (params.contains("replace_current") && !params.at("replace_current").is_boolean())
-        || params.size() != 2u + (special||station?2u:0u) + (survey&&planet&&params.contains("target_system_id")) +
+        || params.size() != 2u + (coordinates?2u:0u) + (special||station?2u:0u) + (survey&&planet&&params.contains("target_system_id")) +
             params.contains("ship_id") + params.contains("append_queue") + params.contains("replace_current"))
         return Failure("invalid_request", "invalid_fleet_parameters");
     const bool append = params.value("append_queue", false), replace = params.value("replace_current", false);
@@ -1476,7 +1483,7 @@ Answer Control::Dispatch(Id country, bool survey, const Json& params, bool build
             return {why == "insufficient_resources" ? why : "invalid_outpost",std::move(quote)};
         }
     }
-    if (!survey && !build_outpost && !colonize && !special && f.system_id == *target && !f.in_ftl && !f.is_moving && !f.order_count && existing.queue.empty())
+    if (!coordinates && !survey && !build_outpost && !colonize && !special && f.system_id == *target && !f.in_ftl && !f.is_moving && !f.order_count && existing.queue.empty())
         return Failure("already_at_target", "already_at_target");
 
     auto& empire = countries_[country];
@@ -1490,6 +1497,7 @@ Answer Control::Dispatch(Id country, bool survey, const Json& params, bool build
     order.fleet = *fleet;
     order.ship = f.ship_id;
     order.target = *target;
+    order.point = point;
     order.survey = survey;
     if(survey)order.planet=planet.value_or(invalid);
     order.build_outpost = build_outpost;
@@ -1508,7 +1516,7 @@ Answer Control::Dispatch(Id country, bool survey, const Json& params, bool build
     for (const auto& item : f.orders) {
         order.preceding_ids.push_back(item.id);
         if (replace && !survey && !build_outpost && !colonize && !special && item.active && item.move && item.target_system_id != invalid &&
-            item.target_system_id != *target) order.retargetable_move = item.id;
+            (item.target_system_id != *target || item.point != point)) order.retargetable_move = item.id;
     }
     if(survey&&system.survey_readable)order.SurveyBaseline(system);
     // Publish before entering the engine. There is no control mutex around submission.
@@ -1875,7 +1883,8 @@ void Control::Step(Empire& empire, Track& track) {
         if (!f.orders_readable) return defer(probe, "native_submission_unconfirmed");
         std::vector<Id> verified;
         const auto retargeted = [&](const space::OrderSnapshot& item) {
-            return probe.retargetable_move == item.id && item.active && item.move && item.target_system_id == probe.target;
+            return probe.retargetable_move == item.id && item.active && item.move && item.target_system_id == probe.target &&
+                item.point==probe.point;
         };
         for (const auto& item : f.orders) {
             if(probe.build_outpost&&!probe.mega.empty()){
@@ -1886,7 +1895,7 @@ void Control::Step(Empire& empire, Track& track) {
 #endif
                 continue;
             }
-            if (item.target_system_id == probe.target && (!probe.mega.empty() ? item.mega_type && item.target_planet_id==probe.planet&&engine::DefinitionKey(item.mega_type)==probe.mega : probe.colonize ? item.colonize && item.target_planet_id==probe.planet : probe.build_outpost ? item.outpost : probe.survey ? probe.OwnsScan(item) : item.move)
+            if (item.target_system_id == probe.target && (!probe.mega.empty() ? item.mega_type && item.target_planet_id==probe.planet&&engine::DefinitionKey(item.mega_type)==probe.mega : probe.colonize ? item.colonize && item.target_planet_id==probe.planet : probe.build_outpost ? item.outpost : probe.survey ? probe.OwnsScan(item) : item.move && item.point==probe.point)
                 && (retargeted(item) || std::ranges::find(probe.preceding_ids, item.id) == probe.preceding_ids.end()))
                 verified.push_back(item.id);
         }
@@ -1915,7 +1924,7 @@ void Control::Step(Empire& empire, Track& track) {
                (probe.append&&!std::equal(probe.preceding_ids.begin(),probe.preceding_ids.end(),f.orders.begin(),
                     [](Id id,const auto& order){return id==order.id;})))return defer(probe,"native_move_queue_unconfirmed");
 #ifdef M56_PRODUCTION
-            probe.move_watch=fleet_move::Bind(scope_.base,probe.country,probe.fleet,probe.target,verified.front());
+            probe.move_watch=fleet_move::Bind(scope_.base,probe.country,probe.fleet,probe.target,verified.front(),probe.point);
 #endif
         }
         if (probe.replace) {
@@ -1952,7 +1961,9 @@ void Control::Step(Empire& empire, Track& track) {
             order.landing_identity_conflict=true;
             return change(order,"outcome_unknown","native_order_identity_conflict");
         }
-        if (item.target_system_id != invalid && item.target_system_id != order.target) {
+        if ((item.target_system_id != invalid && item.target_system_id != order.target) ||
+            (!order.survey && !order.build_outpost && !order.colonize && order.mega.empty() &&
+                (!item.move || item.point != order.point))) {
             if (f.in_ftl || !f.spatial_readable) return defer(order);
             return Finish(empire, track, "interrupted", "native_queue_changed");
         }

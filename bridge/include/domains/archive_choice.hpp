@@ -10,6 +10,8 @@ using engine::Pointer;
 using engine::InvalidId;
 namespace site=sdk::cmd::set_site_event_expired_command;
 namespace operation=sdk::cmd::set_operation_event_expired_command;
+namespace rift=sdk::cmd::set_astral_rift_event_effects_command;
+static_assert(rift::astral_rift==0x20&&rift::event==0x28&&rift::kSize==0x48);
 namespace choose=sdk::cmd::select_event_option;
 namespace openEvent=sdk::ent::COpenPlayerEvent;
 static_assert(site::event_effects==0x40&&site::kSize==0x60&&operation::event_effects==0x38&&operation::kSize==0x60);
@@ -33,6 +35,16 @@ struct ChoiceCommand {
     bool FillArchive(Id ref,Ptr handle,const char* text,std::size_t size,Id country=InvalidId) const noexcept {
         __try {
             if(!handle||ref==InvalidId||!text||size>4096)return false;
+            // 128139A..12813DC uses a byte vector with no trailing NUL.
+            // The append helper reserves and owns the vector's storage.
+            if(table==rift::kVtableRva){
+                if(country!=InvalidId||Pointer(value+0x30)!=image+0x24E8CA0||Pointer(value+0x38)||Pointer(value+0x40))return false;
+                *reinterpret_cast<Id*>(value+rift::astral_rift)=ref;
+                *reinterpret_cast<Ptr*>(value+rift::event)=handle;
+                reinterpret_cast<void(*)(Ptr,const char*,Id)>(image+0x1D0F0A0)(value+0x30,text,static_cast<Id>(size));
+                Id stored{};
+                return engine::Read(value+0x44,stored)&&stored==size;
+            }
             const bool spy=table==operation::kVtableRva;
             if(spy) {
                 if(country==InvalidId)return false;

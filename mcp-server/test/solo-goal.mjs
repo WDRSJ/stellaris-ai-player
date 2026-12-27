@@ -95,7 +95,9 @@ function harness(mode){
    registerTools({registerTool:(name,cfg,fn)=>tools.set(name,{cfg,fn})},{request,continuity:ledger},{toolMode:mode,logEnabled:false},lite);
    state.call=async(name,args={})=>{
      const {cfg,fn}=tools.get("ai_player_"+name);
-     const r=await fn(cfg.inputSchema.parse(args),{signal});return r.structuredContent;
+     const r=await fn(cfg.inputSchema.parse(args),{signal});
+     state.lastText=r.content[0]?.text;
+     return r.structuredContent;
    };
  }
  state.restart=()=>{state.lite.close();connect();};
@@ -417,6 +419,65 @@ for(const mode of ["compact","full"]){
    assert.equal((await again()).results[0].reset,"baseline_unavailable");
    assert.ok(!h.writes.some(([m])=>m==="set_research"));
  });
+ test(mode+" oversized batch retains the exact sampled page, transport and clocks through a compressed continuation",async()=>{
+   const h=harness(mode);await h.start();
+   const report="矿物⚙️".repeat(3500),filters={method:"get_fleets",params:{limit:1,offset:8}};
+   let reads=0,generation="1";
+   h.intercept=m=>{
+     if(m==="get_status")return session({session_generation:generation});
+     if(m==="get_fleets"){
+       ++reads;
+       return {...session({fleets:[{fleet_id:0,description:reads===1?report:"fresh"}],
+         offset:8,next_offset:9,total_count:90}),game_date:"2200.01.02"};
+     }
+   };
+   const call=args=>h.call("execute_batch",args);
+   const req={...scope,view:"records",track:true,queries:[filters,{method:"get_identity"}]};
+   let page=await call(req),text="",seen=0,token;
+   const cursor=page.next_batch;
+   assert.ok(cursor?.batch_cursor);
+   assert.ok(h.lastText.slice(0,260).includes(cursor.batch_cursor));
+   for(let i=0;i<10;++i){
+     const row=page.results[0];
+     assert.equal(page.status,"ok");
+     assert.ok(Buffer.byteLength(h.lastText)<=READ_BUDGET);
+     assert.equal(h.lastText.split("\n").every(line=>Array.isArray(JSON.parse(line))),true);
+     if(!row.fragmented)break;
+     assert.equal(row.index,0);assert.equal(row.game_date,"2200.01.02");
+     assert.equal(row.fragment_offset,seen);
+     for(const f of row.fragments){
+       seen++;
+       if(f.path.join(".")==="fleets.0.description"){
+         assert.equal(f.offset,text.length);
+         text+=f.text;
+       }
+     }
+     if(row.detail_complete){token=page.view_token;assert.equal(page.next_index,1);}
+     else {assert.equal(page.view_token,undefined);assert.equal(page.next_index,0);}
+     page=await call(page.next_batch);
+   }
+   assert.equal(text,report);assert.equal(reads,1);assert.ok(token);
+   assert.equal(page.results[0].method,"get_identity");
+   assert.equal(page.first_game_date,"2200.01.02");assert.equal(page.mixed_dates,true);
+   assert.equal(page.mixed_revisions,false);
+   const fresh=await call({...scope,refresh_view:token,read_index:0});
+   assert.equal(fresh.results[0].data.fleets[0].description,"fresh");assert.equal(reads,2);
+   generation="2";
+   assert.equal((await call(cursor)).data.reason,"batch_cursor_expired_or_scope_changed");
+   assert.equal(reads,2);
+   reads=0;generation="1";
+   const direct={...scope,view:"decision",...filters.params};
+   const large=mode==="compact"?await h.call("fleet",{...direct,op:"list"}):await h.call("get_fleets",direct);
+   assert.ok(large.data.response_incomplete&&large.data.next_batch?.batch_cursor);
+   const again=await call(large.data.next_batch);
+   assert.ok(again.results[0].fragmented);assert.equal(reads,1);
+   assert.equal(again.results[0].fragments[0].path.length>0,true);
+   h.lite.resetReadScope();
+   assert.equal((await call(again.next_batch)).data.reason,"batch_cursor_expired_or_scope_changed");
+   h.intercept=m=>m==="get_status"?session({samples:{get_wars:{status:"ok",revision:6,game_date:"2200.01.02"}}}):undefined;
+   const nested=await call({...scope,view:"decision",queries:[{method:"get_status"}]});
+   assert.ok(nested.mixed_revisions&&nested.mixed_dates);
+ });
  test(mode+" resume keeps its original ID list but always reads fresh receipts, also inside a read batch",async()=>{
    const h=harness(mode);await h.start();
    const ids=Array.from({length:10},(_,n)=>"paid-"+n);
@@ -676,16 +737,27 @@ for(const mode of ["compact","full"]){
      assert.equal((await h.call("set_domain_control",input)).status,"ok");
      assert.deepEqual(h.writes.at(-1),["set_domain_control",action,extra]);
    }
+   for(const [id,automation_keys] of [["defaults",["action","action/subkey"]],["restore",[]]]){
+     const extra={action:"set_fleet_automation",automation_group:0,automation_keys,commit:true};
+     assert.equal((await h.call("set_domain_control",{...scope,...extra,operation_id:id})).status,"ok");
+     assert.deepEqual(h.writes.at(-1),["set_domain_control",id,extra]);
+   }
    for(const action of ["auto_survey","research_anomaly"]){
      const extra={action,fleet_id:0,commit:true,...(action==="auto_survey"?{}:{planet_id:0})};
      const input={...scope,...extra,operation_id:action,...(mode==="compact"?{op:"survey"}:{})};
      const name=mode==="compact"?"navigate":"order_survey";
      const queue=await h.call(name,{...input,operation_id:action+"-append",append_queue:true});
-      if(action==="auto_survey")assert.equal(queue.status,"invalid_request");
-      else{
-        assert.equal(queue.status,"ok");
-        assert.deepEqual(h.writes.at(-1),["order_survey",action+"-append",{...extra,append_queue:true}]);
-      }
+      assert.equal(queue.status,"ok");
+      assert.deepEqual(h.writes.at(-1),["order_survey",action+"-append",{...extra,append_queue:true}]);
+      if(action==="auto_survey"){
+        assert.equal((await h.call(name,{...input,operation_id:"options",replace_current:true,
+          automation_options:["observation_posts","mining_stations"]})).status,"ok");
+        assert.deepEqual(h.writes.at(-1),["order_survey","options",{...extra,replace_current:true,
+          automation_options:["mining_stations","observation_posts"]}]);
+        assert.equal((await h.call(name,{...input,operation_id:"classic",automation_options:["survey"]})).status,"ok");
+        assert.deepEqual(h.writes.at(-1),["order_survey","classic",extra]);
+        assert.equal((await h.call(name,{...input,automation_options:["survey","survey"]})).status,"invalid_request");
+      }else assert.equal((await h.call(name,{...input,automation_options:["survey"]})).status,"invalid_request");
       assert.equal((await h.call(name,{...input,append_queue:true,replace_current:true})).status,"invalid_request");
      assert.equal((await h.call(name,{...input,target_system_id:3})).status,"invalid_request");
      assert.equal((await h.call(name,input)).status,"ok");assert.deepEqual(h.writes.at(-1),["order_survey",action,extra]);

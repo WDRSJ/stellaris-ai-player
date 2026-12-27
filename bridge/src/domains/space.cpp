@@ -1,7 +1,14 @@
 #include "domains/space.hpp"
+#include "domains/mega_settings.hpp"
 #include "domains/map_window.hpp"
 #include "domains/system_restrictions.hpp"
 #include "domains/empire_settings.hpp"
+#include "domains/extra_fleet.hpp"
+#include "domains/fleet_tasks.hpp"
+#include "domains/fleet_automation.hpp"
+#include "domains/fleet_defaults.hpp"
+#include "domains/bombardment.hpp"
+#include "domains/observation_mission.hpp"
 #include "domains/diplomacy_read.hpp"
 #include "domains/claims.hpp"
 #include "domains/navigation.hpp"
@@ -176,6 +183,8 @@ bool InspectOrder(Address base, Address order, bool active, OrderSnapshot& o) {
     o.active = active;
     o.survey = o.token == SurveyToken && vt == base + 0x25C6AA8;
     o.move = o.token == MoveToken && vt == base + 0x25B0D30;
+    if(o.token==0x4681&&vt==base+0x25C88A8&&!Read(order+CAutomateFleetOrder::settings_survey,o.automation))
+        return false;
     o.jump = o.token == JumpToken && vt == base + 0x25329D8;
     if(o.token==0x33a2&&vt==base+0x25ba8a0){
         std::uint16_t flags{};
@@ -184,7 +193,7 @@ bool InspectOrder(Address base, Address order, bool active, OrderSnapshot& o) {
         o.attack=flags==1;
         o.follow=flags==0;
     }
-    if (!action_orders::Inspect(base, order, o)) return false;
+    if (!action_orders::Inspect(base, order, o)||!fleet_tasks::Inspect(base,order,vt,o)) return false;
     if (o.survey || o.station) {
         Id kind{}, id{};
         if (!Read(order + 0x30, kind) || !Read(order + 0x34, id)) return false;
@@ -197,6 +206,7 @@ bool InspectOrder(Address base, Address order, bool active, OrderSnapshot& o) {
     } else if (o.move || o.jump) {
         Id target{};
         if (!Read(order + (o.move ? 0x50 : 0x28), target)) return false;
+        if (o.move && (!Read(order+0x38,o.point.x) || !Read(order+0x40,o.point.y))) return false;
         if (System(base, target)) o.target_system_id = target;
     }
     return true;
@@ -441,7 +451,7 @@ json Components(const ShipIdentity& ship) {
     return counts;
 }
 
-json FleetRow(Address base, const FleetSnapshot& f) {
+json FleetRow(Address base, const FleetSnapshot& f, bool detail) {
     const auto fleet = f.fleet;
     if (!fleet) return nullptr;
     const auto ships = Open(fleet + CFleet::ships);
@@ -458,12 +468,15 @@ json FleetRow(Address base, const FleetSnapshot& f) {
     std::string ship_size;
     for (Id i = 0; i < (std::min)(ships->count, MaxDetail); ++i) {
         Id id{};
-        if (!Read(ships->data + i * 4, id)) continue;
+        // Summary pages still need the lead hull for the localized description.
+        // Skip the per-ship defense, equipment and order trees they never emit.
+        if (!Read(ships->data + i * 4, id)||(!detail&&id!=f.ship_id)) continue;
         const auto ship = ResolveShip(base, f.fleet_id, id);
         if (!ship.ship) continue;
-        ids.push_back(id);
         const auto size = ShipSize(ship);
         if (id == f.ship_id) ship_size = size;
+        if (!detail)break;
+        ids.push_back(id);
         const auto candidate = Resolve(base, db::CLeader, rt::CLeader_id, ship.leader);
         Id owner{};
         const bool checked=!f.science || (id==f.ship_id && f.leader_readable && f.leader_id==ship.leader);
@@ -472,6 +485,9 @@ json FleetRow(Address base, const FleetSnapshot& f) {
             {"design_role", ship.design_object ? Text(engine::String(ship.design_object + CShipDesign::role)) : json(nullptr)},
             {"leader_id", leader ? Ref(ship.leader) : json(nullptr)},
             {"has_leader", leader ? json(true) : checked && ship.leader == InvalidId ? json(false) : json(nullptr)}});
+        Id pendingUpgrade{};
+        if(f.owned&&f.controlled&&Read(ship.ship+CShip::ship_design_implementation+0x534,pendingUpgrade))
+            details.back()["pending_upgrade_design_id"]=Ref(pendingUpgrade);
         if (military::IsMilitary(fleet)) {
             auto& entry=details.back();
             // DB58D5 and DB5CA9..DB5CF2 use a serializer subobject (+F8),
@@ -495,7 +511,7 @@ json FleetRow(Address base, const FleetSnapshot& f) {
             }
         }
     }
-    for (const auto& order : f.orders) {
+    if(detail)for (const auto& order : f.orders) {
         orders.push_back({{"id", Ref(order.id)}, {"active", order.active}, {"token", order.token},
             {"is_colonization",order.colonize},{"target_planet_id",Ref(order.target_planet_id)},
             {"is_outpost", order.outpost}, {"is_station", order.station},
@@ -508,12 +524,22 @@ json FleetRow(Address base, const FleetSnapshot& f) {
         }
         if(order.move){
             orders.back()["order_action"]="move";
+            order.point.describe(orders.back());
             orders.back()["native_order_id"]=Ref(order.id);
             if(f.owned&&f.controlled&&order.id!=InvalidId&&order.target_system_id!=InvalidId){
                 orders.back()["cancel_method"]="order_fleet_move";
                 orders.back()["cancel_arguments"]={{"action","cancel"},{"fleet_id",f.fleet_id},
                     {"native_order_id",order.id},{"commit",true}};
             }
+        }
+        if(order.task&&f.owned&&f.controlled)fleet_tasks::Describe(order,orders.back());
+        if(order.automation&&f.owned&&f.controlled)
+            orders.back().update({{"order_action","auto_survey"},{"native_order_id",order.id},
+                {"automation_options",fleet_automation::Options(order.automation)}});
+        if((order.task||order.automation)&&f.owned&&f.controlled&&order.id!=InvalidId){
+            orders.back()["cancel_method"]="order_fleet_move";
+            orders.back()["cancel_arguments"]={{"action","cancel"},{"fleet_id",f.fleet_id},
+                {"native_order_id",order.id},{"commit",true}};
         }
         if(order.landing){
             orders.back()["order_action"]="land_armies";
@@ -587,6 +613,26 @@ json FleetRow(Address base, const FleetSnapshot& f) {
             {"target_checked", false}}}, {"availability", f.controlled && f.readable && f.spatial_readable && f.orders_readable}};
     if (f.owned && f.controlled) {
         row["home_starbase_id"] = Ref(empire_settings::HomeStarbase(base, f.country_id, f.fleet_id, template_id));
+        extra_fleet::FleetOptions(base, f.country_id, f.fleet_id, row);
+        bombardment::Describe(base,f.country_id,f.fleet_id,row);
+        if(const auto weapon=fleet_tasks::PlanetKillerWeapon(base,fleet))
+            row["planet_killer_weapon"]=engine::DefinitionKey(weapon);
+        fleet_defaults::Describe(base,f.country,fleet,row);
+        std::uint8_t classId{};
+        if(Read(fleet+CFleet::ship_class,classId)&&classId==9)
+            observation_mission::Describe(base,f.country_id,f.fleet_id,row);
+        if (f.colonizer && f.colonizing_species_id != InvalidId && f.ship) {
+            const auto data = Pointer(f.ship + CShip::colonization_data);
+            if (data && Pointer(data) == base + action_orders::ColonizationDataTable) {
+                const auto def = Pointer(data + SColonizationData::designation);
+                const auto automatic = Pointer(base + sdk::glob::TPdxNullObject_CColonyType_pInstance);
+                std::uint8_t automation{};
+                if (def && automatic && Read(data + SColonizationData::automation, automation) && automation <= 1) {
+                    row["pending_designation_key"] = def == automatic ? json(nullptr) : Text(engine::DefinitionKey(def));
+                    row["pending_automation"] = automation != 0;
+                }
+            }
+        }
     }
     if (f.science) {
         row["leader_identity"]=f.identity_evidence;
@@ -962,12 +1008,13 @@ json SystemRow(GalaxyView& graph, const BodyContext& context, const SystemSnapsh
     const bool anomalies_ok = context.anomalies_readable && readable;
     json row{{"system_id", s.system_id}, {"name", name}, {"name_key", name_key},
         {"localized_name", Text(name)}, {"star_class", Text(key)},
-        {"owner_country_id", Ref(v.owner)}, {"intel", v.intel},
+        {"owner_country_id", Ref(v.owner)}, {"owned_by_empire", v.owner == s.country_id}, {"intel", v.intel},
         {"hyperlane_distance_to_owned", graph.owned_complete && graph.from_owned.contains(s.system_id)
             ? json(graph.from_owned.at(s.system_id)) : json(nullptr)},
         {"distance_from_capital", distance == graph.jumps.end() ? json(nullptr) : json(distance->second)},
         {"x", Fixed(system + CGalacticObject::coordinate + CCelestialCoordinate::x)},
         {"y", Fixed(system + CGalacticObject::coordinate + CCelestialCoordinate::y)},
+        {"local_radius_raw", Number<std::int64_t>(system + 0x1220)},
         {"hyperlane_neighbors", edges_ok ? std::move(links) : json(nullptr)},
         {"hyperlanes", edges_ok ? std::move(lanes) : json(nullptr)},
         {"survey_status", status}, {"surveyed", readable ? json(s.surveyed) : !explored ? json(false) : json(nullptr)},
@@ -985,6 +1032,9 @@ json SystemRow(GalaxyView& graph, const BodyContext& context, const SystemSnapsh
         {"effective_modifiers", readable ? TimedEffects(graph.base, system + 0x730) : json(nullptr)},
         {"requirements", {{"known", true}, {"explored", explored}}}};
     if (!readable) row["unavailable_reason"] = explored ? "survey_readback_unavailable" : "insufficient_intel";
+    if(readable&&row.at("astral_rifts").is_array()&&!row.at("astral_rifts").empty())
+        row["has_astral_rift"]=true;
+    if(const auto storm=VisibleStorm(graph.base,s.country_id,s.system_id);storm!=InvalidId)row["storm_id"]=storm;
     engine::Describe(graph.base, key, row);
     return row;
 }
@@ -1207,6 +1257,7 @@ json OwnedMegastructures(Address base, Id country_id, Id offset, Id limit) {
             {"x", Fixed(coordinate + CCelestialCoordinate::x)}, {"y", Fixed(coordinate + CCelestialCoordinate::y)},
             {"in_ftl", nullptr}, {"is_moving", nullptr}, {"movement_unavailable_reason", "no_native_fleet_motion_state"},
             {"spatial_readback", origin == InvalidId ? "awaiting_spatial_readback" : "available"}};
+        mega_settings::Describe(base,object,row);
         engine::Describe(base, key, row);
         rows.push_back(std::move(row));
     }
@@ -1370,7 +1421,7 @@ json QueryFleets(Address base, Id country_id, std::string_view role, Id offset, 
         if (!role.empty()&&!byClass && f.role!=role) continue;
         ++count;
         if (!materialize) continue;
-        auto row=FleetRow(base,f);
+        auto row=FleetRow(base,f,detail);
         if (!row.is_object()) row={{"fleet_id",id},{"availability",false},{"unavailable_reason","fleet_readback_unavailable"}};
         if (!detail) {
             for (auto k:{"ships","ship_ids","equipment_by_design","native_orders"}) row.erase(k);
@@ -1408,6 +1459,8 @@ Id VisibleBodySystem(Address base,Id country,Id planet){
     const auto ids=SpecialBodies(base,country,system,planet);
     return ids&&ids->size()==1&&ids->front()==planet?system:InvalidId;
 }
+
+#include "science_tasks.inc"
 
 std::optional<std::vector<VisibleDistance>> SpecialSystems(Address base,Id country,Id origin,Id only) {
     const auto actor=Country(base,country);

@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stellaris AI Player 1.8.0 ｜ 中文玩家手册</title>
+<title>Stellaris AI Player 1.9.0 ｜ 中文玩家手册</title>
 <style>
 @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;background:#dde7e8;color:#17364b;font:11pt/1.7 "Microsoft YaHei","Microsoft YaHei UI",sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 section{position:relative;width:210mm;height:296.7mm;background:white;margin:auto;break-before:page;padding:0 18mm}section:first-child{break-before:auto}
@@ -14,7 +14,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 @media screen and (max-width:820px){section{width:auto;height:auto;padding:0 6vw 7vw;margin:0 auto 2vw}header{margin:0 -6vw 6vw;padding:8vw 6vw}h1{font-size:21pt}footer{position:static;margin-top:8vw}.row{grid-template-columns:1fr;gap:1mm}}
 </style>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>第一次让 AI 加入战局</h1>中文玩家手册　｜　Windows x64　·　Stellaris 4.6.2</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>第一次让 AI 加入战局</h1>中文玩家手册　｜　Windows x64　·　Stellaris 4.6.2</header>
 <p>模型可以经营一个独立 AI 帝国。你选择交给它哪个帝国、开放哪些操作以及何时交还。先用存档副本熟悉操作，已有插件的玩家先看第 5 页。</p>
 <h2>谁需要连接模型？</h2>
 <div class="row"><b>单人玩家</b><div>安装插件，连接 DeepSeek Harness（DSH）或其他支持本地 MCP 和工具调用的客户端。选好自己的帝国，另留一个独立 AI 帝国。</div></div>
@@ -30,7 +30,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 <p><small>本版保留并开放私人联机功能。房主与同伴应使用同一构建，只有房主需要连接模型。<br>本版未进行真实双机实测。</small></p>
 <footer>WDRSJ　 /　 Stellaris AI Player　 ·　 中文玩家手册<b>01　/　05</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>把模型接到游戏里</h1>单人玩家和房主操作　｜　任选一种连接方式</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>把模型接到游戏里</h1>单人玩家和房主操作　｜　任选一种连接方式</header>
 <p>MCP 是模型客户端调用插件的接口。客户端负责启动插件自带的 Node.js。请选择支持工具调用的模型。游戏信息会随请求交给所选服务，费用按服务商规则计算。</p>
 <h2>方式 A　使用 DeepSeek Harness</h2>
 <ol>
@@ -47,11 +47,11 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 <p><small>无需填写网址或开放端口。可复制的 JSON 示例见 MCP-Quickstart.md。</small></p>
 <footer>连接　 /　 本地 MCP<b>02　/　05</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>选国，授权，持续经营</h1>以下两段可以复制　｜　先确认目标，再开放权限</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>选国，授权，持续经营</h1>以下两段可以复制　｜　先确认目标，再开放权限</header>
 <h2>01　确认模型读到了本局</h2>
 <p>进局后，在已启用服务的 DSH 标准会话中发送下文。联机等双方都选好帝国。</p>
 <aside>只用 stellaris-ai-player 的 MCP 查本局构建号、日期、模式、当前授权和可选独立 AI 帝国的名称与编号。联机时也查双方配对。只读，不接管。</aside>
-<p>1.8.0 的构建号为 <code>M5.6-p0-20261226.4</code>。核对日期、模式和帝国名单。只有工具名时，先看第 4 页。配对成功不会自动接管。</p>
+<p>1.9.0 的构建号为 <code>M5.6-p0-20261227.3</code>。核对日期、模式和帝国名单。只有工具名时，先看第 4 页。配对成功不会自动接管。</p>
 <h2>02　指定唯一的独立 AI 帝国</h2>
 <p>把“帝国全名”换成名单里的目标。遇到重名先核对首都等可见信息。下文授予本局可用的全部经营权，含外交和战争。要限权时请先写清范围。</p>
 <aside>/goal 仅在本局全权接管独立 AI 帝国「帝国全名」，按可见局势自主决策，直到我叫停。联机用双方共同支持的权限。保护真人帝国。跟进原单，结果不明不重发。无事待决时等待相关变化。换局停止。</aside>
@@ -61,7 +61,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 <p>模型按局势自主决策。没有待办时，可以等待相关事件、订单或条件变化。策略和长期记忆由 DSH 按现有设置管理。插件提供实时信息和操作回执。</p>
 <footer>经营　 /　 DSH 目标<b>03　/　05</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>交还控制与处理掉线</h1>停止经营后　｜　先确认交还，再退出游戏</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>交还控制与处理掉线</h1>停止经营后　｜　先确认交还，再退出游戏</header>
 <h2>仍能联系模型时</h2>
 <aside>立即停止新增操作，保留已付款项目，将当前目标交还原生 AI。核实交还，报告未决订单，结束本目标。联机须确认双方都已交还。</aside>
 <p>无需等所有业务完成。保持游戏运行，联机双方保持在线，按需低速走时。暂停目标、关闭聊天和掉线都不能证明交还。</p>
@@ -79,7 +79,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 <div class="row"><b>订单不明或失步</b><div>原号查单，避免重复扣费。失步时停止新增订单，双方分别留存首次异常的游戏日期、单号和日志。</div></div>
 <footer>交还　 /　 保留原单号<b>04　/　05</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>升级、回退与移除</h1>安装器操作　｜　先留好旧安装包和存档副本</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>升级、回退与移除</h1>安装器操作　｜　先留好旧安装包和存档副本</header>
 <p>确认已交还。退出游戏，关闭插件的 MCP 连接和 Exchange。按 DSH 现有功能单独备份所需记忆。插件备份包含配置与操作记录，无法代替存档和 DSH 记忆备份。</p>
 <h2>升级已安装的统一版</h2>
 <ol>
@@ -88,7 +88,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 </ol>
 <h2>安装中断或想换回旧版</h2>
 <p>在安装器所在文件夹打开 PowerShell，先复制这一行查看安装位置和版本。</p>
-<aside><code>.\Stellaris-AI-Player-v1.8.0-Stellaris-4.6.2-Setup.exe --check</code></aside>
+<aside><code>.\Stellaris-AI-Player-v1.9.0-Stellaris-4.6.2-Setup.exe --check</code></aside>
 <p>按需要将末尾的 <code>--check</code> 替换为下方参数，一次执行一项。</p>
 <div class="row"><b>安装中断</b><div><code>--recover</code> 核对中断的安装，之后再执行 <code>--check</code>。仍有错误时保留原目录和报错。</div></div>
 <div class="row"><b>查找备份</b><div><code>--list-backups</code> 列出备份。按构建号找目标版本。</div></div>

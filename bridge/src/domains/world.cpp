@@ -1395,6 +1395,33 @@ json projects::TimedAlert(Ptr image,Ptr actor,Id country,Ptr instance,Id project
     if(detail.at("project_description_available")==true)detail["localized_description"]=std::move(row.at("description"));
     return detail;
 }
+// 78B588 validates the project in CTechnologyStatus, 78B423 removes its
+// queue item. Confirm removal separately from the fate of the project.
+std::optional<bool> projects::ResearchQueued(Ptr base,Id c,Id id,Ptr& instance,std::string& key) {
+    const auto actor=engine::Resolve(base,sdk::db::CCountry,sdk::rt::CCountry_id,c);
+    if(!ProjectProfile(base)||!authority::Actor(base,c,actor))return {};
+    if(instance){
+        for(unsigned i=0;i<ProjectAreas.size();++i){
+            const auto q=ProjectQueue(base,actor,c,id,i);
+            if(!q.is_object())return {};
+            if(q.value("native_research_queued",false))return true;
+        }
+        const auto item=FindProject(actor,id);
+        if(!item||(*item&&*item!=instance))return {};
+        return false;
+    }
+    const auto found=FindProject(actor,id);
+    Id owner{},phase{};
+    ProjectNativeInfo mode;
+    if(!found||!*found||!Read(*found+0x18,owner)||owner!=c||!Read(*found+project::status,phase)||
+       phase!=1||!ReadProjectMode(base,*found,mode)||mode.needs_fleet||mode.area<0)return {};
+    const auto q=ProjectQueue(base,actor,c,id,mode.area);
+    if(!q.is_object()||!q.value("native_research_queued",false))return {};
+    instance=*found;
+    key=engine::DefinitionKey(Pointer(instance+project::special_project));
+    return key.empty()?std::nullopt:std::optional<bool>(true);
+}
+
 bool projects::ResearchProfile(Ptr base) noexcept {return ProjectProfile(base);}
 
 bool projects::CapturePairedResearch(Ptr base,Id countryId,const json& args,PairedResearch& state){

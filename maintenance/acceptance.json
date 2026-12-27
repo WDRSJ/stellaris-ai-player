@@ -64,7 +64,8 @@
       "expected": "Review and execute independent empire action discovery and appropriate candidate eligibility",
       "runner": "node",
       "tests": [
-        "upstream-180"
+        "upstream-180",
+        "war-fleet"
       ]
     },
     {
@@ -287,11 +288,12 @@
     {
       "id": "D1.upgrade",
       "entry": "m56/unified/InstallPlugin.cs",
-      "expected": "Retain local data through upgrade and rollback from 1.6.1 and 1.7.0",
+      "expected": "Retain local data through upgrade and rollback from 1.6.1, 1.7.0 and 1.8.0",
       "runner": "local",
       "tests": [
         "upgrade_161",
-        "upgrade_170"
+        "upgrade_170",
+        "upgrade_180"
       ]
     },
     {

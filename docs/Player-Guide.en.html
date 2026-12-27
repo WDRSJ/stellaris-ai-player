@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stellaris AI Player 1.8.0 | Player Guide</title>
+<title>Stellaris AI Player 1.9.0 | Player Guide</title>
 <style>
 @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;background:#dde7e8;color:#17364b;font:11.4pt/1.48 "Segoe UI",Arial,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 section{position:relative;width:210mm;height:296.7mm;background:white;margin:auto;break-before:page;padding:0 18mm}section:first-child{break-before:auto}
@@ -14,7 +14,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 @media screen and (max-width:820px){section{width:auto;height:auto;padding:0 6vw 7vw;margin:0 auto 2vw}header{margin:0 -6vw 6vw;padding:8vw 6vw}h1{font-size:21pt}footer{position:static;margin-top:8vw}.row{grid-template-columns:1fr;gap:1mm}}
 </style>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>Bring an AI into your game</h1>Player guide　 /　 Windows x64　 ·　 Stellaris 4.6.2</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>Bring an AI into your game</h1>Player guide　 /　 Windows x64　 ·　 Stellaris 4.6.2</header>
 <p>Choose an independent AI empire, decide what the model may do and hand back control whenever you want. Start with a copy of a save. If you already have the plugin, see page 5 before upgrading.</p>
 <h2>Who connects a model?</h2>
 <div class="row"><b>Single-player</b><div>Install the plugin and connect DeepSeek Harness (DSH) or another client with local MCP and tool support. Leave an independent AI empire available.</div></div>
@@ -30,7 +30,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 <p><small>Private multiplayer is available. Both players need the same build. Only the host connects a model. This version has not been tested on two physical PCs.</small></p>
 <footer>WDRSJ　 /　 Stellaris AI Player　 ·　 Player guide<b>01　/　05</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>Connect your model</h1>Single-player or host　 /　 Choose one method</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>Connect your model</h1>Single-player or host　 /　 Choose one method</header>
 <p>MCP lets the client call the plugin. The client starts the bundled Node.js runtime. Choose a model that supports tool calls. Game data goes to your chosen service. Provider charges may apply.</p>
 <h2>Option A　DeepSeek Harness</h2>
 <ol>
@@ -47,11 +47,11 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 <p><small>No server URL or open port is required. See MCP-Quickstart-EN.md for sample JSON.</small></p>
 <footer>Connection　 /　 Local MCP<b>02　/　05</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>Choose an empire</h1>Copy the prompts　 /　 Verify the game before granting control</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>Choose an empire</h1>Copy the prompts　 /　 Verify the game before granting control</header>
 <h2>01　Check the game</h2>
 <p>Enter the game. In multiplayer, wait for both players to select their empires. Open a standard chat with this service enabled.</p>
 <aside>Use only the stellaris-ai-player MCP. Show the build, date, mode, current permissions and the names and IDs of eligible independent AI empires. Check pairing in multiplayer. Read only. Do not take control.</aside>
-<p>The build for version 1.8.0 is <code>M5.6-p0-20261226.4</code>. Check the date, mode and names. If you see only tool names, go to page 4. Pairing grants no control.</p>
+<p>The build for version 1.9.0 is <code>M5.6-p0-20261227.3</code>. Check the date, mode and names. If you see only tool names, go to page 4. Pairing grants no control.</p>
 <h2>02　Authorize one independent AI empire</h2>
 <p>Replace EMPIRE NAME with one unique name. For duplicates, check the capital or another visible detail. This grants all available actions including diplomacy and war. State any limits before authorizing.</p>
 <aside>/goal In this game only, take full control of the independent AI empire “EMPIRE NAME” until I stop you. Decide from visible conditions. In multiplayer use all jointly supported permissions. Leave human empires alone. Track original orders and never resend uncertain ones. Wait for relevant changes when idle. Stop on a game change.</aside>
@@ -61,7 +61,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 <p>The model decides from visible conditions. When idle it can wait for relevant events, order updates or condition changes. DSH handles strategy and long-term memory under your existing settings. The plugin supplies live data and receipts.</p>
 <footer>Live play　 /　 DSH goals<b>03　/　05</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>Hand back control</h1>Before exiting　 /　 Check who has control</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>Hand back control</h1>Before exiting　 /　 Check who has control</header>
 <h2>When the model is reachable</h2>
 <aside>Stop new actions now. Preserve paid projects. Return this empire to the game AI. Verify release on both sides in multiplayer. Report release status and pending orders, then end this goal.</aside>
 <p>Keep both players online. Let time advance if needed. Pausing the goal, closing a chat or losing connection cannot confirm handback.</p>
@@ -79,7 +79,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 <div class="row"><b>Unclear order or desync</b><div>Check the original ID. On desync stop new orders. Both players should retain the first incident date, IDs and logs.</div></div>
 <footer>Handback　 /　 Keep original order IDs<b>04　/　05</b></footer></section>
 <section>
-<header><b>STELLARIS AI PLAYER　 /　 1.8.0</b><h1>Upgrade or remove</h1>Keep your old installer and a copy of your save</header>
+<header><b>STELLARIS AI PLAYER　 /　 1.9.0</b><h1>Upgrade or remove</h1>Keep your old installer and a copy of your save</header>
 <p>Confirm handback first. Exit the game, close this MCP connection and stop Exchange. Back up any DSH memory separately using your client's available options. Plugin backups cover settings and operational records. Keep game saves separately.</p>
 <h2>Upgrade a unified installation</h2>
 <ol>
@@ -88,7 +88,7 @@ aside,p,li,.row div{text-wrap:pretty}small{overflow-wrap:anywhere}
 </ol>
 <h2>Recover an interrupted installation or roll back</h2>
 <p>Open PowerShell in the installer folder. Run this command to see the installed location and version.</p>
-<aside><code>.\Stellaris-AI-Player-v1.8.0-Stellaris-4.6.2-Setup.exe --check</code></aside>
+<aside><code>.\Stellaris-AI-Player-v1.9.0-Stellaris-4.6.2-Setup.exe --check</code></aside>
 <p>Replace <code>--check</code> with one of the following options as needed.</p>
 <div class="row"><b>Interrupted install</b><div>Use <code>--recover</code>, then run <code>--check</code> again. If errors persist, keep the original folder and the error message.</div></div>
 <div class="row"><b>List backups</b><div>Use <code>--list-backups</code> and find the build you want.</div></div>

@@ -1,7 +1,35 @@
 {
   "base": "1.6.1",
-  "target": "1.8.0",
+  "target": "1.9.0",
   "changes": [
+    [
+      "新增联合宣战邀请、舰队轰炸姿态与巨像武器目标查询。由游戏检查具体目标和条件。",
+      "Adds joint war invitations, bombardment stances and target selection for equipped planet killers. The game checks each target and its conditions."
+    ],
+    [
+      "联合宣战分别报告投票、开战和可见参战名单。部分受邀国未参战时仍可看到已经爆发的战争。修正代理战争目标误列和本地化名称缺失。",
+      "Joint declarations report votes, war onset and visible participants separately. A missing invitee no longer hides an active war. Fixes proxy-only goals in ordinary declarations and missing localized war labels."
+    ],
+    [
+      "有多个追问但只有一个收尾选项的事件可继续对话。精简菜单保留追问、原生提示及战争双方信息。联机中直接由游戏结算且没有同步待办的事件仍由游戏处理。",
+      "Events with questions and a single closing option can stay open for follow-ups. Compact menus retain choice type, native hints and both sides of a war. In multiplayer the game still handles events that resolve without a synchronized prompt."
+    ],
+    [
+      "扩展星界裂隙、宇宙风暴、引力陷阱、活体陈列馆、天幕召唤与危机进度。哪些操作实际可用取决于 DLC、帝国与当前局势。",
+      "Expands astral rifts, cosmic storms, gravity snares, vivarium management, Shroud callings and crisis progress. Available actions depend on DLC, empire and current game state."
+    ],
+    [
+      "可以按舰船编号查询当前归属。舰队重组分开报告原船、新增船和未定位的船。按需把精简操作菜单与当前游戏和模组定义一起读取。",
+      "Look up ships by ID. Regrouping distinguishes original, additional and unlocated ships. Request compact menus with matching game and mod definitions in one read."
+    ],
+    [
+      "增加星区调整、内政与派系、舰队模板、坐标移动、自动化偏好、观测站任务及档案馆操作。候选受帝国、原生条件和 DLC 影响。物种命名通过有权限的模板操作处理。",
+      "Adds sector changes, domestic and faction actions, fleet templates, point movement, automation preferences, observation missions and archive actions. Availability depends on the empire, native rules and DLC. Name species through eligible template operations."
+    ],
+    [
+      "精简舰队列表，保留原单、新建模板编号和任务取消证据。单人限日走时在接近目标时暂时降速，回报实际日期与超出天数。联机修复延迟回执、断线后订单核对与交还。",
+      "Reduces fleet summary work and retains original order IDs, new template IDs and cancellation evidence. Bounded single-player runs slow on approach and report actual dates and overshoot. Fixes delayed multiplayer receipts, reconciliation and handback."
+    ],
     [
       "可在一次查询中组合多个领域，按需返回决策摘要、指定字段或相对上次读取的变化。保留原有完整读取。",
       "Combine reads across domains and request decision summaries, groups of fields or changes since a previous read. Full reads remain available."
@@ -51,12 +79,8 @@
       "Fix multiplayer grant intersection, stale order isolation, reinforcement accounting and handback. Use Host-Control.cmd to check and release control without a model."
     ],
     [
-      "长期记忆交给客户端管理，无需迁移数据库。私人联机开放，双方须使用同一构建，只有房主需要连接模型。本版未做真实双机测试。",
-      "The harness manages long-term memory. No database migration is required. Private multiplayer remains enabled. Match builds on both PCs. Only the host needs a model. This version was not tested on two real PCs."
-    ],
-    [
-      "1.8.0 是原维护者计划发布的最后一个功能版本。欢迎依照许可继续维护或分叉。未承诺未来游戏版本适配。",
-      "1.8.0 is the original maintainer’s last planned feature release. Community maintenance and forks are welcome under the license. Compatibility with future game versions is not promised."
+      "私人联机双方使用同一构建，只有房主需连接模型。长期记忆由客户端管理。本版未运行真实 DSH 持续经营和双机 Steam 实测。不能保证所有 DLC、MOD 事件均可操作或联机无失步。",
+      "Private multiplayer remains enabled. Only the host needs a model. Match builds on both PCs. The client manages memory. This build has no live DSH campaign or two-PC Steam test. Coverage of DLC and mod events varies. Multiplayer desyncs remain possible."
     ]
   ]
 }

@@ -151,6 +151,7 @@ void projectNavy(const Record& r,J& op,const J& value,bool agreed){
             for(auto k:{"upgrade_targets_readable","native_order_present","native_order_active","upgrade_order_observed",
                 "upgrade_hulls","upgrade_hulls_truncated","upgrade_hull_count","matched_upgrade_hulls",
                 "verified_refit_count","witnessed_upgrade_queue_items","skipped_hull_count","unchanged_skipped_hulls",
+                "original_ships_at_primary","original_ships_unlocated",
                 "changed_design_count","changed_stage_count","upgrade_target_source","remaining_queue_items"})
                 if(value.contains(k))op[k]=value.at(k);
         }
@@ -170,6 +171,7 @@ void projectNavy(const Record& r,J& op,const J& value,bool agreed){
             "items_with_repeated_attachment_increments","items_changed_during_payment","items_retargeted_before_attachment",
             "template_drift_observed","template_drift_scope","template_drift_truncated","reinforcements_joined",
             "queued_reinforcements_remaining","reinforcement_deliveries_witnessed","delivery_confirmed",
+            "factory_ship_ids","factory_ship_ids_truncated","currently_verified_ship_count",
             "reinforcement_common_fleet_id","reinforcement_common_original_hulls","reinforcement_original_hull_count",
             "reinforcements_with_original_hulls","reinforcements_in_other_fleets",
             "reinforcement_unwitnessed_retired_items","reinforcement_deliveries","delivery_samples_truncated"})

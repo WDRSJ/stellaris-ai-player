@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sdk/access.hpp"
+#include "domains/move_point.hpp"
 
 #include <nlohmann/json.hpp>
 #include <cstdint>
@@ -83,6 +84,11 @@ struct OrderSnapshot {
     std::uint8_t station_class{};
     bool landing{};
     Id landing_colony_id{UINT32_MAX};
+    fleet_move::Point point;
+    const char* task{};
+    Id task_target{UINT32_MAX};
+    Id task_context{UINT32_MAX},snare_design{UINT32_MAX};
+    std::uint16_t automation{};
 };
 
 // Slot-9 readback of one native order. The caller owns the object lifetime.
@@ -134,6 +140,9 @@ using VisibleDistance=std::pair<Id,Id>; // jumps (InvalidId if unavailable), sys
 std::optional<std::vector<VisibleDistance>> SpecialSystems(Address base,Id country,Id origin,Id only);
 std::optional<std::vector<Id>> SpecialBodies(Address base,Id country,Id system,Id planet=UINT32_MAX);
 Id VisibleBodySystem(Address base,Id country,Id planet);
+Address VisibleRift(Address base,Id country,Id rift);
+Id VisibleStorm(Address base,Id country,Id system);
+nlohmann::json ScienceTasks(Address base,Id country,const nlohmann::json& params,Id hours);
 std::optional<std::vector<FleetSnapshot>> CivilianRegistry(Address base, Id country_id);
 // Unlike the best-effort browser, this check fails closed on any incomplete
 // colony fleet registry or command queue. Called before each explicit landing.

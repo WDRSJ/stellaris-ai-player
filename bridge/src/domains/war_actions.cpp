@@ -1,4 +1,7 @@
 #include "core/p0_effects.hpp"
+#include "core/joint_declaration.hpp"
+#include "domains/joint_vote.hpp"
+#include <charconv>
 #include "domains/war_actions.hpp"
 #include "domains/diplomacy_read.hpp"
 #include "domains/diplomatic_terms.hpp"
@@ -8,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <set>
+#include <span>
 
 namespace ai_player::war_actions {
 namespace {
@@ -24,6 +28,47 @@ constexpr std::array<std::string_view,3> terms{"status_quo","surrender","demand_
 bool Calls(Address base,Address site,Address fn) noexcept {
     std::uint8_t op{}; std::int32_t rel{};
     return Read(base+site,op) && op==0xe8 && Read(base+site+1,rel) && site+5+rel==fn;
+}
+
+// 4.6.2 filters the goal picker separately from CDeclareWarAction::IsValid.
+// 124FB27..124FC16 uses mode 4 for a new declaration. For existing wars
+// 124FBCE derives the proxy bit from the instigator. The proxy editor
+// (12EBFF2..12EC003) passes mode 2 instead and must not use this filter.
+enum class GoalAccess { Allowed, ProxyOnly, Excluded, Unknown };
+GoalAccess PlayerGoal(Address b,Address goal,Address war=0) noexcept {
+    Id flags{},type{};
+    if(!b||!goal||!Calls(b,0x124FC16,0x917450)||Pointer(b+0x124FBEF)!=0x3850FF04CF83FE0BULL||
+       Pointer(b+0x9174E1)!=0xE8C10000059C868BULL||Pointer(b+0x9174E7)!=0x8B087401A807E8C1ULL||
+       Pointer(b+0x9174EE)!=0x1F7401A8E8D1C38BULL||Pointer(b+0x9174F6)!=0x7401A802E8C1C38BULL||
+       Pointer(b+0x9174FF)!=0x7401000005A0BE83ULL||
+       !Read(goal+0x59C,flags)||!Read(goal+0x5A0,type))return GoalAccess::Unknown;
+    if(flags&(1u<<7)){
+        if(!war)return GoalAccess::ProxyOnly;
+        if(!Calls(b,0x124FBCE,0x9EF930)||Pointer(b+0x9EF930)!=0x0128918B28EC8348ULL)return GoalAccess::Unknown;
+        __try {
+            if(!reinterpret_cast<bool(*)(Address)>(b+0x9EF930)(war))return GoalAccess::ProxyOnly;
+        }__except(EXCEPTION_EXECUTE_HANDLER){return GoalAccess::Unknown;}
+    }
+    return type==1?GoalAccess::Excluded:GoalAccess::Allowed;
+}
+const char* GoalReason(GoalAccess gate) noexcept {
+    return gate==GoalAccess::ProxyOnly?"proxy_wars_only":
+        gate==GoalAccess::Excluded?"excluded_by_war_goal_picker":"war_goal_picker_unavailable";
+}
+void GoalNames(Address b,Json& row) {
+    const auto resolve=[&](const char* field,const char* prefix,const char* name,const char* localization){
+        const auto& key=row.at(field).get_ref<const std::string&>();
+        auto label=key.starts_with(prefix)?key:prefix+key;
+        auto text=engine::Localize(b,label);
+        if(text.empty()&&label!=key){
+            auto direct=engine::Localize(b,key);
+            if(!direct.empty()){text=std::move(direct);label=key;}
+        }
+        row[localization]=std::move(label);
+        row[name]=text.empty()?Json(nullptr):Json(std::move(text));
+    };
+    resolve("war_goal","war_goal_","localized_name","localization_key");
+    resolve("casus_belli","casus_belli_","casus_belli_localized","casus_belli_localization_key");
 }
 
 struct Frame {
@@ -116,10 +161,11 @@ Address OwnWar(const Frame& f,Id id) {
 struct Selection {
     Address definition{},goal{},war_object{};
     Id war{InvalidId},status{InvalidId};
+    std::span<const Id> invited{};
     bool Valid(const Frame& f) const noexcept {
         if (!definition) return false;
         if (war==InvalidId) return goal && status==InvalidId && !war_object;
-        return !goal && status<terms.size() && war_object &&
+        return invited.empty() && !goal && status<terms.size() && war_object &&
             engine::Resolve(f.base,sdk::db::CWar,sdk::rt::CWar_id,war)==war_object &&
             Principals(war_object,f.country,f.target);
     }
@@ -148,6 +194,7 @@ Api Functions(Address b,bool peace) {
         reinterpret_cast<decltype(Api::by_token)>(b+actionByToken),
         reinterpret_cast<decltype(Api::bind_pair)>(b+bindPair)};
 }
+#include "war_actions_invites.inc"
 // The only writable objects here are factory-owned temporary command payloads.
 // The game populates actor and recipient. No CB is granted, even temporarily.
 bool Fill(const Frame& f,Address a,const Selection& s,const Api& api) noexcept {
@@ -164,8 +211,8 @@ bool Fill(const Frame& f,Address a,const Selection& s,const Api& api) noexcept {
         const std::array<Id,2> payload{s.war,s.status};
         std::memcpy(reinterpret_cast<void*>(a+0x60),payload.data(),sizeof(payload));
     } else {
-        // Construct the same two-party CWarGoal used in the selection UI.
-        // Leave war reference, optional extra attackers and instigator at native defaults.
+        // CWarGoal and the optional list of ordinary invitations are
+        // independent. Never fill an instigator or proxy-war goal here.
         Id count{},instigator{};
         if (!s.goal || Pointer(a+0x50)!=f.base+0x25922C8 ||
             !Read(a+0x84,count) || count || !Read(a+0x88,instigator) || instigator!=InvalidId) return false;
@@ -173,6 +220,7 @@ bool Fill(const Frame& f,Address a,const Selection& s,const Api& api) noexcept {
         auto temp=reinterpret_cast<Address>(storage);
         if (api.init_goal(temp,s.goal)!=temp || Pointer(temp)!=f.base+0x25922C8 ||
             api.assign_goal(a+0x50,temp)!=a+0x50 || Pointer(a+0x58)!=s.goal) return false;
+        if(!s.invited.empty()&&!invite::Fill(f.base,a,s.invited))return false;
     }
     return true;
 }
@@ -183,7 +231,8 @@ bool Matches(const Frame& f,const Selection& s,Address command,Address a) noexce
         Pointer(a)!=f.base+(peace?peaceTable:declareTable) || Pointer(a+0x40)!=s.definition ||
         !Read(a+0x20,actor) || actor!=f.country || !Read(a+0x24,recipient) || recipient!=f.target) return false;
     if (!peace) return Pointer(a+0x50)==f.base+0x25922C8 && Pointer(a+0x58)==s.goal &&
-        Read(a+0x84,count) && !count && Read(a+0x88,instigator) && instigator==InvalidId;
+        Read(a+0x84,count) && count==s.invited.size() && Read(a+0x88,instigator) && instigator==InvalidId &&
+        (!count||invite::Matches(f.base,a,s.invited));
     std::array<Id,4> payload{};
     return Pointer(a+0x50)==f.base+0x25AACC8 && Read(a+0x58,payload) &&
         payload==std::array<Id,4>{actor,recipient,s.war,s.status};
@@ -308,6 +357,129 @@ std::string PeaceTerms(Address b,Address action,Id viewer) {
 #include "war_actions_defender.inc"
 #include "war_actions_proxy.inc"
 
+bool DecodeInvited(Address b,Id country,Address action,Json& p) {
+    // Also validate ordinary declarations with no additional attackers.
+    if(!action||PlayerGoal(b,Pointer(action+0x58))!=GoalAccess::Allowed)return false;
+    Id count{};
+    if(!Read(action+0x84,count)||count>MaxInvited)return false;
+    if(!count)return true;
+    if(!invite::Profile(b))return false;
+    const auto data=Pointer(action+0x78);
+    std::vector<Id> ids(count);
+    if(!data||!engine::Copy(ids.data(),data,count*sizeof(Id))||!invite::Matches(b,action,ids))return false;
+    p["invited_attacker_ids"]=ids;
+    invite::Requested selection;
+    return selection.Parse(country,p.at("target_country_id").get<Id>(),p)&&
+        std::ranges::all_of(ids,[&](Id id){return diplomacy::Known(b,country,id);});
+}
+Json Invitations(Address b,Address state,Id c,Id target,Id offset,Id limit,const Json& p) {
+    const bool quote=p.contains("invited_attacker_ids");
+    Json page={{"query",quote?"war_invitation_quote":"war_invitation_candidates"},{"country_id",c},
+        {"target_country_id",target},{"war_goal",p.at("war_goal")},{"casus_belli",p.at("casus_belli")},
+        {"checks",Json::array()},{"options",Json::array()},{"next_offset",nullptr},{"offset",offset},
+        {"limit",limit},{"readback_complete",false},{"currently_available",nullptr},{"count_scope","checks"}};
+    const auto fail=[&](const char* why){
+        page["checks"].clear();page["options"].clear();page["reason"]=why;return page;
+    };
+    auto f=Context(b,state,c,target);
+    std::uint8_t mp{};
+    f.paired=Read(f.idler+sdk::rt::CGameIdler_is_multiplayer,mp)&&mp==1;
+    Definitions goals;
+    if(!limit||limit>32||!Available(b)||!invite::Profile(b)||!f.Safe()||
+       !goals.Open(b,sdk::glob::TGameDatabase_CWarGoalTypeDatabase_pInstance))return fail("war_invitation_profile_unavailable");
+    const auto goal=goals.Find(p.at("war_goal").get_ref<const std::string&>());
+    const auto type=ActionType(f,false);
+    if(!type||!goal||engine::DefinitionKey(Pointer(goal+0x80))!=p.at("casus_belli").get_ref<const std::string&>())
+        return fail("unknown_goal_or_casus_belli");
+    GoalNames(b,page);
+    if(const auto gate=PlayerGoal(b,goal);gate!=GoalAccess::Allowed){
+        if(gate!=GoalAccess::Unknown)page.update({{"readback_complete",true},{"currently_available",false},
+            {"can_submit",false},{"returned_count",0},{"total_count",0}});
+        return fail(GoalReason(gate));
+    }
+    const auto append=[&](Json row,bool allowed){
+        row.update({{"target_country_id",target},{"war_goal",p.at("war_goal")},{"casus_belli",p.at("casus_belli")},
+            {"native_valid",allowed},{"can_submit",quote&&allowed},{"availability_state",allowed?"available":"unavailable"}});
+        if(allowed)page["options"].push_back(row);
+        page["checks"].push_back(std::move(row));
+    };
+    Id total{};
+    if(quote){
+        invite::Requested selected;
+        if(offset||!selected.Parse(c,target,p))return fail("invalid_invited_attackers");
+        Json row={{"index",0},{"invited_attacker_ids",selected.ids}};
+        bool allowed=selected.Check(f,goal,&row);
+        if(allowed){
+            Selection s{type,goal};s.invited=selected.ids;
+            choice_message::Buffer why(b);
+            WarPreview preview{};
+            if(engine::semantic_detail::Profile(b))preview.reason=reinterpret_cast<Address>(&why.data);
+            const char* diagnostic{};
+            const auto verdict=Invoke(f,s,Functions(b,false),false,&diagnostic,nullptr,&preview);
+            if(verdict!=Result::Submitted&&verdict!=Result::Rejected)return fail("war_invitation_validation_unavailable");
+            allowed=verdict==Result::Submitted;
+            if(!allowed&&diagnostic)row["reason"]=diagnostic;
+            if(preview.explained&&!why.text().empty())row["native_explanation"]=why.text();
+        }else if(!row.contains("attacker_country_id"))return fail("invited_side_unverified");
+        append(std::move(row),allowed);
+        total=1;
+    }else{
+        invite::Roster automatic;
+        diplomacy::relations::List list;
+        if(!automatic.Open(f,goal)||!list.Open(f.from))return fail("war_participants_unavailable");
+        std::set<Id> seen;
+        for(Id i=0;i<list.count;++i){
+            const auto contact=list.At(i,c);
+            const auto id=contact.target;
+            if(!contact.Communicated()||id==target||automatic.attackers.contains(id)||automatic.defenders.contains(id)||
+               !seen.insert(id).second)continue;
+            const auto index=total++;
+            if(index<offset||index-offset>=limit)continue;
+            const auto other=diplomacy::relations::Country(b,id);
+            if(!other)return fail("invitation_contact_changed");
+            const auto verdict=invite::Verdict(f,other);
+            if(verdict<0)return fail("invitation_verdict_unavailable");
+            Json row={{"index",index},{"attacker_country_id",id},{"invitation_eligible",verdict>0},
+                {"invitation_willing",verdict?Json(verdict==2):Json(nullptr)},{"acceptance_confirmed",false}};
+            if(!verdict)row["reason"]="not_eligible_for_invitation";
+            if(verdict==1)invite::Explain(f,other,row);
+            if(verdict==2)row["invited_attacker_ids"]=Json::array({id});
+            append(std::move(row),verdict==2);
+        }
+        if(!list.Stable(f.from))return fail("invitation_contacts_changed");
+    }
+    if(!f.Safe())return fail("war_invitation_context_changed");
+    const bool more=offset+limit<total;
+    page.update({{"total_count",total},{"returned_count",page["checks"].size()},{"readback_complete",true},
+        {"available_count_on_page",page["options"].size()},{"has_more",more},{"all_candidates_checked",!more&&!offset},
+        {"currently_available",!page["options"].empty()?Json(true):more||offset?Json(nullptr):Json(false)}});
+    if(more)page["next_offset"]=offset+limit;
+    return page;
+}
+
+void BeginInvitation(Address b,Id c,const Json& p,Json& before){
+    joint_vote::Begin(b,c,p,before);
+}
+bool ObserveInvitation(Address b,Id c,const Json& p,Json& before,Json& data){
+    if(!p.contains("invited_attacker_ids"))return false;
+    const bool seen=joint_vote::Describe(b,c,p,before,data);
+    if(!seen)data["invitation_dispatch_confirmed"]=nullptr;
+    const auto phase=m56::joint::ballotEnd(data);
+    data["invitation_state"]=phase?phase:"awaiting_war";
+    return seen;
+}
+bool RefreshInvitation(Address b,Id c,const Json& p,const Json& receipt,Json& data){
+    if(!receipt.contains("invitation_ballot_id")||!receipt.at("invitation_ballot_id").is_string()||
+       !receipt.contains("invitation_start_hours_raw")||!receipt.contains("invitation_deadline_hours_raw"))return false;
+    const auto& text=receipt.at("invitation_ballot_id").get_ref<const std::string&>();
+    std::uint64_t id{};
+    const auto end=text.data()+text.size();
+    const auto [next,ec]=std::from_chars(text.data(),end,id);
+    if(ec!=std::errc{}||next!=end)return false;
+    Json before={{"joint_vote",{{"id",id},{"start",receipt.at("invitation_start_hours_raw")},
+        {"deadline",receipt.at("invitation_deadline_hours_raw")}}}};
+    return ObserveInvitation(b,c,p,before,data);
+}
 bool DeclarationResult(Address b,Id c,const Json& p,const Json& before,Json& data) {
     if(!before.value("wars_available",false)||!p.contains("target_country_id")||
        !p.contains("war_goal")||!p.contains("casus_belli"))return false;
@@ -328,7 +500,8 @@ bool DeclarationResult(Address b,Id c,const Json& p,const Json& before,Json& dat
         match=&war;
     }
     if(!match||diplomacy::relations::Country(b,c)!=actor)return false;
-    data.update({{"war_id",match->at("war_id")},{"start_day",match->at("start_day")},
+    if(p.contains("invited_attacker_ids"))m56::joint::participants(p,match->at("attackers"),data);
+    data.update({{"war_started",true},{"war_id",match->at("war_id")},{"start_day",match->at("start_day")},
         {"attacker_war_goal",match->at("attacker_war_goal")},{"readback_confirmed",true},
         {"completion_confirmed",true},{"effect_source","new_war_with_exact_principals_goal_and_casus_belli"}});
     return true;
@@ -404,6 +577,13 @@ static Json OptionsWith(Address b,Address state,Id c,Id target,Id offset,Id limi
             }
             check["war_goal"]=goal_key;
             check["casus_belli"]=cb_key;
+            if(const auto gate=PlayerGoal(b,goal);gate!=GoalAccess::Allowed){
+                check.update({{"target_country_id",target},{"reason",GoalReason(gate)},{"can_submit",false}});
+                if(gate==GoalAccess::Unknown)complete=false;
+                else check.update({{"native_valid",false},{"availability_state","unavailable"}});
+                page["checks"].push_back(std::move(check));
+                continue;
+            }
             selection.goal=goal;
             label=goal_key;
         }
@@ -475,20 +655,21 @@ static Json OptionsWith(Address b,Address state,Id c,Id target,Id offset,Id limi
 }
 Json Options(Address b,Address state,Id c,Id target,Id offset,Id limit,Id war) {
     auto page=OptionsWith(b,state,c,target,offset,limit,war,Functions(b,war!=InvalidId));
-    for (auto& item:page["checks"]) if (item.contains("localization_key")) {
-        auto name=engine::Localize(b,item.at("localization_key").get<std::string>());
-        item["localized_name"]=name.empty()?Json(nullptr):Json(name);
-        if(item.contains("casus_belli")) {
-            auto cause=engine::Localize(b,item.at("casus_belli").get<std::string>());
-            if(!cause.empty())item["casus_belli_localized"]=std::move(cause);
-        }
+    if(war==InvalidId&&invite::Profile(b))page["invitation_query_supported"]=true;
+    for (auto& item:page["checks"]) {
+        if(item.contains("casus_belli"))GoalNames(b,item);
+        else if(item.contains("localization_key")){
+            auto name=engine::Localize(b,item.at("localization_key").get<std::string>());
+            item["localized_name"]=name.empty()?Json(nullptr):Json(name);
+        }else continue;
+        if(item.at("native_valid")==true&&page.value("invitation_query_supported",false))item["invitation_query_supported"]=true;
         if(item.at("native_valid")==true)for(auto& available:page["options"])
             if(available.at("index")==item.at("index")){available=item;break;}
     }
     return page;
 }
 Result Execute(Address b,Address state,Id c,Id target,std::string_view cb,std::string_view goal,Id war,std::string_view term,
-               const char** diagnostic) {
+               const char** diagnostic,const Json* params,Json* evidence) {
     auto f=Context(b,state,c,target);
     if (diagnostic) *diagnostic="war_profile_unavailable";
     if (!Available(b)) return Result::Unavailable;
@@ -509,10 +690,20 @@ Result Execute(Address b,Address state,Id c,Id target,std::string_view cb,std::s
         !goals.Open(b,sdk::glob::TGameDatabase_CWarGoalTypeDatabase_pInstance)) return Result::Rejected;
     const auto item=goals.Find(goal);
     if (!item || engine::DefinitionKey(Pointer(item+0x80))!=cb) return Result::Rejected;
-    return Invoke(f,{type,item},Functions(b,false),true,diagnostic);
+    if(const auto gate=PlayerGoal(b,item);gate!=GoalAccess::Allowed){
+        if(diagnostic)*diagnostic=GoalReason(gate);
+        return gate==GoalAccess::Unknown?Result::Unavailable:Result::Rejected;
+    }
+    invite::Requested selected;
+    if(params&&(!selected.Parse(c,target,*params)||!selected.Check(f,item,evidence))){
+        if(diagnostic)*diagnostic="recheck_invited_attackers";
+        return Result::Rejected;
+    }
+    Selection s{type,item};s.invited=selected.ids;
+    return Invoke(f,s,Functions(b,false),true,diagnostic);
 }
 
-bool PreparePaired(Address b,Id c,Id target,std::string_view cb,std::string_view goal,Id war,std::string_view term,Address& out){
+bool PreparePaired(Address b,Id c,Id target,std::string_view cb,std::string_view goal,Id war,std::string_view term,Address& out,const Json& params){
     auto f=Context(b,Pointer(b+sdk::glob::g_CurrentGameState),c,target);f.paired=true;
     if(out||!Available(b)||!f.Safe())return false;
     auto type=ActionType(f,war!=InvalidId);
@@ -520,13 +711,16 @@ bool PreparePaired(Address b,Id c,Id target,std::string_view cb,std::string_view
     if(war!=InvalidId){
         const auto it=std::ranges::find(terms,term);
         const auto w=OwnWar(f,war);
-        return w&&goal.empty()&&cb.empty()&&it!=terms.end()&&
+        return !params.contains("invited_attacker_ids")&&w&&goal.empty()&&cb.empty()&&it!=terms.end()&&
             Invoke(f,{type,0,w,war,static_cast<Id>(it-terms.begin())},Functions(b,true),false,nullptr,&out)==Result::Submitted&&out;
     }
     Definitions goals;
     if(!term.empty()||goal.empty()||cb.empty()||!goals.Open(b,sdk::glob::TGameDatabase_CWarGoalTypeDatabase_pInstance))return false;
     const auto item=goals.Find(goal);
-    return item&&engine::DefinitionKey(Pointer(item+0x80))==cb&&
-        Invoke(f,{type,item},Functions(b,false),false,nullptr,&out)==Result::Submitted&&out;
+    invite::Requested selected;
+    if(!item||PlayerGoal(b,item)!=GoalAccess::Allowed||engine::DefinitionKey(Pointer(item+0x80))!=cb||!selected.Parse(c,target,params)||
+       !selected.Check(f,item))return false;
+    Selection s{type,item};s.invited=selected.ids;
+    return Invoke(f,s,Functions(b,false),false,nullptr,&out)==Result::Submitted&&out;
 }
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/additional_actions.hpp"
 #include "domains/galactic_actions.hpp"
 #include <array>
 #include <cstdint>
@@ -36,7 +37,7 @@ struct ActionProfiles {
         "research_system_anomalies",
         "start_spy_operation","cancel_spy_operation","set_spy_operation_auto_accept","spy_event_archive","cancel_move"
         });
-        std::array<std::string_view,original.size()+galactic_orders::Actions.size()+5> all{};
+        std::array<std::string_view,original.size()+galactic_orders::Actions.size()+6+additional::names.size()> all{};
         std::size_t i=0;
         for(auto name:original)all[i++]=name;
         constexpr std::size_t initialCommunity=12;
@@ -48,6 +49,8 @@ struct ActionProfiles {
         all[i++]="set_home_base";
         all[i++]="set_system_restriction";
         all[i++]="auto_research";
+        for(auto name:additional::names)all[i++]=name;
+        all[i++]="rift_event_archive";
         return all;
     }();
     static constexpr std::size_t wordCount=(keys.size()+31)/32;

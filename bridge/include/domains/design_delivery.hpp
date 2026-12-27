@@ -1371,6 +1371,12 @@ inline const char* Readback(Ptr b,Batch& batch,J& out,const std::map<Id,Id>& bef
         if(!batch.localOperation.empty())samples.back()["first_verified_at_target_hours"]=optional(joinedAt);
     }
     out.update(batch.payment);
+    // Factory evidence survives retirement of the receiving fleet. These are
+    // historical references, not a claim that a hull is still ours or alive.
+    // Only the caller's ordered hulls are included, never unrelated members.
+    if(!hulls.empty()&&hulls.size()<=128)out["factory_ship_ids"]=hulls;
+    out["factory_ship_ids_truncated"]=hulls.size()>128;
+    out["currently_verified_ship_count"]=verifiedMembers;
     const bool common=verifiedMembers&&verifiedMembers+cancelled.size()==batch.items.size()&&rosters.size()==1;
     out.update({{"template_id",batch.model},{"reinforcement_item_count",batch.items.size()},
         {"reinforcement_original_hull_count",before.size()},

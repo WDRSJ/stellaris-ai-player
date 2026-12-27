@@ -18,6 +18,51 @@ function requireDetected(id,bad,good,validator){
   validator(good);
   proof.negative.push(id);
 }
+// Zod interns identical validators under their first occurrence. A newly
+// inserted array can move the ID validator without changing its constraints.
+function localSchema(tool,field){
+  const schema=tool.properties[field];
+  if(!schema?.$ref)return schema;
+  assert.match(schema.$ref,/^#\/properties\/[a-z0-9_]+(?:\/items)?$/);
+  const target=schema.$ref.slice(2).split("/").reduce((v,k)=>v[k],tool);
+  assert(target&&!target.$ref);
+  const {$ref,...siblings}=schema;
+  return {...target,...siblings};
+}
+function compatible(tool,current,field){
+  const old=structuredClone(tool.properties[field]);
+  const next=structuredClone(current.properties[field]);
+  if(old?.$ref!==next?.$ref){
+    assert.deepEqual(localSchema(current,field),localSchema(tool,field),field);
+    return;
+  }
+  function enumExtension(a,b){
+    for(const k of a.enum)assert(b.enum.includes(k),field+" missing "+k);
+    b.enum=a.enum;
+  }
+  function compactMenu(a,b){
+    assert.deepEqual(b,{anyOf:[a,{type:"string",const:"compact"}]});
+    return a;
+  }
+  if(old.enum&&next.enum)enumExtension(old,next);
+  if(field==="menu"&&old.type==="boolean"&&next.anyOf)return compactMenu(old,next);
+  if(field==="inspect"&&old.items?.properties?.menu?.type==="boolean"){
+    const props=next.items.properties;
+    if(props.menu?.anyOf)props.menu=compactMenu(old.items.properties.menu,props.menu);
+    if(!old.items.properties.content&&props.content){
+      assert.equal(props.content.type,"object");
+      assert(!next.items.required?.includes("content"));
+      delete props.content;
+    }
+  }
+  if(field==="queries"&&old.items?.anyOf&&next.items?.anyOf){
+    old.items.anyOf.forEach((branch,i)=>{
+      const kind=x=>x?.properties?.content?.properties?.kind;
+      if(kind(branch)?.enum)enumExtension(kind(branch),kind(next.items.anyOf[i]));
+    });
+  }
+  assert.deepEqual(next,old,field);
+}
 function compare(before,after){
   const diff={};
   assert.deepEqual(after.protocol,before.protocol);
@@ -28,13 +73,9 @@ function compare(before,after){
       assert(Object.hasOwn(next,key),key);
       assert.equal(next[key].read,tool.read,key);
       for(const required of next[key].required??[])assert(tool.required?.includes(required),key+" now requires "+required);
-      for(const [field,value] of Object.entries(tool.properties)){
-        const dest=next[key].properties[field];
-        assert(dest,key+" missing "+field);
-        if(value.enum&&dest.enum){
-          for(const k of value.enum)assert(dest.enum.includes(k),key+" missing "+k);
-          assert.deepEqual({...dest,enum:[]},{...value,enum:[]},key+"."+field);
-        }else assert.deepEqual(dest,value,key+"."+field);
+      for(const field of Object.keys(tool.properties)){
+        assert(next[key].properties[field],key+" missing "+field);
+        compatible(tool,next[key],field);
       }
     }
     diff[mode]={retained:Object.keys(old).length,added:Object.keys(next).filter(k=>!(k in old)),removed:[]};

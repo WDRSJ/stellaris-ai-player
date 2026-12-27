@@ -6,6 +6,7 @@ import type { Response } from "./protocol.js";
 import { includeFields, includeSchema } from "./brief-groups.js";
 import { decisionRecords, layout, responseView as view } from "./decision-text.js";
 import { readScope } from "./player-view.js";
+import { inspectFragments } from "./player-inspect-page.js";
 import { gameDay } from "./l0-delivery.js";
 import { buildingRead, combinedReads } from "./read-options.js";
 import { bounded, cleanText, decisionTables, decisionView, READ_BUDGET, resultScope } from "./response-page.js";
@@ -22,6 +23,28 @@ type Scope=ReturnType<typeof readScope>;
 type Source={method:string;input:Row;reply:Response;index:number};
 type Sample={scope:Scope;key:{method:string;input:Row;mode:unknown;include?:Query["include"];content?:Query["content"]};
   revision:number;date:string|null;data:Row;index:number;tag?:string};
+type Clock={revision:number;date:string|null;mixed:boolean;mixedDates:boolean};
+type Detail={meta:Row;parts:ReturnType<typeof inspectFragments>;cost:number;expires:number;
+  sample?:Sample;index:number;more:boolean};
+type Page={request:Row;epoch:number;binding:Scope;clock?:Clock;detail?:Detail;offset?:number};
+function observed(clock:Clock|undefined,v:Response):Clock{
+  const next=clock?{...clock,mixed:clock.mixed||clock.revision!==v.revision,
+    mixedDates:clock.mixedDates||clock.date!==v.game_date}:
+    {revision:v.revision,date:v.game_date,mixed:false,mixedDates:false};
+  // Paired L1 also samples separate economics, research and war frames.
+  // A single status envelope can therefore already span a day boundary.
+  if(record(v.data.samples))for(const s of Object.values(v.data.samples)){
+    if(!record(s)||s.status!=="ok")continue;
+    next.mixed ||= typeof s.revision==="number"&&s.revision!==next.revision;
+    next.mixedDates ||= typeof s.game_date==="string"&&s.game_date!==next.date;
+  }
+  return next;
+}
+function batchHeader(who:Row,active?:Scope,clock?:Clock){
+  return {result_scope:resultScope(who),...who,country_id:active?.country??who.country_id,
+    build_id:active?.build,session_generation:active?.generation,world_id:active?.world,control_version:active?.control,
+    atomic:false,mixed_revisions:clock?.mixed??false,...(clock?.mixedDates?{mixed_dates:true,first_game_date:clock.date}:{})};
+}
 
 // The paired-read envelope includes the entire effective grant and the
 // variant menu. Refer only to an identical, already delivered item on this
@@ -39,6 +62,11 @@ const statusErrors=new Set(["session_changed","player_changed","game_not_running
 const boundary=["build_id","session_generation"];
 const head=["reason","operation_id","submitted","effect_observed","response_incomplete","next_offset","next_page","has_more","next_definition_offset"];
 const cacheBudget=8*1024*1024;
+function snapshot(data:Row,meta:Row,index:number,more:boolean,sample?:Sample):Detail|undefined{
+  if(bytes(data)>cacheBudget)return;
+  const parts=inspectFragments(data),cost=bytes(parts)+(sample?bytes(sample):0);
+  if(cost<=cacheBudget)return {meta,parts,cost,expires:Date.now()+300000,index,more,sample};
+}
 const important=(v:Row)=>({...pick(v,head),...v});
 const cut=(v:Row,keys:string[])=>Object.fromEntries(Object.entries(v).filter(([k])=>!keys.includes(k)));
 function pageIncomplete(d:Row){
@@ -85,15 +113,16 @@ function changes(old:Row,next:Row){
   return edit;
 }
 function delta(previous:Sample|undefined,current:Sample){
-  const d=current.data,full={data:decisionTables(important(d))};
-  if(!previous)return full;
+  const d=current.data,full=()=>({data:decisionTables(important(d))});
+  if(!previous)return full();
   const then=gameDay(previous.date),now=gameDay(current.date);
   if(!isDeepStrictEqual(previous.scope,current.scope)||previous.revision>current.revision||
-      (then!=null&&now!=null&&then>now))return {...full,reset:"scope_or_time_changed"};
-  if(pageIncomplete(previous.data)||pageIncomplete(d))return {...full,reset:"incomplete_range"};
+      (then!=null&&now!=null&&then>now))return {...full(),reset:"scope_or_time_changed"};
+  if(pageIncomplete(previous.data)||pageIncomplete(d))return {...full(),reset:"incomplete_range"};
   const edit=changes(previous.data,d);
-  const patch=edit.length?{changes:edit,base_revision:previous.revision}:{unchanged:true,base_revision:previous.revision};
-  return !edit.length||edit.length<65&&bytes(patch)<bytes(full)?patch:full;
+  if(!edit.length)return {unchanged:true,base_revision:previous.revision};
+  const patch={changes:edit,base_revision:previous.revision},fresh=full();
+  return edit.length<65&&bytes(patch)<bytes(fresh)?patch:fresh;
 }
 // An unfiltered late-game fleet list can exceed the entire response budget.
 // Page at the original read so the continuation, offset and sampled filters agree.
@@ -123,22 +152,68 @@ function realQuery(q:Row):Query{
 export class Observations{
   private readonly saved=new Map<string,{epoch:number;items:Sample[];cost:number}>();
   private savedBytes=0;
-  // A continuation stores only the request and binding. Its next page is
-  // always read from the game, including when the caller reuses the cursor.
-  private readonly pages=new Map<string,{request:Row;epoch:number;binding:Scope}>();
-  private continuation(args:Row,next:number,epoch:number,binding:Scope){
+  // New queries always read live. Only fragments of an oversized single
+  // observation share a bounded snapshot, after a fresh binding check.
+  private readonly pages=new Map<string,Page>();
+  private continuation(args:Row,next:number,epoch:number,binding:Scope,clock?:Clock,detail?:Detail,offset?:number){
     const request={...args,from_index:next};
     if(binding.generation==null||binding.build==null||bytes(request)>READ_BUDGET*2||
        String(binding.player).startsWith("p0-")&&(binding.world==null||binding.control==null))return;
-    for(const [id,page] of this.pages){
-      if(page.epoch===epoch&&this.pages.size<32)break;
-      this.pages.delete(id);
+    const seen=new Set<Detail>();
+    let cost=0;
+    if(detail){seen.add(detail);cost=detail.cost;}
+    // Several retryable cursors can point into a single immutable sample.
+    // Keep the newest first and charge each sample only once.
+    const now=Date.now();
+    let kept=0;
+    for(const [id,page] of [...this.pages].reverse()){
+      const d=page.detail,add=d&&!seen.has(d)?d.cost:0;
+      if(page.epoch!==epoch||kept>=31||cost+add>cacheBudget||d&&d.expires<=now){
+        this.pages.delete(id);continue;
+      }
+      if(d)seen.add(d);
+      cost+=add;kept++;
     }
     const token=randomUUID();
-    this.pages.set(token,{request:structuredClone(request),epoch,binding});
+    this.pages.set(token,{request:structuredClone(request),epoch,binding,clock,detail,offset});
     return {...pick(args,scope),batch_cursor:token};
   }
   constructor(private readonly entries:Map<string,Entry>,private readonly epoch:()=>number){}
+  private async sameBinding(who:Row,page:Page,ctx:PlayerReadContext){
+    const status=this.entries.get("get_status");
+    if(!status||ctx.signal.aborted)return false;
+    const input=status.spec.inputSchema.safeParse(who);
+    if(!input.success)return false;
+    const answer=await status.handler(input.data,{...ctx,inspectRead:true});
+    const live=answer.structuredContent;
+    if(answer.isError||!live||live.status!=="ok"||ctx.signal.aborted||page.epoch!==this.epoch()||
+       !matchesObserver(who,live))return false;
+    const actual=readScope(live);
+    return readScopeMatches(page.binding,actual)&&
+      (page.binding.world==null||page.binding.world===actual.world)&&
+      (page.binding.control==null||page.binding.control===actual.control);
+  }
+  private fragmentPage(args:Row,page:Page,d:Detail,offset:number){
+    const {binding,epoch,clock}=page,mode=args.view??"decision";
+    const parts=[];
+    let size=bytes(d.meta),end=offset;
+    while(end<d.parts.length){
+      const piece=d.parts[end],raw=bytes(piece)+1;
+      const width=mode==="records"?Math.max(raw,Buffer.byteLength(decisionRecords(piece,384,
+        ["results",0,"fragments",end-offset]))+1):raw;
+      if(size+width>READ_BUDGET-1800)break;
+      size+=width;parts.push(piece);end++;
+    }
+    if(!parts.length)return problem("fragment_exceeds_budget_restart_with_filters");
+    const done=end===d.parts.length,more=!done||d.more,next=done?d.index+1:d.index;
+    const cursor=more?this.continuation(args,next,epoch,binding,clock,done?undefined:d,end):undefined;
+    if(more&&!cursor)return problem("batch_cursor_unavailable_restart_with_filters");
+    const view_token=done&&d.sample?this.remember(epoch,[d.sample]):undefined;
+    const item={...d.meta,fragmented:true,fragment_offset:offset,detail_complete:done,fragments:parts};
+    return layout(result({status:"ok",...(more?{next_batch:cursor,next_index:next}:{}),
+      ...(view_token?{view_token}:{}),...batchHeader(pick(args,scope),binding,clock),
+      ...(d.index?{from_index:d.index}:{}),results:[item]}),mode);
+  }
   private remember(epoch:number,items:Sample[]){
     // A long game can rotate among dozens of filters between two reads.
     // Budget the delivered facts, not a tiny fixed number of MCP calls.
@@ -187,7 +262,7 @@ export class Observations{
             const materials:Row[]=[];
             const body={...v,data:{...d,decision_reads:materials}};
             for(const r of follow.results){
-              if(!record(r))continue;
+              if(!record(r)||r.fragmented)continue;
               const link=links[Number(r.tag)];
               materials.push({...r,event_cursor:record(link)?link.event_cursor:undefined});
               if(bytes(body)>READ_BUDGET-160||view==="records"&&
@@ -212,7 +287,7 @@ export class Observations{
       const legacy=spec.inputSchema;
       const queries=legacy.shape.queries as z.ZodArray<z.AnyZodObject>;
       return {spec:{...spec,
-        description:"Up to 8 bound reads. Prefer view=decision, queries=[{method,op?,tag?,params?,include?,content?}]. Omit queries with since_view for live changes, refresh_view for a fresh page or read_index for one tracked item. Non-atomic. Continue with next_batch, or from_index=next_index and the same queries. Legacy flat filters still work.",
+        description:"Up to 8 bound reads. Prefer view=decision, queries=[{method,op?,tag?,params?,include?,content?}]. Omit queries with since_view for changes, refresh_view for live data or read_index for one tracked item. Non-atomic. Copy next_batch until done. For fragmented rows merge fragments by path under data, using offset for items or text. Only detail_complete ends the sample. mixed_dates means recheck before a write.",
         inputSchema:legacy.extend({queries:z.array(z.union([queries.element,query])).min(1).max(8).optional(),view,
           track:z.boolean().optional(),since_view:z.string().uuid().optional(),refresh_view:z.string().uuid().optional(),
           read_index:z.number().int().min(0).max(7).optional(),batch_cursor:z.string().uuid().optional(),
@@ -250,21 +325,44 @@ export class Observations{
         const reply=await handler(args,{...ctx,inspectRead:true}),v=reply.structuredContent;
         if(!v||!record(v.data)||v.status!=="ok"||reply.isError)
           return v?layout(result(bounded(v),true),view):reply;
+        const epoch=this.epoch();
         const rendered=await render(method,v as Response,args,view,include_content?{}:undefined,ctx.signal);
         const data=view==="decision"||view==="records"?decisionTables(important(cleanText(rendered.data) as Row)):rendered.data;
-        return layout(result(bounded({...rendered,data})),view);
+        const clock=observed(undefined,v as Response);
+        const safe=bounded({...rendered,...(clock.mixedDates?{mixed_dates:true}:{}),
+          ...(clock.mixed?{mixed_revisions:true}:{}),data});
+        // Give direct compact reads the same lossless continuation as a
+        // batch. Do not rerun the native query to recreate this observation.
+        const who=pick(args,scope);
+        if(record(safe.data)&&safe.data.budget_reason==="response_size_limit"&&
+           !ctx.signal.aborted&&epoch===this.epoch()&&matchesObserver(who,v)){
+          const meta={index:0,method,status:v.status,revision:v.revision,game_date:v.game_date};
+          const detail=snapshot(cut(data,boundary),meta,0,false);
+          const next_batch=detail&&this.continuation({...who,view},0,epoch,readScope(v),clock,detail,0);
+          if(next_batch){
+            const withCursor={...safe,data:{next_batch,...safe.data,
+              hint:"Use execute_batch with next_batch for all fragments of this same observation."}};
+            if(bytes(withCursor)<=READ_BUDGET)return layout(result(withCursor),view);
+          }
+        }
+        return layout(result(safe),view);
       }};
   }
   private async batch(args:Row,ctx:PlayerReadContext,readUntil=Infinity){
-    let resumed:Scope|undefined;
+    let resumed:Scope|undefined,clock:Clock|undefined;
     if(args.batch_cursor!==undefined){
       if(Object.keys(args).some(k=>!scope.includes(k)&&!["batch_cursor","view"].includes(k)))
         return problem("use_next_batch_alone");
       const page=this.pages.get(String(args.batch_cursor));
-      if(!page||page.epoch!==this.epoch()||!isDeepStrictEqual(pick(args,scope),pick(page.request,scope)))
+      if(!page||page.epoch!==this.epoch()||page.detail&&page.detail.expires<=Date.now()||
+         !isDeepStrictEqual(pick(args,scope),pick(page.request,scope)))
         return problem("batch_cursor_expired_or_scope_changed",{hint:"Resend the original queries on the current binding."});
-      resumed=page.binding;
+      resumed=page.binding;clock=page.clock;
       args={...page.request,...pick(args,["view"])};
+      if(page.detail){
+        if(!await this.sameBinding(pick(args,scope),page,ctx))return problem("batch_cursor_expired_or_scope_changed");
+        return this.fragmentPage(args,page,page.detail,page.offset??0);
+      }
     }
     const who=pick(args,scope);
     if((who.p0||who.country_id!==undefined)&&who.player_id!=="p0-"+who.session_id)return problem("p0_scope_required");
@@ -288,21 +386,22 @@ export class Observations{
     }
     if(start>=queries.length)return problem("from_index_out_of_range");
     const out:Row[]=[],reads:Source[]=[],save:Sample[]=[];
-    let active:Scope|undefined,stop:string|undefined,first:number|undefined,mixed=false;
-    const limit=READ_BUDGET-1100;
+    let active:Scope|undefined,stop:string|undefined;
+    const limit=READ_BUDGET-1400;
+    let used=2;
     function append(item:Row){
-      const values=cleanText([...out,item]);
-      if(bytes(values)>limit){
+      // Measure each row once. The result envelope is reserved above.
+      const raw=bytes(item)+1;
+      const width=mode==="records"&&raw<=limit?Math.max(raw,Buffer.byteLength(
+        decisionRecords(item,384,["results",out.length]))+1):raw;
+      if(used+width>limit){
         if(out.length)return false;
-        out.push({...pick(item,["index","tag","method","revision","game_date","status"]),response_incomplete:true,
-          reason:"item_exceeds_batch_budget",next:"Use this method directly with its filters, a smaller limit or get_status.inspect."});
+        if(record(item.data)||Array.isArray(item.changes))return false;
+        const brief={...pick(item,["index","tag","method","revision","game_date","status"]),response_incomplete:true,
+          reason:"item_exceeds_batch_budget",next:"Use this method directly with its filters, a smaller limit or get_status.inspect."};
+        out.push(brief);used+=bytes(brief)+1;
       }else{
-        // Account for repeated record paths on the actual text transport.
-        // Continue on a new page instead of folding several complete reads
-        // into one very long JSON line in a client's compressed history.
-        if(mode==="records"&&out.length&&
-           Buffer.byteLength(decisionRecords({results:JSON.parse(JSON.stringify(values))}))>limit)return false;
-        out.push(item);
+        used+=width;out.push(item);
       }
       return true;
     }
@@ -332,7 +431,8 @@ export class Observations{
       const key={method,input,mode:mode==="records"?"decision":mode,include:q.include,content:q.content};
       if(existing&&!out[existing.index-start]?.response_incomplete&&
         isDeepStrictEqual(q.content,queries[existing.index].content)&&isDeepStrictEqual(q.include,queries[existing.index].include)){
-        if(!append({...item,status:"ok",same_as_index:existing.index,revision:existing.reply.revision}))break;
+        if(!append({...item,status:"ok",same_as_index:existing.index,revision:existing.reply.revision,
+          game_date:existing.reply.game_date}))break;
         continue;
       }
       let v=existing?.reply;
@@ -371,18 +471,32 @@ export class Observations{
       const row={...item,status:v.status,revision:v.revision,game_date:v.game_date,
         ...(args.since_view&&(!before||!canTrack)?{reset:"baseline_unavailable"}:{}),
         ...(pageIncomplete(data)?{partial:true}:{}),...value};
-      if(!append(row))break;
-      if(first===undefined)first=v.revision;
-      mixed ||= first!==v.revision;
-      if(canTrack&&mode!=="full"&&out.at(-1)===row&&bytes(sample)<READ_BUDGET*4)save.push(sample);
+      const trackable=canTrack&&mode!=="full"&&bytes(sample)<READ_BUDGET*4;
+      if(!append(row)){
+        if(out.length)break;
+        // Never trim a sparse native page by array index. A fragment path
+        // is relative to the original projected data, including all cursors.
+        const {data:payload,changes:edits,base_revision,...meta}=row as Row;
+        // A compressed client cannot safely apply part of a patch. Send
+        // the whole new projection as one paginated baseline instead.
+        if(edits)meta.reset="large_delta_full_sample";
+        if(active.build==null||active.generation==null)
+          return problem("batch_sample_unavailable_restart_with_filters",{index:i,method});
+        const detail=snapshot(record(payload)?payload:decisionTables(important(data)),meta,i,i+1<queries.length,
+          trackable?sample:undefined);
+        if(!detail)return problem("batch_sample_exceeds_cache_restart_with_filters",{index:i,method});
+        return this.fragmentPage(args,{request:args,binding:active,clock:observed(clock,v),epoch},detail,0);
+      }
+      clock=observed(clock,v);
+      if(trackable&&out.at(-1)===row)save.push(sample);
     }
     const view_token=save.length&&!stop&&this.epoch()===epoch?this.remember(epoch,save):undefined;
     const next=start+out.length,more=next<queries.length;
-    const next_batch=more&&!stop&&active&&this.epoch()===epoch?this.continuation(args,next,epoch,active):undefined;
-    const reply={status:stop??"ok",result_scope:resultScope(who),...who,country_id:active?.country??who.country_id,
-      build_id:active?.build,session_generation:active?.generation,world_id:active?.world,control_version:active?.control,
-      atomic:false,mixed_revisions:mixed,view_token,
-      ...(view_token&&save.length!==out.length?{tracked_indices:save.map(s=>s.index)}:{}),...(start?{from_index:start}:{}),...(more?{next_index:next,next_batch}:{}),results:out};
+    const next_batch=more&&!stop&&active&&this.epoch()===epoch?this.continuation(args,next,epoch,active,clock):undefined;
+    // Put recovery handles in the compressed head, before large samples.
+    const reply={status:stop??"ok",...(more?{next_batch,next_index:next}:{}),view_token,...batchHeader(who,active,clock),
+      ...(view_token&&save.length!==out.length?{tracked_indices:save.map(s=>s.index)}:{}),
+      ...(start?{from_index:start}:{}),results:out};
     return layout(result(reply,!!stop),mode);
   }
 }

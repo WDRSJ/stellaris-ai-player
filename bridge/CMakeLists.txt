@@ -61,6 +61,7 @@ add_library(stellaris_ai_player MODULE
     src/domains/relics.cpp
     src/domains/discoveries.cpp
     src/domains/archaeology.cpp
+    src/domains/field_orders.cpp
     src/domains/diplomatic_action.cpp
     src/domains/diplomatic_inbox.cpp
     src/domains/war_actions.cpp
@@ -95,6 +96,7 @@ set_target_properties(stellaris_ai_player PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 target_compile_definitions(stellaris_ai_player PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX M56_PRODUCTION)
+set_source_files_properties(src/dll_main.cpp src/core/p0_effects.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
 target_compile_options(stellaris_ai_player PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
 target_include_directories(stellaris_ai_player PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

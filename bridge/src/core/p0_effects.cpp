@@ -1,6 +1,7 @@
 #include "core/p0_effects.hpp"
 #include "core/p0.hpp"
 #include "core/p0_business.hpp"
+#include "domains/fleet_automation.hpp"
 #include "core/m56_evidence.hpp"
 #include "core/treaties.hpp"
 #include "domains/diplomatic_membership.hpp"
@@ -30,6 +31,7 @@
 #include "domains/template_retrofit.hpp"
 #include "domains/system_restriction_action.hpp"
 #include "domains/auto_research_action.hpp"
+#include "domains/additional_orders.hpp"
 #include "domains/spy_event.hpp"
 #include "domains/charge_readback.hpp"
 #include "domains/construction_native.hpp"
@@ -75,7 +77,7 @@ using namespace sdk::ent;
 namespace dr=diplomatic_receipts;
 namespace cmd=sdk::cmd;
 struct Profile {Ptr table,check,run,bytes;};
-constexpr std::array layouts{
+constexpr std::array originalLayouts{
     Profile{cmd::diplo_action_propose_command::kVtableRva,0xAFFBF0,0xAFFAE0,0x74d2854820518b48ULL},
     Profile{cmd::diplo_action_respond_command::kVtableRva,0xAFFDA0,0xAFFC60,0x4c0285a581158b48ULL},
     Profile{cmd::add_system_claim_command::kVtableRva,0x798320,0x798330,0x000080ec81485540ULL},
@@ -197,8 +199,16 @@ constexpr std::array layouts{
     Profile{cmd::borrow_diplo_weight_for_resolution_command::kVtableRva,0x79b130,0x79b6a0,0x000080ec81485540ULL},
     Profile{cmd::pass_resolution_type_command::kVtableRva,0xba2b10,0xba2950,0x000080ec81485540ULL},
     Profile{cmd::retrofit_design_from_fleet_template::kVtableRva,0x1ee3cc0,0x1ee3bc0,0x6c894808245c8948ULL},
-    Profile{cmd::set_home_base_command::kVtableRva,0xB65CF0,0xB65E50,0x8b4c20ec83485340ULL}
+    Profile{cmd::set_home_base_command::kVtableRva,0xB65CF0,0xB65E50,0x8b4c20ec83485340ULL},
+    Profile{cmd::set_astral_rift_event_effects_command::kVtableRva,0x1EE8F00,0x1EE8CE0,0x74894810245C8948ULL}
 };
+constexpr auto layouts=[]{
+    std::array<Profile,originalLayouts.size()+additional::entries.size()> all{};
+    std::size_t i{};
+    for(auto row:originalLayouts)all[i++]=row;
+    for(auto& d:additional::entries)all[i++]={d.table,d.check,d.run,d.bytes};
+    return all;
+}();
 enum Kind:unsigned {Proposal,Reply,Add,Remove,Assign,Embark,Land,Retreat,Reinforce,Split,Merge,Upgrade,Service,Attack,Special,Yard,Policy,Hire,Cancel,Raise,Lower,Tradition,Situation,Perk,Design,Anomaly,Vote,AutoDesign,SpecialCancel,SplitShip,
     TradeBuy,TradeSell,TradeAdd,TradeUpdate,TradeRemove,TemplateAdd,TemplateRemove,
     ToggleBuilding,RemoveBuilding,DowngradeBuilding,RemoveDistrict,EnactDecision,EdictAdd,EdictRemove,JobLimit,AutomatedJobLimit,FavoriteJob,AscendColony,ResettlePop,SetDesignation,StationDismantle,SpeciesRight,
@@ -206,7 +216,12 @@ enum Kind:unsigned {Proposal,Reply,Add,Remove,Assign,Embark,Land,Retreat,Reinfor
     SystemRestriction,AutoResearch,ArmyDeploy,ArmyBuilder,DesignRemove,OrbitPlanet,UseBypass,ExploreBypass,Disband,SiteArchive,
     TemplateCreate,TemplateUpdate,TemplateDelete,TemplateApply,GovernmentReform,ClearFleet,GoMia,FederationVote,DefenderGoal,LeaderDismiss,LeaderTrait,LeaderAuto,LeaderTask,
     DiscoverAstral,DiscoverArtifact,ShroudDelve,TenetSelect,TenetReroll,IdeologyStart,IdeologyCancel,ProxyWar,ChainTrack,ChainPin,DefaultSpeciesRight,ResetSpeciesRights,SpeciesDefault,BeginUplift,SystemAnomaly,SpyStart,SpyCancel,SpyAuto,SpyArchive,
-    GalPropose,GalSupport,GalOppose,GalRemoveSupport,GalWithdraw,GalEmergency,GalVeto,GalFreeze,GalEndSession,GalJoin,GalLeave,GalBorrow,GalFocus,RetrofitTemplate,HomeBase,KindCount};
+    GalPropose,GalSupport,GalOppose,GalRemoveSupport,GalWithdraw,GalEmergency,GalVeto,GalFreeze,GalEndSession,GalJoin,GalLeave,GalBorrow,GalFocus,RetrofitTemplate,HomeBase,RiftArchive,Additional,KindCount=Additional+additional::entries.size()};
+static_assert(Additional==originalLayouts.size());
+static_assert(layouts[Service].table==additional::killer.table&&layouts[Service].run==additional::killer.run&&
+              layouts[Service].check==additional::killer.check&&layouts[Service].bytes==additional::killer.bytes);
+static_assert(layouts[RiftArchive].table==cmd::set_astral_rift_event_effects_command::kVtableRva);
+constexpr bool chapter(Kind k){return k==SiteArchive||k==RiftArchive;}
 static_assert(layouts[HomeBase].table==cmd::set_home_base_command::kVtableRva);
 static_assert(GalFocus-GalPropose+1==galactic_orders::Actions.size());
 static_assert(layouts[SystemRestriction].table==cmd::toggle_restricted_system_command::kVtableRva);
@@ -285,6 +300,8 @@ struct Record {
     unsigned stage{};
     std::string id,method;
     J args,effect;
+    J priorWars;
+    Id observedWar{InvalidId},warSnapshotHours{InvalidId};
     dr::Probe probe;
     std::optional<Treaties::Order> relation;
     J quote;
@@ -347,6 +364,7 @@ bool projectAction(const J& args){
     return action=="start_special_project"||action=="apply_species_template"||action=="begin_uplifting";
 }
 bool longProposal(const J& effect){
+    if(effect.is_object()&&effect.value("waiting_for","")=="war_declaration")return true;
     if(!effect.contains("proposal")||!effect.at("proposal").is_object())return false;
     const auto action=effect.at("proposal").value("action_key","");
     return action=="action_integrate_subject"||federationRequest(action)||
@@ -431,6 +449,11 @@ bool decode(Ptr at,Record& r){
     const auto c=r.country;
     if(c==InvalidId||c!=targetCountry()||!authority::Actor(base,c,actor(c))||
        !mine(r.kind)||!commandTable(r.kind,Pointer(at)))return false;
+    if(r.kind>=Additional){
+        const auto& d=additional::entries[r.kind-Additional];
+        r.method="set_domain_control";
+        return d.profile(base,d.action)&&d.decode(base,c,at,r.args)&&r.args.value("action","")==d.action;
+    }
     if(r.kind==ClearFleet||r.kind==GoMia){
         r.method="order_military_action";
         return fleet_group::Decode(base,c,at,r.kind==GoMia,r.args);
@@ -477,7 +500,7 @@ bool decode(Ptr at,Record& r){
         r.method="resolve_event";
         return spy_event::DecodePairedArchive(base,c,at,r.args,&r.spyArchive);
     }
-    if(r.kind==SiteArchive){
+    if(chapter(r.kind)){
         r.method="resolve_event";
         return archaeology::DecodePairedArchive(base,c,at,r.args,&r.archive);
     }
@@ -552,6 +575,12 @@ bool decode(Ptr at,Record& r){
     if(edicts::handles(r.kind))return edicts::decode(at,r);
     if(r.kind==AutoDesign)return autoDesign::decode(at,r);
     if(r.kind==Design)return pairedDesign::decode(at,r);
+    // The shared CQueueFleetOrderCommand also carries repair, return and
+    // automation. Route by the actual order vtable, never by a client label.
+    if(r.kind==Service&&Pointer(Pointer(at+0x30))==base+use_planet_killer::task.orderTable){
+        r.method="set_domain_control";
+        return use_planet_killer::Profile(base)&&use_planet_killer::Decode(base,c,at,r.args);
+    }
     if(explore::research(r.kind)||(r.kind==Service&&Pointer(Pointer(at+0x30))==base+explore::surveyTable))
         return explore::decode(at,r);
     if(r.kind>=Policy&&r.kind<=Perk)return domestic::decode(at,r);
@@ -598,8 +627,10 @@ bool decode(Ptr at,Record& r){
             if(selected)return false;
             selected=&row;
         }
-        if(!selected||(!selected->move&&!selected->mega_type&&!selected->station))return false;
-        r.method=selected->move?"order_fleet_move":"order_build_special_expansion";
+        if(!selected)return false;
+        if(selected->move||selected->automation||selected->task)r.method="order_fleet_move";
+        else if(selected->mega_type||selected->station)r.method="order_build_special_expansion";
+        else return false;
         p={{"action","cancel"},{"fleet_id",b},{"native_order_id",native},{"commit",true}};
         return true;
     }
@@ -634,7 +665,7 @@ bool decode(Ptr at,Record& r){
         if(key=="action_declare_war"){
             auto goal=Pointer(action+0x58);
             if(Pointer(action)!=base+0x25AAD00||Pointer(action+0x50)!=base+0x25922C8||
-               get(action+0x84)||get(action+0x88)!=InvalidId||!goal)return false;
+               get(action+0x88)!=InvalidId||!goal||!war_actions::DecodeInvited(base,c,action,p))return false;
             r.method="declare_war";
             p.update({{"war_goal",engine::DefinitionKey(goal)},{"casus_belli",engine::DefinitionKey(Pointer(goal+0x80))}});
         }else if(key=="action_offer_trade_deal"||key=="action_cancel_trade_deal"||key=="action_vote_for_federation_law"||
@@ -868,6 +899,7 @@ struct Before {
     fleet_group::Witness group;
     template_retrofit::Witness retrofit;
     std::optional<system_restriction::State> restriction;
+    field_orders::Proof additionalProof;
     std::optional<auto_research::State> automatic;
     J federationVote,defenderGoal,proxyWar,leaderBefore,spyBefore,communityBefore;
     J wars,domesticBefore,resources;
@@ -1006,6 +1038,12 @@ bool snapshot(Record& r,Before& b){
     auto c=r.country;const auto& p=r.args;
     b.state=world();
     if(!clockAt(b))return false;
+    if(r.kind>=Additional||(r.kind==Service&&r.method=="set_domain_control")){
+        const auto& d=r.kind==Service?additional::killer:additional::entries[r.kind-Additional];
+        if(p.value("action","")!=d.action)return false;
+        b.additionalProof=d.observe(base,c,p);
+        return static_cast<bool>(b.additionalProof);
+    }
     if(r.kind==RetrofitTemplate)return template_retrofit::Capture(base,c,p,b.retrofit);
     if(r.kind==SystemRestriction){
         b.restriction=system_restriction::Capture(base,c,p);
@@ -1027,7 +1065,7 @@ bool snapshot(Record& r,Before& b){
         return diplomatic_action::CaptureVote(base,c,p,b.federationVote);
     if(r.kind>=TemplateCreate&&r.kind<=GovernmentReform)return empire_reforms::Capture(base,c,p,r.reform);
     if(r.kind==SpyArchive)return r.spyArchive.world==b.state&&r.spyArchive.country==c;
-    if(r.kind==SiteArchive)return r.archive.world==b.state&&r.archive.country==c;
+    if(chapter(r.kind))return r.archive.world==b.state&&r.archive.country==c;
     if(r.kind==Vote)return ballot::prior(r.country,r.args,b.vote);
     if(exchange::handles(r.kind))return exchange::prior(r,b.market,b.funds);
     if(management::handles(r.kind))return management::prior(r,b.colonyState,b.funds);
@@ -1092,6 +1130,7 @@ bool snapshot(Record& r,Before& b){
     if(r.kind==Proposal||r.kind==Reply||r.kind==Assign){
         if(r.method=="declare_war"){
             b.wars=wars::Read(base,actor(c),c);
+            war_actions::BeginInvitation(base,c,p,b.wars);
             return yes(b.wars,"wars_available");
         }
         if(r.method=="propose_diplomatic_action"&&Treaties::tracksRelation(p.value("action",""))){
@@ -1178,7 +1217,30 @@ bool federationBallot(const Record& r){
 J later(Record& r){
     J out=J::object();
     if(r.kind==EnactDecision&&yes(r.effect,"queue_append_confirmed"))return management::decisions::paired(r);
-    if(r.localTerminal.is_object())return r.localTerminal;
+    if(r.localTerminal.is_object()&&!(r.method=="declare_war"&&yes(r.localTerminal,"war_started")))return r.localTerminal;
+    if(r.method=="declare_war"){
+        if(!r.priorWars.is_object())return out;
+        // The peers may first see a war on different days. Refresh only
+        // that war until the two snapshots agree, even for partial rosters.
+        const auto state=world();
+        const auto hours=state?get(state+sdk::rt::CGameState_date_hours):InvalidId;
+        if(r.localTerminal.is_object()&&hours==r.warSnapshotHours)return r.localTerminal;
+        if(!war_actions::ObserveInvitation(base,r.country,r.args,r.priorWars,out))out.clear();
+        if(!r.localTerminal.is_object()&&joint::ballotEnd(out)){
+            r.localTerminal=out;
+            return out;
+        }
+        if(!war_actions::DeclarationResult(base,r.country,r.args,r.priorWars,out))
+            return r.localTerminal.is_object()?r.localTerminal:out;
+        const auto id=num(out,"war_id");
+        if(id==InvalidId||(r.observedWar!=InvalidId&&id!=r.observedWar))
+            return r.localTerminal.is_object()?r.localTerminal:J::object();
+        r.observedWar=id;
+        if(!jointWarConfirmed(r.args,out,r.country))return J::object();
+        r.warSnapshotHours=hours;
+        r.localTerminal=out;
+        return out;
+    }
     if(federationBallot(r)){
         if(!diplomatic_action::FollowVote(base,r.country,r.effect,out))return J::object();
         const auto phase=out.value("federation_vote_state","");
@@ -1307,6 +1369,8 @@ J later(Record& r){
             for(size_t i=0;i<v.orders.size();++i){
                 const auto& o=v.orders[i];
                 if(o.id!=num(r.effect,"native_order_id")||o.token!=num(r.effect,"order_token"))continue;
+                if(r.kind==Service&&r.method=="set_domain_control"&&
+                   (!o.task||o.task_target!=num(r.args,"planet_id")))continue;
                 if(r.kind==Special){
                     auto q=orderAt(v.fleet,i);
                     if(!sameLocation(q,r)||get(q+CFleetOrder::order_id)!=o.id||!o.mega_type||
@@ -1322,6 +1386,9 @@ J later(Record& r){
 }
 bool resolved(const Record& r,const J& v){
     if(!v.is_object())return false;
+    if(r.method=="declare_war")return (jointWarConfirmed(r.args,v,r.country)&&
+        (r.observedWar==InvalidId||num(v,"war_id")==r.observedWar))||
+        (joint::sameVote(r.effect,v)&&joint::ballotEnd(v))||v.value("invitation_state","")=="superseded";
     if(federationBallot(r)){
         const auto phase=v.value("federation_vote_state","");
         return sameBallot(r.effect,v)&&
@@ -1388,6 +1455,8 @@ bool result(Record& r,const Before& b,bool single=false){
     auto& e=r.effect;
     const auto& p=r.args;
     e={{"observed",true},{"step",b.step},{"hours",b.hours},{"completed",false}};
+    if(r.kind>=Additional||(r.kind==Service&&r.method=="set_domain_control"))
+        return b.additionalProof&&b.additionalProof(e);
     if(r.kind==RetrofitTemplate)return template_retrofit::Result(base,c,p,b.retrofit,e);
     if(r.kind==SystemRestriction)return b.restriction&&system_restriction::Result(base,c,p,*b.restriction,e);
     if(r.kind==AutoResearch)return b.automatic&&auto_research::Result(base,c,p,*b.automatic,e);
@@ -1435,7 +1504,7 @@ bool result(Record& r,const Before& b,bool single=false){
         r.spyArchive={};
         return true;
     }
-    if(r.kind==SiteArchive){
+    if(chapter(r.kind)){
         if(single||!archaeology::ConfirmPairedArchive(base,r.archive,r.source,r.serial,e))return false;
         e["archive_text_bytes"]=r.archive.text.size();
         r.archive={};
@@ -1569,7 +1638,22 @@ bool result(Record& r,const Before& b,bool single=false){
         return true;
     }
     if(r.method=="declare_war"){
-        if(!war_actions::DeclarationResult(base,c,p,b.wars,e))return false;
+        if(b.wars.contains("joint_vote"))r.priorWars["joint_vote"]=b.wars.at("joint_vote");
+        war_actions::ObserveInvitation(base,c,p,r.priorWars,e);
+        if(!war_actions::DeclarationResult(base,c,p,b.wars,e)){
+            if(single||!p.contains("invited_attacker_ids"))return false;
+            // The native Execute can precede an invitee's decision by many
+            // ticks. Keep the pre-command identities without retaining full
+            // diplomatic snapshots or claiming an invitation was accepted.
+            r.priorWars["wars_available"]=true;
+            r.priorWars["wars"]=J::array();
+            for(const auto& old:b.wars.at("wars"))r.priorWars["wars"].push_back({{"war_id",old.at("war_id")}});
+            r.observedWar=num(e,"war_id");
+            e.update(p);
+            e.update({{"country_id",c},{"waiting_for","war_declaration"},
+                {"readback_confirmed",false},{"completion_confirmed",false}});
+            return true;
+        }
         e["completed"]=true;
         return true;
     }
@@ -1745,7 +1829,7 @@ bool payload(Ptr cmd,const Record& w,bool submitted){
     if(!decode(cmd,v))return false;
     auto p=w.args;
     if(w.kind==SpyArchive)return w.method==v.method&&p==v.args&&w.spyArchive==v.spyArchive;
-    if(w.kind==SiteArchive)return w.method==v.method&&p==v.args&&w.archive==v.archive;
+    if(chapter(w.kind))return w.method==v.method&&p==v.args&&w.archive==v.archive;
     if(w.kind==Design)return w.args==v.args;
     if(w.kind==Special){
         p.erase("append_queue");p.erase("toward_system_id");
@@ -1799,6 +1883,21 @@ template<unsigned i> void callback(Ptr cmd){
         std::lock_guard lock(guard);
         auto finish=[&](Record& w){
             if(w.stage==3&&w.serial==r.serial&&w.source==r.source&&w.identity==r.identity){
+                if(r.method=="declare_war"){
+                    // A later attempt against the same principal cannot
+                    // retrospectively prove an earlier unanswered invitation.
+                    auto supersede=[&](Record& old){
+                        if(old.priorWars.is_object()&&!old.localTerminal.is_object()&&old.country==r.country&&
+                           num(old.args,"target_country_id")==num(r.args,"target_country_id")){
+                            J vote=J::object();
+                            if(!war_actions::ObserveInvitation(base,old.country,old.args,old.priorWars,vote))vote.clear();
+                            if(!joint::ballotEnd(vote))vote["invitation_state"]="superseded";
+                            old.localTerminal=std::move(vote);
+                        }
+                    };
+                    for(auto& old:projectHistory)supersede(old);
+                    if(!host)for(auto& old:peer)supersede(old);
+                }
                 if(r.kind==TerraformCancel){
                     auto cancelStart=[&](Record& start){
                         if(start.kind!=TerraformStart||start.stage!=4||start.country!=r.country||
@@ -2180,7 +2279,8 @@ J singleAction(Ptr image,Id c,const J& params,const std::function<bool()>& live,
             out.update({{"operation_phase","accepted"},{"native_accepted",true},{"completion_confirmed",false},
                         {"readback_confirmed",false},{"operation_confirmed",false},{"do_not_retry",true}});
             explore::singles.push_back({scope,std::string(operation),r.discovery,explore::observe(r.discovery)});
-        }else out.update({{"confirmation_scope","fleet_auto_survey_order_enabled"},{"completion_confirmed",true}});
+        }else out.update({{"confirmation_scope",args.contains("automation_options")?
+            "fleet_automation_order_enabled":"fleet_auto_survey_order_enabled"},{"completion_confirmed",true}});
     }
     if(k==Cancel||k==Raise||k==Lower){
         for(auto key:{"queue_id","queue_item_id","cancellation_confirmed","refund_confirmed","refund_raw",
@@ -2310,10 +2410,16 @@ unsigned install(Ptr image,bool asHost){
     civic("cast_vote",mine(Vote)&&ballot::ready());
     civic(template_retrofit::Action,mine(RetrofitTemplate)&&template_retrofit::Profile(image));
     civic(system_restriction::Action,mine(SystemRestriction)&&system_restriction::Profile(image));
+    for(unsigned i=0;i<additional::entries.size();++i){
+        const auto& d=additional::entries[i];
+        civic(d.action,mine(Additional+i)&&d.profile(image,d.action));
+    }
+    civic(additional::killer.action,mine(Service)&&use_planet_killer::Profile(image));
     civic(auto_research::Action,mine(AutoResearch)&&auto_research::Profile(image));
     for(unsigned i=0;i<galactic_orders::Actions.size();++i)
         civic(galactic_orders::Actions[i],mine(GalPropose+i)&&galactic_orders::Profile(image,i));
     installedProfiles.set("spy_event_archive",mine(SpyArchive)&&spy_event::PairedChoiceProfile(image));
+    installedProfiles.set("rift_event_archive",mine(RiftArchive)&&archaeology::PairedRiftProfile(image));
     installedProfiles.set("market_buy",mine(TradeBuy)&&exchange::ready(TradeBuy));
     installedProfiles.set("market_sell",mine(TradeSell)&&exchange::ready(TradeSell));
     civic("market_trade",installedProfiles.has("market_buy")||installedProfiles.has("market_sell"));
@@ -2435,7 +2541,8 @@ const char* prepare(Ptr image,Id c,Id source,const std::string& id,const std::st
             return "spy_archive_preflight_failed";
         ok=true;
     }else if(method=="resolve_event"&&p.value("site_stage","")=="archive"){
-        if(!siteChoiceReady(image)||!p0::events_held(c)||!archaeology::PreparePairedArchive(base,c,p,command,nativeArgs,archive))
+        const bool ready=p.contains("astral_rift_id")?mine(RiftArchive)&&archaeology::PairedRiftProfile(image):siteChoiceReady(image);
+        if(!ready||!p0::events_held(c)||!archaeology::PreparePairedArchive(base,c,p,command,nativeArgs,archive))
             return "site_archive_preflight_failed";
         ok=true;
     }else if(design){
@@ -2469,6 +2576,11 @@ const char* prepare(Ptr image,Id c,Id source,const std::string& id,const std::st
     }else if(method=="set_domain_control"&&leader_orders::EnvoyAction(action)){
         ok=yes(p,"commit")&&mine(Assign)&&leader_orders::Prepare(base,c,p,command);
         if(!ok)return "envoy_post_not_prepared";
+    }else if(const auto d=additional::Find(action);method=="set_domain_control"&&d){
+        const auto kind=d==&additional::killer?static_cast<unsigned>(Service):
+            Additional+static_cast<unsigned>(d-additional::entries.data());
+        ok=mine(kind)&&d->profile(base,d->action)&&d->prepare(base,c,p,command,out);
+        if(!ok)return "native_player_action_not_prepared";
     }else if(method=="set_domain_control"&&action==auto_research::Action){
         ok=mine(AutoResearch)&&auto_research::Prepare(base,c,p,command,out);
         if(!ok)return "auto_research_not_prepared";
@@ -2580,7 +2692,7 @@ const char* prepare(Ptr image,Id c,Id source,const std::string& id,const std::st
         ok=p.contains("remove")&&p.at("remove").is_boolean()&&claims::PreparePaired(base,c,num(p,"system_id"),yes(p,"remove"),command);
     else if(method=="declare_war"||method=="offer_peace")
         ok=war_actions::PreparePaired(base,c,target,p.value("casus_belli",""),p.value("war_goal",""),
-            num(p,"war_id"),p.value("peace_status",""),command);
+            num(p,"war_id"),p.value("peace_status",""),command,p);
     else if(method=="order_survey"&&action=="assign_scientist"&&yes(p,"commit")){
         science_leader::Assign(base,c,f,num(p,"leader_id"),live,&command);ok=command!=0;
     }else if(method=="order_survey"&&yes(p,"commit")&&(action=="research_anomaly"||action=="auto_survey")){
@@ -2684,7 +2796,7 @@ const char* prepare(Ptr image,Id c,Id source,const std::string& id,const std::st
             r.spyArchive=std::move(spyArchive);
             r.archiveOption=num(p,"option_index");
         }
-        if(r.kind==SiteArchive){
+        if(chapter(r.kind)){
             r.archive=std::move(archive);
             r.archiveOption=num(p,"option_index");
         }
@@ -2808,7 +2920,7 @@ void collect(J& rows){
             // manifest. Preserve a local terminal before that delay expires.
             if((w.kind==Embark||w.kind==Land)&&!yes(w.effect,"completed")&&!yes(w.effect,"loss_confirmed")&&
                 !w.localTerminal.is_object())later(w);
-            if(w.kind==SiteArchive||w.kind==SpyArchive)e["archive_option_intent"]=w.archiveOption;
+            if(chapter(w.kind)||w.kind==SpyArchive)e["archive_option_intent"]=w.archiveOption;
             if(!w.token.empty())e["build_token"]=w.token;
             if(w.kind==DesignRemove&&w.designRequest.is_object())e["design_request"]=w.designRequest;
             if(w.kind==Design){
@@ -2819,22 +2931,22 @@ void collect(J& rows){
             if(w.quote.is_object())e["cost_raw"]=w.quote;
         }
         else if(federationBallot(w)||(!yes(w.effect,"completed")&&!yes(w.effect,"loss_confirmed"))){
-            auto update=w.terminal.is_object()?w.terminal:later(w);
+            const bool refresh=w.method=="declare_war"&&yes(w.terminal,"war_started");
+            auto update=w.terminal.is_object()&&!refresh?w.terminal:later(w);
             if(!update.empty()){
                 if(resolved(w,update))w.terminal=update;
                 e["follow"]=std::move(update);
             }
         }
         if(w.kind==Land)e["paired_action"].erase("army_id");
-        rows.push_back(e);
-        // Both API entry points use the identical create/update command.
-        // The native name kind and key identify the prior design on wire.
-        if(!host&&w.kind==Design&&w.method=="create_ship_design"){
-            e["method"]="update_ship_design";rows.push_back(std::move(e));
-        }
+        // Publish each design Execute exactly once. A save-as-new is
+        // natively a create. The Host matches that row to its versioned
+        // update recipe in sameNativeMethod, without a second alias.
         if(!host&&w.kind==Embark&&w.args.at("action")=="embark"){
-            e["method"]="embark_army";e["paired_action"].erase("action");rows.push_back(std::move(e));
+            rows.push_back(e);
+            e["method"]="embark_army";e["paired_action"].erase("action");
         }
+        rows.push_back(std::move(e));
     };
     if(host)emit(local);
     else{
@@ -2847,7 +2959,7 @@ void collect(J& rows){
         for(unsigned i=0;i<count&&count>2;++i){
             auto& w=peer[rotating++%count];
             if(&w==&recent(0)||&w==&recent(1)||w.stage!=4||w.country!=targetCountry())continue;
-            if(!federationBallot(w)&&!w.ship&&!w.probe&&!w.navy&&w.kind!=Land&&w.kind!=Embark&&w.kind!=Service&&w.kind!=Attack&&w.kind!=Upgrade&&
+            if(w.method!="declare_war"&&!federationBallot(w)&&!w.ship&&!w.probe&&!w.navy&&w.kind!=Land&&w.kind!=Embark&&w.kind!=Service&&w.kind!=Attack&&w.kind!=Upgrade&&
                w.kind!=Special&&w.kind!=Reinforce&&w.kind!=PlatformUpgrade&&w.kind!=TerraformStart&&!megaFollow(w.kind)&&w.kind!=Disband&&
                w.kind!=NationalProject&&w.kind!=TemplateApply&&w.kind!=BeginUplift&&w.kind!=Excavation&&w.kind!=CollectData&&
                !(w.kind==EnactDecision&&yes(w.effect,"queue_append_confirmed"))&&!navigationAction(w.kind)&&!explore::is(w))continue;
@@ -3045,6 +3157,13 @@ void follow(Ptr image,Id c,J& op,const J& remote){
         auto value=cached?r.terminal:later(r);
         if(value.empty())return;
         const bool agreed=compareFollow(r,op,remote,value,cached);
+        if(r.method=="declare_war"){
+            if(agreed&&(resolved(r,value)||joint::sameVote(r.effect,value))){
+                if(resolved(r,value))r.terminal=value;
+                updateDeclaration(op,value);
+            }
+            return;
+        }
         if(agreed&&projectRecord(r)&&!resolved(r,value)){
             if(num(value,"project_id")!=num(r.effect,"project_id")||num(value,"country_id")!=r.country||
                value.value("action","")!=r.args.value("action",""))return;

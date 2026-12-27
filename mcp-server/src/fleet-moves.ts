@@ -67,7 +67,7 @@ export class FleetMoves {
         const queued=rows.filter(x=>x.queue_confirmed===true).length;
         const arrived=rows.filter(x=>x.arrival_confirmed===true).length;
         return this.result({...actor,status,...(first?{country_id:first.country}:{}),data:{
-          operation_id:id,method:methodName,target_system_id:target,fleet_ids:fleets,fleet_results:rows,
+          operation_id:id,method:methodName,target_system_id:target,...pick(args,"target_x_raw","target_y_raw"),fleet_ids:fleets,fleet_results:rows,
           queue_confirmed_count:queued,arrival_confirmed_count:arrived,all_queues_confirmed:queued===fleets.length,
           completion_confirmed:arrived===fleets.length,atomic:false,do_not_retry:true,readback_only:attempts===0,
           attempted_this_call:attempts,...(!replay&&attempts?{not_attempted_this_call:fleets.length-attempts}:{}),
@@ -93,6 +93,7 @@ export class FleetMoves {
         const ordinary=r.method===methodName&&(r.action==null||r.action==="move")&&r.fleet_id===fleets[i];
         if(target===undefined&&ordinary&&valid(r.target_system_id))target=r.target_system_id;
         const match=ordinary&&valid(target)&&target===r.target_system_id&&
+          (read||(r.target_x_raw??0)===(args.target_x_raw??0)&&(r.target_y_raw??0)===(args.target_y_raw??0))&&
           (read||Boolean(r.append_queue)===Boolean(args.append_queue)&&Boolean(r.replace_current)===Boolean(args.replace_current));
         const q=Array.isArray(r.native_order_ids)?r.native_order_ids:[];
         const previous=Array.isArray(r.preceding_order_ids)?r.preceding_order_ids:undefined;

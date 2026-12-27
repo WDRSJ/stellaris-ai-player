@@ -1,7 +1,7 @@
 import { attentionTargets, subjectTargets } from "./attention-links.js";
 import { businessGrantIssue, domainActions } from "./p0.js";
 import { unsupportedVariant } from "./p0-business.js";
-import { actionMenu, galacticActions, type PlayerAction } from "./player-actions.js";
+import { actionMenu, automationByRole, automationOptions, galacticActions, type PlayerAction } from "./player-actions.js";
 
 type Row=Record<string,unknown>;
 type Route=(method:string)=>{tool:string;op?:string};
@@ -13,7 +13,9 @@ import {isAgreementAction,isFederationDraft} from "./p0-business.js";
 export const combatArgs:Record<string,string>={direct_attack:"target_fleet_id",follow_fleet:"target_fleet_id",merge:"other_fleet_id",split_ship:"ship_id",
   template_add_one:"design_id",template_remove_one:"design_id",stance:"stance",upgrade:"construction_queue_id",set_home_base:"starbase_id"};
 const native=["outpost_probe_fleet_id","outpost_native_valid","outpost_resource_deficit","restricted_by_empire","quote_available","eligibility_checked","submission_reason","reserved_resources_raw","queue_item_id","position","progress_raw","progress_needed_raw","level","district_key","district_level_before","district_level_after","replacement","existing_key","current_key","can_submit","can_land","can_invade","native_land_armies_valid","current_zone_key","buildings_in_current_zone","zone_slot_index","native_valid","native_slot_valid","submission_supported","slot_enabled","selected","available","active_designation_key","automatic","native_append_valid","native_replace_valid","selectable","owned","adoption_met","currently_available","allowed","can_build","option_allowed","approach_locked",
-  "auto_research_enabled","manual_template_before","manual_template_if_applied","home_starbase_id",
+  "auto_research_enabled","manual_template_before","manual_template_if_applied","home_starbase_id","automation_options",
+  "invitation_eligible","invitation_willing","acceptance_confirmed","invited_attacker_ids",
+  "automation_keys","automation_key_options","snare_design_id",
   "prerequisite_met","option_potential","group_potential","reason","unavailable_reason","native_explanation","cost","effective_cost","estimated_days","estimate_excludes_queue_wait","deficit_raw","stockpile_raw","quote",
   "native_settlement_eligible_now","current_budget_total","amount_raw","total_raw","cost_raw","price_condition","meets_price_now","current_total_raw","selection_available","dialog_step",
   "empire_applicable","availability_state","assigned","current_task","current_target_country_id","acceptance_mode","acceptance_reason","auto_accepted",
@@ -55,6 +57,8 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
       ...(Object.keys(evidence).length?{evidence}:{})});
   }
   const read=(method:string,params:Row)=>add(method,params,{},[],true);
+  if(method==="get_fleets"&&list==="rows"&&Array.isArray(p.ship_ids)&&row.membership_verified===true&&row.fleet_id!=null)
+    read("get_fleets",{fleet_id:row.fleet_id,composition:true});
   const checkedRefits=new Set<string>();
   function refitChecks(source:Row){
     const check=source.refit_check;
@@ -88,6 +92,8 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
   }
   const fleet_id=row.fleet_id??p.fleet_id, planet_id=row.planet_id??p.planet_id;
   if(method==="get_control_state"&&list==="operations"&&typeof row.operation_id==="string"){
+    if(row.created_template_id!=null&&row.readback_confirmed===true)
+      read("get_fleets",{role:"templates",template_id:row.created_template_id});
     if(row.method==="update_ship_design"||row.method==="set_domain_control"&&row.action==="retrofit_fleet_template"){
       const design_id=row.method==="update_ship_design"?row.new_design_id:row.target_design_id;
       if(design_id!=null&&row.readback_confirmed===true){
@@ -120,6 +126,191 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
       if(typeof offset==="number"&&Number.isSafeInteger(offset)&&offset>=0)
         read("get_control_state",{operation_id:row.operation_id,[key+"_offset"]:offset,
           ...(key==="detail_receipt"&&record(page)?{detail_version:page.version}:{})});
+    }
+  }
+  // Use the same action metadata as discovery. Missing or stale observations
+  // must not turn into an invented toggle state, target or legal quote.
+  const choice=(action:PlayerAction,seed:Row={})=>nativeAction(action,seed,{});
+  if(method==="get_fleets"&&list==="fleets"&&row.fleet_id!=null){
+    const fleet_id=row.fleet_id;
+    for(const a of ["disband_fleet","activate_cloaking","deactivate_cloaking"] as const)
+      if(row["can_"+a]===true)choice(a,{fleet_id});
+    if(typeof row.force_evasive_pathfinding==="boolean")
+      choice("set_force_evasive_pathfinding",{fleet_id,enabled:!row.force_evasive_pathfinding});
+    if(row.rally_troops_available===true&&typeof row.rally_troops==="boolean")
+      choice("toggle_fleet_rally_troops",{fleet_id,enabled:!row.rally_troops});
+    for(const m of items(row.mission_options))
+      if(m.available===true&&typeof m.mission_key==="string"&&m.selected!==true)
+        nativeAction("switch_fleet_mission",{fleet_id,mission_key:m.mission_key},m);
+    for(const option of items(row.bombardment_options))
+      if(option.available===true&&typeof option.bombardment_stance==="string"&&option.selected!==true)
+        nativeAction("set_bombardment_stance",{fleet_id,bombardment_stance:option.bombardment_stance},option);
+    if(Number.isInteger(row.automation_group)&&Array.isArray(row.automation_keys)&&
+       Array.isArray(row.automation_key_options)&&row.controlled!==false&&row.owned!==false)
+      nativeAction("set_fleet_automation",{automation_group:row.automation_group},row);
+    const stance=row.space_fauna_growth_stance;
+    if(stance===0||stance===1)choice("set_space_fauna_growth_stance",{fleet_id,stance:1-stance});
+    if(typeof row.can_disband_fleet==="boolean")choice("rename_fleet",{fleet_id});
+  }
+  if(method==="get_fleets"&&p.role==="templates"){
+    if(row.can_create_fleet_template===true)choice("create_fleet_template");
+    if(list==="templates"&&row.template_id!=null){
+      const template_id=row.template_id;
+      read("get_fleets",{role:"templates",template_id});
+      for(const a of ["copy_fleet_template","destroy_fleet_template","overwrite_fleet_template"] as const)
+        if(row["can_"+a]===true)nativeAction(a,{template_id},row);
+    }
+  }
+  if(method==="get_military_ship_build_options"&&p.starbase_management===true&&row.starbase_id!=null)
+    for(const a of ["downgrade_starbase","dismantle_starbase"] as const)
+      if(row["can_"+a]===true)choice(a,{starbase_id:row.starbase_id});
+  if(method==="get_situations"&&list==="archaeological_sites"&&row.excavator_fleet_id!=null&&row.site_id!=null)
+    choice("leave_archaeological_site",{site_id:row.site_id});
+  if(method==="get_diplomacy"&&list==="first_contacts"&&row.first_contact_id!=null){
+    if(typeof row.tracked==="boolean")choice("track_first_contact",{first_contact_id:row.first_contact_id,enabled:!row.tracked});
+    if(typeof row.pinned==="boolean")choice("pin_first_contact",{first_contact_id:row.first_contact_id,enabled:!row.pinned});
+  }
+  if(method==="get_government"&&p.archive==="vivarium"&&list==="vivarium_critters"&&row.vivarium_critter_id!=null){
+    if(row.can_cull===true)choice("cull_vivarium_critter",{vivarium_critter_id:row.vivarium_critter_id});
+    if(typeof row.ship_category_key==="string"&&typeof row.category_auto_culling==="boolean")
+      choice("configure_auto_culling",{ship_category_key:row.ship_category_key,enabled:!row.category_auto_culling});
+  }
+  if(method==="get_government"&&p.archive===true){
+    if(row.vivarium_available===true)read("get_government",{archive:"vivarium"});
+    if(typeof row.auto_culling==="boolean"){
+      choice("configure_auto_culling",{enabled:!row.auto_culling});
+      for(const c of items(row.culling_categories))
+        if(typeof c.ship_category_key==="string"&&typeof c.enabled==="boolean")
+          choice("configure_auto_culling",{enabled:!c.enabled,ship_category_key:c.ship_category_key});
+    }
+    if(typeof row.auto_buy==="boolean")choice("configure_auto_buy",{enabled:!row.auto_buy});
+    if(row.exhibit_id!=null){
+      const exhibit_id=row.exhibit_id;
+      if(row.location==="display"&&row.exhibit_state===1&&!row.specimen_key)choice("unlock_exhibit",{exhibit_id});
+      if(row.specimen_key){
+        choice("sell_specimen",{exhibit_id});
+        if(row.location==="storage")choice("display_specimen",{exhibit_id});
+        if(row.location==="display"){
+          choice("store_specimen",{exhibit_id});
+          if(row.exhibit_state===2&&typeof row.activated==="boolean")choice("toggle_exhibit",{exhibit_id,enabled:!row.activated});
+        }
+      }
+    }
+  }
+  if(method==="get_government"&&p.civic_targets===true){
+    if(list==="data"){
+      choice("rename_country");
+      if(record(row.crisis_progression)&&row.crisis_progression.active===true)
+        read("get_situations",{projects:true});
+      if(record(row.ruler_titles))choice("rename_ruler_titles",{heir:false});
+      if(record(row.heir_titles))choice("rename_ruler_titles",{heir:true});
+      if(row.ideology_id!=null)choice("rename_ideology",{ideology_id:row.ideology_id});
+      for(const network of items(row.waystation_networks))if(network.waystation_network_id!=null)
+        choice("rename_waystation_network",{waystation_network_id:network.waystation_network_id});
+      if(Array.isArray(row.council_position_definitions))
+        for(const position_key of row.council_position_definitions)if(typeof position_key==="string"&&position_key)
+          choice("unlock_council_position",{position_key});
+      if(record(row.election)){
+        if(row.election.active===false&&record(row.emergency_election))
+          nativeAction("emergency_election",{},row.emergency_election);
+        if(row.election.manual_selection===true&&Array.isArray(row.election.candidate_leader_ids)){
+          for(const leader_id of new Set([...row.election.candidate_leader_ids,row.election.incumbent_leader_id]))
+            if(Number.isSafeInteger(leader_id))choice("elect_ruler",{leader_id});
+        }
+      }
+    }
+    const support=list==="election.support_candidates"?[row]:record(row.election)?items(row.election.support_candidates):[];
+    for(const candidate of support)if(candidate.leader_id!=null)
+      nativeAction("support_election_candidate",{leader_id:candidate.leader_id},candidate);
+    for(const faction of list==="factions"?[row]:items(row.factions)){
+      const faction_id=faction.faction_id;
+      if(faction_id==null)continue;
+      choice("rename_faction",{faction_id});
+      for(const option of items(faction.actions))if(typeof option.action_key==="string"&&option.action_key)
+        nativeAction("faction_action",{faction_id,action_key:option.action_key},option);
+    }
+    for(const relation of list==="patron_relations"?[row]:items(row.patron_relations)){
+      for(const option of items(relation.accords))if(relation.relation_id!=null&&option.active_accord!=null)
+        nativeAction("activate_accord",{relation_id:relation.relation_id,active_accord:option.active_accord},option);
+      const {relation_id,calling,next_completion}=relation;
+      if(relation_id==null||relation.callings_readable!==true)continue;
+      if(record(calling)&&calling.native_valid===true&&calling.completed===false&&calling.calling_key)
+        nativeAction("reject_calling",{relation_id,calling_key:calling.calling_key},calling);
+      if(record(next_completion)&&next_completion.native_valid===true&&next_completion.completion_id!=null&&next_completion.completion_key_id!=null)
+        nativeAction("confirm_calling_completion",{relation_id,...fields(["completion_key_id","completion_id"],next_completion)},next_completion);
+    }
+  }
+  if(method==="get_government"&&list==="council_positions"&&row.position_id!=null)
+    choice("rename_council_titles",{position_id:row.position_id});
+  if(method==="get_galaxy"&&p.sectors===true&&(list==="sectors"||list==="sector")){
+    const sector_id=row.sector_id;
+    if(sector_id!=null){
+      choice("rename_sector",{sector_id});
+      if(typeof row.auto_expand==="boolean")choice("set_sector_auto_expand",{sector_id,enabled:!row.auto_expand});
+      if(row.is_core===false)choice("delete_sector",{sector_id});
+      // An adjacent system must be selected by the player. Do not pick one
+      // from an unrelated page or identify it by a planet reference.
+      choice("add_to_sector",{sector_id});
+      if(Array.isArray(row.known_system_ids))
+        for(const system_id of row.known_system_ids)if(Number.isSafeInteger(system_id))
+          choice("remove_from_sector",{sector_id,system_id});
+    }
+    for(const colony of items(row.colonies)){
+      const planet_id=colony.planet_id;
+      if(planet_id==null)continue;
+      if(colony.carrier_type==="planet")choice("rename_planet",{planet_id});
+      if(typeof colony.colony_automation==="boolean")
+        choice("set_colony_automation",{planet_id,enabled:!colony.colony_automation});
+      if(row.unassigned===true)choice("create_sector",{planet_id});
+      if(sector_id!=null&&row.capital_planet_id!==planet_id)
+        choice("move_sector_capital",{sector_id,planet_id});
+    }
+  }
+  if(method==="get_star_systems"&&list==="systems"&&row.owned_by_empire===true&&row.system_id!=null)
+    choice("rename_system",{system_id:row.system_id});
+  if(method==="get_leaders"&&list==="hired_leaders"&&row.leader_id!=null)choice("rename_leader",{leader_id:row.leader_id});
+  if(method==="get_armies"&&list==="armies"&&row.army_id!=null)choice("rename_army",{army_id:row.army_id});
+  if(method==="get_fleets"&&list==="fleets"&&row.controlled===true){
+    if(row.ship_id!=null&&row.is_colonizer===true&&typeof row.pending_automation==="boolean"&&
+       (row.pending_designation_key===null||typeof row.pending_designation_key==="string")){
+      // Preserve the current designation on automation changes. Omission
+      // selects automatic designation, so never infer it from a missing key.
+      choice("set_pending_colony_designation",{ship_id:row.ship_id,enabled:!row.pending_automation,
+        designation_key:row.pending_designation_key??undefined});
+    }
+    if(row.ship_count===1&&row.ship_id!=null)choice("rename_ship",{ship_id:row.ship_id});
+    else for(const ship of items(row.ships))if(ship.ship_id!=null)choice("rename_ship",{ship_id:ship.ship_id});
+  }
+  if(method==="get_fleets"&&list==="rows"&&p.composition===true&&p.ship_roster===true&&
+      row.ship_id!=null&&fleet_id!=null&&fleet_id===p.fleet_id)choice("rename_ship",{ship_id:row.ship_id});
+  if(method==="get_fleets"&&list==="owned_megastructures.items"&&row.megastructure_id!=null){
+    const megastructure_id=row.megastructure_id;
+    const price=(table:unknown,key:string)=>record(table)&&record(table[key])?{cost_raw:table[key]}:{};
+    if(Array.isArray(row.overclock_options))for(const key of row.overclock_options)
+      if(typeof key==="string"&&key&&key!==row.overclock_key)
+        nativeAction("overclock_megastructure",{megastructure_id,overclock_key:key},price(row.overclock_costs_raw,key));
+    if(Array.isArray(row.modules)){
+      const occupied=new Set<number>();
+      for(const slot of items(row.modules)){
+        const {slot_index,module_key}=slot;
+        if(typeof slot_index!=="number"||!Number.isSafeInteger(slot_index)||slot_index<0)continue;
+        occupied.add(slot_index);
+        if(typeof module_key==="string"&&module_key)
+          choice("dismantle_megastructure_module",{megastructure_id,slot_index,module_key});
+      }
+      const capacity=row.module_capacity;
+      if(typeof capacity==="number"&&Number.isSafeInteger(capacity)&&capacity>0&&Array.isArray(row.module_options)){
+        // Avoid the module × slot cross product. A unique free slot is
+        // unambiguous. Otherwise leave slot_index for the player to select.
+        let first:number|undefined,more=false;
+        for(let i=0;i<capacity;++i)if(!occupied.has(i)){
+          if(first!==undefined){more=true;break;}
+          first=i;
+        }
+        if(first!==undefined)for(const key of row.module_options)if(typeof key==="string"&&key)
+          nativeAction("build_megastructure_module",{megastructure_id,module_key:key,...(more?{}:{slot_index:first})},
+            price(row.module_costs_raw,key));
+      }
     }
   }
   if(method==="get_status"&&list==="attention"){
@@ -190,6 +381,24 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
   }
   if(method==="get_star_systems"&&list==="systems"){
     const system_id=row.system_id,target_system_id=system_id;
+    if(p.purpose==="science_tasks"||p.purpose==="planet_killer_targets"){
+      const killer=p.purpose==="planet_killer_targets";
+      const a=row.arguments;
+      if(row.native_valid===true&&record(a)&&a.action===row.action&&a.fleet_id===(killer?p.fleet_id:p.science_fleet_id)&&
+         row.fleet_id===a.fleet_id&&a.commit===true&&system_id===p.system_id&&Array.isArray(row.queue_modes)){
+        const task=a.action;
+        const same=(key:string)=>row[key]!=null&&a[key]===row[key];
+        if(killer!==(task==="use_planet_killer"))return cards;
+        if(task==="use_planet_killer"&&same("planet_id")||
+           task==="explore_astral_rift"&&same("astral_rift_id")||
+           task==="initiate_cosmic_storm"&&same("planet_id")||
+           task==="sustain_cosmic_storm"&&same("planet_id")&&same("storm_id")||
+           task==="send_gravity_snare"&&same("system_id")&&same("target_fleet_id")&&row.snare_design_id!=null)
+          for(const queue_mode of ["append","replace"])if(row.queue_modes.includes(queue_mode))
+            nativeAction(task,{...a,queue_mode},row);
+      }
+      return cards;
+    }
     if(p.purpose==="projects"||p.purpose==="debris"){
       if(row.project_id!=null)read("get_situations",{projects:true,project_id:row.project_id});
       if(row.collect_data_available===true&&row.project_id!=null){
@@ -222,6 +431,9 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
     if(row.planet_id!=null&&p.purpose!=null)
       read("get_colonization_options",{planet_id:row.planet_id});
     if(row.body_details_truncated===true)read("get_star_systems",{purpose:"bodies",system_id});
+    if(system_id!=null&&(row.storm_id!=null||row.has_astral_rift===true||p.system_id===system_id))
+      add("get_star_systems",{system_id,purpose:"science_tasks",science_fleet_id:p.science_fleet_id,
+        available_only:true},{},["science_fleet_id"],true);
     for(const key of ["project_query","debris_query"])
       if(record(row[key]))read("get_star_systems",{...row[key],science_fleet_id:p.science_fleet_id});
     const pathFleet=p.science_fleet_id??p.constructor_fleet_id;
@@ -299,6 +511,10 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
   }
   if(method==="get_fleets"&&list==="rows"&&p.composition===true&&fleet_id!=null&&fleet_id===p.fleet_id){
     if(p.ship_roster===true){
+      if(row.ship_id!=null){
+        choice("rename_ship",{ship_id:row.ship_id});
+        choice("set_ship_design_upgrade_target",{fleet_id,ship_id:row.ship_id});
+      }
       if(record(row.split_query)&&row.split_query.ship_id===row.ship_id&&row.split_query.fleet_id===fleet_id)
         read("get_military_action",{action:"split_ship",fleet_id,ship_id:row.ship_id});
       read("get_fleets",{fleet_id,composition:true});
@@ -358,12 +574,27 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
         read("get_fleets",{fleet_id,retrofit_options:true});
     }
     add("get_star_systems",{route_fleet_id:fleet_id},{},["system_id"],true);
-    if(row.role==="science"||row.can_survey===true||row.is_science===true){
+    const science=row.role==="science"||row.can_survey===true||row.is_science===true;
+    const constructor=row.is_constructor===true||row.role==="constructor";
+    if(science||constructor||Array.isArray(row.automation_options)){
+      const automation_options=Array.isArray(row.automation_options)?row.automation_options:
+        science&&constructor?[...automationOptions]:[...(science?automationByRole.science:automationByRole.constructor)];
+      const missing=["commit","operation_id"];
+      if(!automation_options.includes("survey"))missing.push("automation_options");
+      const busy=Number(row.native_order_count)>0||Array.isArray(row.native_orders)&&row.native_orders.length>0;
+      const modes=busy?[{append_queue:true},{replace_current:true}]:[{}];
+      if(automation_options.length&&row.controlled!==false&&row.owned!==false)
+        for(const mode of modes)add("order_survey",{action:"auto_survey",fleet_id,...mode},{automation_options},missing);
+    }
+    if(row.planet_killer_weapon&&row.system_id!=null)
+      read("get_star_systems",{purpose:"planet_killer_targets",fleet_id,system_id:row.system_id});
+    if(science){
+      if(row.system_id!=null)
+        read("get_star_systems",{purpose:"science_tasks",science_fleet_id:fleet_id,system_id:row.system_id,available_only:true});
       read("get_star_systems",{science_fleet_id:fleet_id,purpose:"unsurveyed",...(row.system_id!=null?{from_system_id:row.system_id}:{})});
-      add("order_survey",{action:"auto_survey",fleet_id},{},["commit","operation_id"]);
       add("order_survey",{action:"assign_scientist",fleet_id},{},["leader_id","commit","operation_id"]);
     }
-    if(row.is_constructor===true||row.role==="constructor"){
+    if(constructor){
       read("get_special_expansion_options",{fleet_id,menu_only:true});
       read("get_special_expansion_options",{fleet_id});
       read("get_special_expansion_options",{fleet_id,station_type:"all"});
@@ -488,7 +719,7 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
   if(method==="get_species"&&list==="data"&&p.template_action!=null&&row.submission_supported===true&&
       row.native_valid===true&&row.selectable!==false){
     const action=p.template_action==="apply"?"apply_species_template":p.template_action==="modify"?"modify_species_template":"create_species_template";
-    nativeAction(action,fields(["species_id","source_species_id","colony_ids","trait_keys","name"],p),row);
+    nativeAction(action,fields(["species_id","source_species_id","colony_ids","trait_keys","name","plural","adjective"],p),row);
   }
   if(method==="get_species"&&p.rights===true&&schema(method)?.default_rights){
     if(list==="rows"&&p.default_rights!==true&&p.species_id==null)read(method,{rights:true,default_rights:true});
@@ -623,6 +854,11 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
   if(method==="get_species"&&list==="delete_check"&&record(row.arguments)&&row.arguments.action==="delete_species_template")
     nativeAction("delete_species_template",row.arguments,row);
   if(["get_planets","get_colonies"].includes(method)&&["planets","colonies"].includes(list)){
+    if(row.planet_id!=null&&row.colony_id!=null){
+      if(row.carrier_type!=="ship")choice("rename_planet",{planet_id:row.planet_id});
+      if(row.is_capital!==true)choice("move_capital",{planet_id:row.planet_id});
+      choice("create_sector",{planet_id:row.planet_id});
+    }
     read("get_planet_build_options",{planet_id,buildable_only:false,include_queued:true});
     read("get_planet_build_options",{planet_id,site_page:true});
     read("get_planet_build_options",{planet_id,construction_type:"clear_deposit_blocker",include_queued:true});
@@ -750,16 +986,21 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
     if(row.project_id!=null)read("get_situations",{projects:true,project_id:row.project_id,check_choices:true});
     if(row.system_id!=null)read("get_star_systems",{system_id:row.system_id});
   }
-  if(method==="get_situations"&&list==="archaeological_sites"){
+  if(row.astral_rift_id!=null&&method==="get_star_systems"&&p.purpose!=="science_tasks")
+    read("get_situations",{astral_rifts:true,astral_rift_id:row.astral_rift_id});
+  if(method==="get_situations"&&(list==="archaeological_sites"||list==="astral_rifts")){
+    const location=list==="astral_rifts"?{astral_rift_id:row.astral_rift_id}:{site_id:row.site_id};
+    if(list==="astral_rifts"&&row.astral_rift_id!=null&&p.astral_rift_id==null&&p.check_choices!==true)
+      read("get_situations",{astral_rifts:true,...location});
     for(const event of items(row.pending_choices))if(typeof event.archive_operation_id==="string"){
       read("get_control_state",{operation_id:event.archive_operation_id});
       if(!paired&&event.site_selection_can_continue===true&&event.original_option_index!=null)
-        add("resolve_event",{site_id:row.site_id,event_instance_id:event.event_instance_id,
+        add("resolve_event",{...location,event_instance_id:event.event_instance_id,
           option_index:event.original_option_index,operation_id:event.archive_operation_id},event,["commit"]);
     }
     for(const event of items(row.pending_choices))if(event.selection_available===true)
       for(const option of items(event.options))if(option.allowed===true&&option.selection_kind==="resolve")
-         add("resolve_event",{site_id:row.site_id,event_instance_id:event.event_instance_id,option_index:option.option_index,
+         add("resolve_event",{...location,event_instance_id:event.event_instance_id,option_index:option.option_index,
            ...(event.site_stage==="archive"?{site_stage:"archive"}:{})},
           option,["commit","operation_id"]);
     if(record(row.arguments)&&row.arguments.action==="excavate_site"&&row.arguments.site_id===row.site_id&&
@@ -1155,7 +1396,20 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
       if(row.action==="set_defender_war_goal"&&p.war_id===row.war_id&&p.target_country_id===row.target_country_id)
         add("propose_diplomatic_action",fields(["action","target_country_id","war_id","casus_belli","war_goal"],row),row);
     }else if(p.war_id!=null)add("offer_peace",{target_country_id:p.target_country_id,war_id:p.war_id,peace_status:row.peace_status},row);
-    else add("declare_war",{target_country_id:p.target_country_id,casus_belli:row.casus_belli,war_goal:row.war_goal},row);
+    else {
+      const pair={target_country_id:p.target_country_id,casus_belli:row.casus_belli,war_goal:row.war_goal};
+      if(p.war_goal!=null||p.casus_belli!=null||p.invited_attacker_ids!=null){
+        if(p.war_goal!==row.war_goal||p.casus_belli!==row.casus_belli||p.target_country_id!==row.target_country_id||
+          !Array.isArray(row.invited_attacker_ids))return cards;
+        const quote={...pair,invited_attacker_ids:row.invited_attacker_ids};
+        if(row.invitation_willing===true&&p.invited_attacker_ids==null)read("get_war_options",quote);
+        else if(row.can_submit===true&&JSON.stringify(p.invited_attacker_ids)===JSON.stringify(row.invited_attacker_ids))
+          add("declare_war",quote,row);
+      }else{
+        add("declare_war",pair,row);
+        if(row.invitation_query_supported===true)read("get_war_options",pair);
+      }
+    }
   }
   if(method==="get_situations"&&row.kind==="special_project"){
     if(row.system_id!=null)read("get_star_systems",{system_id:row.system_id,purpose:row.debris_id==null?"projects":"debris"});
@@ -1166,6 +1420,8 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
     if(record(row.arguments)&&row.arguments.action==="start_special_project")
       nativeAction("start_special_project",row.arguments,row);
   }
+  if(method==="get_situations"&&row.native_research_queued===true&&row.project_id!=null)
+    choice("cancel_special_project",{project_id:row.project_id});
   if(method==="get_situations"&&row.collect_data_available===true&&row.project_id!=null){
     nativeAction("collect_data",{project_id:row.project_id},row);
     if(row.system_id!=null)nativeAction("collect_data",{target_system_id:row.system_id},row);

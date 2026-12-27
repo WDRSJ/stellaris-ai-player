@@ -7,7 +7,7 @@ type Values=Map<string,string>;
 type Definition={source:string; body:Entry[]; local:Values; ambiguous?:boolean};
 type Catalog=Map<string,Definition>;
 const firstWins=new Set(["component","component_set","section","authority"]);
-const wrapper=new Set(["component","component_set","section"]);
+const wrapper=new Set(["component","component_set","section","project"]);
 const modifiers=/^(?:(?:army|ship|fleet|country|planet|pop_group|galcom|councilor|federation|self|system|leader|sector|starbase|relay_network|species|station|district_planet|orbit|defense_platform|waystation_network_country|waystation_network_system)_)?modifier$/u;
 const stats=/^(?:area|tier|is_rare|is_dangerous|length|base_buildtime|max_buildings|max_hitpoints|power|size|size_multiplier|max_speed|fleet_slot_size|cost|build_time|construction_days|edict_lock_in_months|edict_cap_usage|small_utility_slots|medium_utility_slots|large_utility_slots|aux_utility_slots|accuracy|tracking|damage|shield_damage|armor_damage|hull_damage|range|cooldown)$/u;
 const links=/^(?:prerequisites|upgrades|upgrades_to|adoption_bonus|finish_bonus|traditions|component_set|required_component_set|ship_size|unlocks_agenda|replace_traits)$/u;
@@ -132,7 +132,17 @@ export class ContentCatalog {
         if(entry.key==="inline_script"){this.files.warnings.add(kind+"_inline_unresolved");continue;}
         let body=entry.value;
         if(wrapper.has(kind) && !scalar(body,"key"))body=await this.expand(body);
-        if(kind==="policy" || kind==="policy_option"){
+        if(kind==="situation" || kind==="approach"){
+          // Approach names are local to a situation. Replacing a parent can
+          // remove options as well as add them.
+          if(catalog.has(id("situation",entry.key))){
+            const prefix=id("approach","",entry.key);
+            for(const old of catalog.keys())if(old.startsWith(prefix))catalog.delete(old);
+          }
+          put("situation",entry.key,body);
+          for(const option of body)if(option.key==="approach"&&Array.isArray(option.value))
+            put("approach",scalar(option.value,"name"),option.value,entry.key);
+        }else if(kind==="policy" || kind==="policy_option"){
           // Options have group-local IDs (e.g. the same no-focus option
           // exists in several research policies). Replace whole groups.
           if(catalog.has(id("policy",entry.key))){

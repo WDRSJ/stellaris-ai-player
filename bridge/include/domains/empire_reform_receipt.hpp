@@ -45,7 +45,7 @@ inline bool Reconcile(const nlohmann::json& request,const nlohmann::json& native
         if(key=="action"||key=="commit")continue;
         if(*kind==Government&&(key=="authority_key"||key=="add_civics"||key=="remove_civics"))continue;
         if(*kind!=Government&&key=="species_id")continue;
-        if((*kind==Create||*kind==Update)&&(key=="name"||key=="trait_keys"))continue;
+        if((*kind==Create||*kind==Update)&&(key=="name"||key=="plural"||key=="adjective"||key=="trait_keys"))continue;
         if(*kind==Apply&&(key=="source_species_id"||key=="colony_ids"))continue;
         return false;
     }
@@ -108,9 +108,19 @@ inline bool Reconcile(const nlohmann::json& request,const nlohmann::json& native
                !effect.contains("trait_keys_before")||!effect.at("trait_keys_before").is_array())return false;
             if(request.contains("name")&&!request.at("name").is_string())return false;
             if(request.contains("name")&&request.at("name")!=""){
-                if(!same(request,native,"name")&&(native.contains("name")||!effect.contains("unchanged_literal_name")||
-                   effect.at("unchanged_literal_name")!=request.at("name")))return false;
-            }else if(native.contains("name"))return false;
+                const bool changed=native.contains("name");
+                if(!changed&&(native.contains("plural")||native.contains("adjective")))return false;
+                const auto& evidence=changed?native:effect;
+                for(const auto key:{"name","plural","adjective"}){
+                    const auto& expected=request.contains(key)?request.at(key):request.at("name");
+                    const auto observed=changed?std::string(key):std::string("unchanged_literal_")+key;
+                    const auto fallback=changed?"name":"unchanged_literal_name";
+                    if(!expected.is_string()||expected==""||!evidence.contains(fallback)||
+                       evidence.at(evidence.contains(observed)?observed:fallback)!=expected)return false;
+                    if(request.contains(key))out[key]=expected;
+                }
+            }else if(native.contains("name")||native.contains("plural")||native.contains("adjective")||
+                     request.contains("plural")||request.contains("adjective"))return false;
             if(request.contains("trait_keys")&&(!request.at("trait_keys").is_array()||request.at("trait_keys").size()>128))return false;
             const bool inherit=!request.contains("trait_keys")||request.at("trait_keys").empty();
             auto expected=inherit?effect.at("trait_keys_before"):request.at("trait_keys");

@@ -1,6 +1,6 @@
-# Stellaris AI Player 1.8.0 · MCP quick start
+# Stellaris AI Player 1.9.0 · MCP quick start
 
-Windows x64 · Stellaris 4.6.2 · Build `M5.6-p0-20261226.4`
+Windows x64 · Stellaris 4.6.2 · Build `M5.6-p0-20261227.3`
 
 In single-player, connect your own model. Private multiplayer is available. Both players need the same build. Only the host connects a model. This version has not been tested on two physical PCs.
 
@@ -56,6 +56,18 @@ DSH makes decisions and handles memory under your existing settings. The plugin 
 Wait for confirmation that the native AI has control. Both peers must confirm release on the same simulation step. Pausing a goal, closing a chat or disconnecting cannot establish release. If uncertain, stay stopped and check the original handback ID. See the player guide for upgrades and rollback.
 
 **If DSH disconnects**, keep the game open. Pause any active DSH goal and disconnect this MCP service if needed. Run `Host-Control.cmd` from the installed folder. Check the game and `country_id`. At the prompt, press Enter to view only or type `Y` and press Enter to request handback. Look for “Handback confirmed.” It works for full single-player control and multiplayer `full_strategy` without a model. It cannot take control or change game speed. If release is unconfirmed, check the original release ID. Multiplayer still requires both peers to confirm.
+
+## Long games and compression
+
+Combine reads with `execute_batch`. Start with `view=decision` and use `view=records` for paged output if a client truncates a reply. Retain cursors and order IDs. On `mixed_dates`, refresh the affected targets and costs before submitting. Use `wait_for_update` for idle periods. After compaction, check the world, grant and original orders before acting. The plugin leaves Token Saver settings and model calls to the client.
+
+With the empire bound, set `inspect` on `ai_player_get_status` to `[{"method":"get_research","params":{"area":"physics"},"menu":"compact","content":{"limit":3}}]`. This joins a compact menu to matching game definitions. Rely on live game rules for eligibility and cost. Follow `next_inspect` for split replies.
+
+For delivery or regrouping, pass `factory_ship_ids` from a receipt or previously observed IDs as `ship_ids` to `get_fleets`. Check `membership_verified`. For a missing ship, check its order and roster before acting. Check the ballot on the original order and use `get_wars` for current visible participants. A missing participant does not prove a refusal. Check target changes after dispatching a planet killer.
+
+After a `dialog_only` choice, fetch the new token for the same event to read the reply and options. Continue other actions while long orders run. Check progress with the original ID and the live state.
+
+Expand individual fleets with `detail=true`. Use `role=templates` for empty and existing templates. Look up a new template by `created_template_id`. Group defaults and individual fleet orders are separate actions. To cancel one task, use its returned `cancel_arguments` to preserve other orders.
 
 ## Upgrade or remove
 

@@ -428,12 +428,12 @@ bool hasExploration(Ptr image,const std::string& session,Id country,std::string_
     return scope(image,session)&&round.country()==country&&round.grantedVariant(method,{{"action",action}})&&can_submit(country,4)&&
         yes(round.inspect(std::string(method),GetTickCount64()),"experiment_eligible");
 }
-bool hasSiteChoices(Ptr image,const std::string& session,Id country){
+bool hasSiteChoices(Ptr image,const std::string& session,Id country,bool rift){
 #ifdef M56_PRODUCTION
     if(!active||!fleet_native::FrameReady(image))return false;
     std::lock_guard guard(lock);
-    return scope(image,session)&&round.country()==country&&round.commonSiteChoices()&&
-        effects::siteChoiceReady(image)&&yes(round.inspect("resolve_event",GetTickCount64()),"experiment_eligible");
+    return scope(image,session)&&round.country()==country&&
+        (rift?round.currentProfiles().has("rift_event_archive"):round.commonSiteChoices()&&effects::siteChoiceReady(image))&&yes(round.inspect("resolve_event",GetTickCount64()),"experiment_eligible");
 #else
     return false;
 #endif
@@ -545,6 +545,11 @@ J request(Ptr image,const std::string& session,const J& req,Operations& ledger,c
         bool changed{};
         ledger.finishPairedDiplomacy(session,round.owner,op,changed);
         if(!changed)return;
+        if(op.value("method","")=="declare_war"){
+            round.notify(yes(op,"war_started")?"war_declared":"war_invitation_updated",
+                op.at("operation_id").get_ref<const std::string&>(),op.value("operation_phase","submitted"),&op);
+            return;
+        }
         const auto state=op.value("subject_integration_state",op.value("request_followup_state",
             op.value("proposal_state",op.value("federation_vote_state","outcome_unknown"))));
         round.notify("diplomatic_proposal_resolution",op.at("operation_id").get_ref<const std::string&>(),state,&op);
@@ -680,7 +685,7 @@ J request(Ptr image,const std::string& session,const J& req,Operations& ledger,c
             data["operation_phase"]=op.at("operation_phase");
         }
         if(op.value("method","")=="propose_diplomatic_action"||op.value("method","")=="respond_diplomatic_offer"||
-           op.value("method","")=="offer_peace"){
+           op.value("method","")=="offer_peace"||op.value("method","")=="declare_war"){
             finishDiplomacy(op);
             if(op.contains("operation_phase"))data["operation_phase"]=op.at("operation_phase");
         }

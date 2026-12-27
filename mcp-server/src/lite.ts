@@ -1,3 +1,4 @@
+import { warReceiptFields } from "./war-facts.js";
 import { Delivery, gameDay, deadlineEvidence, nativeClockStalled, type Edge, type DeadlineCause } from "./l0-delivery.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -65,7 +66,7 @@ const attentionFields=["event","event_cursor","country_id","attention_id","kind"
   "chain_key","event_chain_id","pinned","tracked","counter_key","counter_value","counter_max",
   "mission_id","mission_key","mission_status_raw","point_of_interest_id","point_key","has_location",
   "notification_id","message_type","event_instance_id","event_token","proposal_id","actor_id","project_id","project_key",
-  "project_status_raw","site_id","war_id",
+  "project_status_raw","site_id","astral_rift_id","war_id",
   "resource_key","area","situation_id","planet_id","colony_id","leader_id","system_id","fleet_id","army_id","target_country_id",
   "resolution_id","resolution_key","resolution_view","first_contact_id","ground_combat_id","deadline_hours","action_key","stage","position_id","faction_id",
   "network_id","spy_operation_id","history_index","operation_event_id",
@@ -73,6 +74,7 @@ const attentionFields=["event","event_cursor","country_id","attention_id","kind"
   "empire_choices","discoveries","ideology_id","species_id","pop_group_id","event_definition_id","dialog_option",
   ...attentionAttributes];
 const edgeFields=[
+  ...warReceiptFields,
   "subject_kind","subject_id","subject_fleet_id","open_on_binding","dialog_history_complete","dialog_step",
   "duplicate_native_path_observed","resolution_confirmed","causal_attribution","accepted","submitted",
   "chain_key","event_chain_id","selected","previous_pinned","previous_tracked","pinned","tracked",
@@ -81,7 +83,7 @@ const edgeFields=[
   "country_id","order_id","build_token","army_id","fleet_id","system_id","target_system_id","ship_id",
   "landing_order_id","landing_work_observed","landing_species_observed","planet_colonizing_observed",
   "landing_identity_conflict","ship_contribution_confirmed","ship_consumption_confirmed",
-  "site_id","chapter","chapter_count","days_left_raw","native_order_id","native_order_active","site_completed","site_locked",
+  "site_id","astral_rift_id","chapter","chapter_count","days_left_raw","native_order_id","native_order_active","site_completed","site_locked",
   "project_id","project_key","project_state","project_status_raw","research_area","native_research_queued","project_queue_index",
   "project_completion_confirmed","native_project_effects_returned","failure_confirmed","uplift_confirmed",
   "converted_population","uplifter_country_id","source_species_id","population_conversion_confirmed",
@@ -103,6 +105,9 @@ const edgeFields=[
   "game_speed","previous_game_speed","is_paused","game_clock_status","action","event_definition","species_id",
   "new_species_id","megastructure_id","megastructure_state","starbase_id","leader_id",
   "reinforcements_joined","reinforcements_ever_joined","queued_reinforcements_remaining","reinforcement_target_state",
+  "original_ship_count","verified_ship_count","original_ships_at_primary","original_ships_unlocated","result_ship_count","additional_ship_count",
+  "vivarium_critter_id","previous_vivarium_count","vivarium_count","critter_removed",
+  "factory_ship_ids","factory_ship_ids_truncated","currently_verified_ship_count",
   "reinforcement_common_fleet_id","reinforcement_deliveries_witnessed","reinforcements_in_other_fleets",
   "previous_tech_key","pending_tech_key","replacement_design_id","building_id","carrier_id","landing_colony_id",
   "colony_carrier_ship_id","planet_controller_country_id","planet_owner_country_id","owner_country_id"

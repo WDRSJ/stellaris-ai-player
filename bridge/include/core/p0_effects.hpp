@@ -71,7 +71,7 @@ std::uint32_t Direction(std::uintptr_t,std::uint32_t,std::uintptr_t);
 }
 namespace diplomatic_action { bool PreparePaired(std::uintptr_t,std::uint32_t,std::uint32_t,std::string_view,std::uint32_t,std::uintptr_t&); }
 namespace diplomatic_inbox { bool PreparePaired(std::uintptr_t,std::uint32_t,std::uint32_t,std::string_view,bool,std::uintptr_t&); }
-namespace war_actions { bool PreparePaired(std::uintptr_t,std::uint32_t,std::uint32_t,std::string_view,std::string_view,std::uint32_t,std::string_view,std::uintptr_t&); }
+namespace war_actions { bool PreparePaired(std::uintptr_t,std::uint32_t,std::uint32_t,std::string_view,std::string_view,std::uint32_t,std::string_view,std::uintptr_t&,const nlohmann::json&); }
 namespace claims { bool PreparePaired(std::uintptr_t,std::uint32_t,std::uint32_t,bool,std::uintptr_t&); }
 namespace military { bool PreparePaired(std::uintptr_t,std::uint32_t,std::uint32_t,std::string_view,std::uint32_t,std::uintptr_t&); }
 namespace embark { bool PreparePaired(std::uintptr_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uintptr_t&); }

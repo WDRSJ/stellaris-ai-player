@@ -434,6 +434,10 @@ Json Canonical(const Trace& state){
 }
 }
 
+Ptr KnownBypassObject(Ptr image,Id country,Id bypassId) {
+    return KnownBypass(image,country,bypassId).object;
+}
+
 bool Profile(Ptr image) noexcept {
     return std::ranges::all_of(layouts,[&](const auto& layout){return Ready(image,layout);});
 }

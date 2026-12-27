@@ -102,6 +102,16 @@ const participant={session_id:"mp-u1",player_id:"p0-mp-u1",country_id:0,p0:true}
 const home={action:"set_home_base",fleet_id:0x1000001,starbase_id:0};
 const restriction={action:"set_system_restriction",system_id:0,restricted:false,commit:true};
 const preference={action:"auto_research",area:"physics",enabled:false,commit:true};
+const scienceQuery={purpose:"science_tasks",system_id:0,science_fleet_id:5};
+const tasks=["explore_astral_rift","initiate_cosmic_storm","sustain_cosmic_storm","send_gravity_snare"];
+const scienceRows=()=>[{astral_rift_id:0},{planet_id:0},{planet_id:4,storm_id:0},{system_id:0,target_fleet_id:9}]
+  .map((target,i)=>{
+    const args={action:tasks[i],fleet_id:5,...target,commit:true};
+    return {system_id:0,...args,...(i===3?{snare_design_id:0}:{}),arguments:args,native_valid:true,queue_modes:["append","replace"]};
+  });
+const patronChoices=()=>({patron_relations:[{relation_id:0,callings_readable:true,
+  calling:{calling_key:"mod_calling",completed:false,native_valid:true},
+  next_completion:{completion_key_id:5,completion_id:0,native_valid:true}}]});
 function settingPages(){
   const slot=auto_research_enabled=>({auto_research_enabled,candidates:[],slot_state:"idle",candidate_readback_complete:true});
   return {
@@ -243,6 +253,18 @@ test("U1.survey.grants filter queue append separately from ordinary survey",()=>
   for(const patch of [{hold_confirmed:false},{business_ready:false},{connection_verified:false},
       {actions:{order_survey:{granted_actions:["research_anomaly"]}}},{release_operation_id:"stopped"}])
     assert.deepEqual(menu([method,"append_fleet_orders"],patch),[]);
+  const automation_options=["special_projects","mining_stations","observation_posts"];
+  const builder=methods=>playerMenu("get_fleets","fleets",{fleet_id:0,role:"constructor",automation_options,
+    native_order_count:1},{},tool=>({tool}),key=>key===method?{...shape,replace_current:shape.append_queue}:undefined,
+    true,false,{scope:"full_strategy",granted_methods:methods,actions:{order_survey:{granted_actions:["auto_survey"]}}});
+  const grant=[method,"auto_survey","append_fleet_orders"];
+  assert.deepEqual(builder(grant.slice(0,2)),[]);
+  assert.deepEqual(builder([method,"append_fleet_orders"]),[]);
+  const cards=builder(grant);
+  assert.equal(cards.length,1);
+  assert.deepEqual(cards[0].params,{fleet_id:0,action:"auto_survey",append_queue:true});
+  assert.deepEqual(cards[0].evidence.automation_options,automation_options);
+  assert.ok(cards[0].missing.includes("automation_options"));
 });
 test("U1.outpost.order observes, holds, rechecks price, submits and looks up the same ID",async()=>{
   await checks("compact",async({call,state})=>{
@@ -379,7 +401,9 @@ test("U1.settings sparse reads keep false flags, zero home, and own archive evid
     const specimen={specimen_key:"sample",own_exhibit:{exhibit_id:0,location:"storage",activated:false}};
     state.fixtures={
       get_research:{areas:{physics:slot,society:{...slot,auto_research_enabled:true},engineering:{...slot,auto_research_enabled:null}}},
-      get_fleets:{fleets:[{fleet_id:7,controlled:true,home_starbase_id:0}],total_count:1},
+      get_fleets:{fleets:[{fleet_id:7,controlled:true,home_starbase_id:0,automation_group:0,automation_keys:[],
+        automation_key_options:["build","build/rare"],automation_options:["mining_stations","observation_posts"],
+        native_orders:[{native_order_id:0,automation_options:["observation_posts"]}]}],total_count:1},
       get_diplomatic_actions:{actions:[specimen],trade_side:"give",trade_clause:"specimens",own_specimen_auto_buy:false,total_count:1}
     };
     const inspect=async(method,params)=>{
@@ -392,12 +416,99 @@ test("U1.settings sparse reads keep false flags, zero home, and own archive evid
     assert.deepEqual(Object.values(research.slots).map(x=>x.auto_research_enabled),[false,true,null]);
     const fleet=await inspect("get_fleets",{fleet_id:7,detail:true});
     assert.equal(fleet.rows[0].home_starbase_id,0);
+    for(const key of ["automation_group","automation_keys","automation_options","automation_key_options","native_orders"])
+      assert.deepEqual(fleet.rows[0][key],state.fixtures.get_fleets.fleets[0][key],key);
+    const defaults=settingCard((await settingPage(call,scope,"get_fleets",{fleet_id:7,detail:true})).rows[0],"set_fleet_automation");
+    assert.equal(defaults.params.automation_group,0);
+    assert.ok(defaults.missing.includes("automation_keys"));
+    assert.deepEqual(defaults.evidence.automation_keys,[]);
+    assert.deepEqual(defaults.evidence.automation_key_options,["build","build/rare"]);
     const archive=await inspect("get_diplomatic_actions",{action:"action_offer_trade_deal",
       trade_clause:"specimens",target_country_id:7,trade_side:"give"});
     assert.equal(archive.own_specimen_auto_buy,false);
     assert.deepEqual(archive.rows[0].own_exhibit,specimen.own_exhibit);
     assert.deepEqual(state.writes,[]);
   });
+});
+
+test("U1.menu offers collection changes with zero rows and preserves selected order identity",async()=>{
+  await checks("compact",async({state,call})=>{
+    state.fixtures={
+      get_fleets:{templates:[],total_count:0,can_create_fleet_template:true},
+      get_government:{exhibits:[],auto_buy:false,auto_culling:true,culling_categories:[{ship_category_key:"mod",enabled:false}]},
+      get_situations:{items:[{project_id:0,native_research_queued:true},{project_id:1,native_research_queued:false}]}
+    };
+    const templates=await settingPage(call,scope,"get_fleets",{role:"templates"});
+    assert.deepEqual(templates.rows,[]);
+    assert.equal(templates.collection_menu[0].params.action,"create_fleet_template");
+    const archive=await settingPage(call,scope,"get_government",{archive:true});
+    assert.deepEqual(archive.collection_menu.map(c=>[c.params.action,c.params.ship_category_key,c.params.enabled]),[
+      ["configure_auto_culling",undefined,false],["configure_auto_culling","mod",true],["configure_auto_buy",undefined,true]]);
+    state.fixtures.get_government=patronChoices();
+    const patron=(await settingPage(call,scope,"get_government",{civic_targets:true})).rows[0];
+    assert.equal(settingCard(patron,"reject_calling").params.calling_key,"mod_calling");
+    assert.equal(settingCard(patron,"confirm_calling_completion").params.completion_id,0);
+    assert.equal(settingCard(patron,"confirm_calling_completion").params.completion_key_id,5);
+    const projects=await settingPage(call,scope,"get_situations",{projects:true});
+    assert.equal(settingCard(projects.rows[0],"cancel_special_project").params.project_id,0);
+    assert.equal(settingCard(projects.rows[1],"cancel_special_project"),undefined);
+    const cancel={fleet_id:5,action:"cancel",commit:true,native_order_id:1008};
+    state.fixtures.get_fleets={fleets:[{fleet_id:5,role:"science",controlled:true,owned:true,
+      native_orders:[{native_order_id:1008,cancel_method:"order_fleet_move",cancel_arguments:cancel}]}]};
+    const fleet=await settingPage(call,scope,"get_fleets",{fleet_id:5,detail:true});
+    const card=settingCard(fleet.rows[0],"cancel");
+    assert.equal(card.params.native_order_id,1008);
+    assert.equal(card.op,"move");
+    const systems=scienceRows();
+    state.fixtures.get_star_systems={offset:0,window_id:"science",systems:[...systems,{...systems[2],storm_id:1},{...systems[3],native_valid:false}]};
+    const options=await settingPage(call,scope,"get_star_systems",scienceQuery);
+    assert.deepEqual(options.rows.map(r=>write(r).map(c=>c.params.queue_mode)),[...tasks.map(()=>["append","replace"]),[],[]]);
+    for(const [i,row] of options.rows.slice(0,4).entries()){
+      const params=settingCard(row,tasks[i]).params;
+      for(const [k,v] of Object.entries(systems[i].arguments))assert.equal(params[k],v,k);
+    }
+    assert.deepEqual(state.writes,[]);
+  });
+});
+
+test("U1.settingsMenu vivarium and rift actions preserve zero ids and archived targets",async t=>{
+  const phase={event_instance_id:18,selection_available:true,options:[
+    {option_index:0,selection_kind:"resolve",allowed:true},{option_index:1,selection_kind:"resolve",allowed:false}
+  ]};
+  const rift={astral_rift_id:0,pending_choices:[phase]};
+  await checks("compact",async({state,call})=>{
+    state.fixtures={
+      get_government:{vivarium_available:true,vivarium_count:2,vivarium_capacity:10,vivarium_used:3,
+        vivarium_critters:[{vivarium_critter_id:0,can_cull:true,ship_category_key:"mod_fauna",category_auto_culling:true},{vivarium_critter_id:1,can_cull:false}]},
+      get_situations:{astral_rifts:[rift]}
+    };
+    const zoo=await settingPage(call,scope,"get_government",{archive:"vivarium"});
+    assert.equal(zoo.vivarium_used,3);
+    assert.equal(settingCard(zoo.rows[0],"cull_vivarium_critter").params.vivarium_critter_id,0);
+    const toggle=settingCard(zoo.rows[0],"configure_auto_culling");
+    assert.equal(toggle.params.ship_category_key,"mod_fauna");
+    assert.equal(toggle.params.enabled,false);
+    assert.deepEqual(write(zoo.rows[1]),[]);
+    const read=async()=>write((await settingPage(call,scope,"get_situations",{astral_rifts:true,astral_rift_id:0})).rows[0]);
+    assert.deepEqual((await read()).map(c=>c.params),[{astral_rift_id:0,event_instance_id:18,option_index:0}]);
+    phase.selection_available=false;
+    assert.deepEqual(await read(),[]);
+    assert.deepEqual(state.writes,[]);
+  });
+  const dir=await mkdtemp(join(tmpdir(),"sap-u1-rift-"));
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:5}));
+  await checks("compact",async({state,call})=>{
+    state.fixtures={get_situations:{astral_rifts:[rift]}};
+    Object.assign(phase,{selection_available:true,site_stage:"archive"});
+    state.pair.granted_methods.push("resolve_event");
+    const action=state.pair.actions.resolve_event={experiment_eligible:true,site_choices:false,rift_choices:true};
+    const read=async()=>write((await settingPage(call,participant,"get_situations",{astral_rifts:true,astral_rift_id:0})).rows[0]);
+    const [card]=await read();
+    assert.deepEqual(card.params,{astral_rift_id:0,event_instance_id:18,option_index:0,site_stage:"archive"});
+    Object.assign(action,{site_choices:true,rift_choices:false});
+    assert.deepEqual(await read(),[]);
+    assert.deepEqual(state.writes,[]);
+  },dir);
 });
 
 test("U1.settingsMenu full IDs, native availability and literal booleans gate each candidate",async()=>{
@@ -461,6 +572,10 @@ test("U1.settingsInvalid reject ambiguous settings before I/O and retain legacy 
         await invalid("order_military_action",{...writer,...home,...patch});
       }
       for(const spec of [{...preference,area:"all"},{...preference,area:undefined},{...preference,enabled:undefined},
+          {action:"set_fleet_automation",commit:true,automation_group:0,automation_keys:["a","a"]},
+          {action:"set_fleet_automation",commit:true,automation_group:0,automation_keys:["a/b/c"]},
+          {action:"set_fleet_automation",commit:true,automation_group:0,automation_keys:["a/b","a"]},
+          {action:"set_fleet_automation",commit:true,automation_group:0},
           {...preference,enabled:"false"},{...preference,commit:false},{...preference,domain:"military"},
           {...preference,restricted:false},{...restriction,system_id:0xffffffff},{...restriction,system_id:undefined},
           {...restriction,restricted:undefined},{...restriction,restricted:1},{...restriction,commit:undefined},
@@ -478,6 +593,21 @@ test("U1.settingsReceipts brief readback retains before, after and unrelated-sta
       template_quantities_unchanged:true,queued_items_unchanged:true,same_frame_readback:true},
     {method:"set_domain_control",effect:{action:restriction.action,system_id:0,previous_restricted:true,
       restricted:false,other_restrictions_preserved:true}},
+    {method:"set_domain_control",effect:{action:"set_fleet_automation",automation_group:0,automation_keys:[],
+      previous_automation_keys:["action","action/subkey"],defaults_cleared:true}},
+    {method:"set_domain_control",effect:{action:"assist_detection",queue_confirmed:true,mission_completion_confirmed:false,
+      native_order_id:17,queue_mode:"replace",effective_target_id:0}},
+    {method:"set_domain_control",effect:{action:"confirm_calling_completion",relation_id:0,completion_key_id:5,completion_id:0,
+      previous_pending_completions:1,pending_completions:0,completion_acknowledged:true}},
+    {method:"set_domain_control",effect:{action:"reject_calling",relation_id:0,calling_key:"mod_calling",
+      next_calling_key:"mod_new",pending_completions:0,calling_rejected:true}},
+    {method:"set_domain_control",effect:{action:"send_gravity_snare",queue_confirmed:true,mission_completion_confirmed:false,
+      native_order_id:23,queue_mode:"append",effective_target_id:9,snare_design_id:0,system_id:0}},
+    {method:"order_fleet_move",effect:{action:"cancel",cancelled_task:"sustain_cosmic_storm",order_token:0x43ec,
+      cancelled_native_order_id:24,cancelled_active_order:true,other_orders_preserved:true,effective_target_id:4,storm_id:0}},
+    {method:"order_fleet_move",effect:{action:"cancel",cancelled_task:"assist_detection",order_token:0x3334,
+      cancelled_native_order_id:17,cancelled_active_order:false,other_orders_preserved:true,effective_target_id:0}},
+    {method:"order_survey",action:"auto_survey",automation_options:["explore","anomalies"],automation_enabled:true},
     {method:"set_domain_control",effect:{action:preference.action,area:"physics",enabled:false,previous_enabled:true,other_areas_preserved:true}}
   ];
   for(const op of evidence){
@@ -540,7 +670,39 @@ test("U1.settingsRoutes both registries dispatch narrow settings and preserve th
         assert.equal(state.writes.filter(w=>w.id===id).length,1);
       }
       assert.ok(state.ledger.size===3);
+      const systems=scienceRows(),ack={action:"confirm_calling_completion",relation_id:0,completion_key_id:5,completion_id:0,commit:true};
+      state.fixtures.get_star_systems={offset:0,window_id:"science",systems};
+      state.fixtures.get_government=patronChoices();
       if(paired){
+        state.pair.granted_methods.push("append_fleet_orders");
+        state.pair.actions.set_domain_control.granted_actions.push(...tasks,ack.action);
+      }
+      const science=await settingPage(call,who,"get_star_systems",scienceQuery);
+      let patron=(await settingPage(call,who,"get_government",{civic_targets:true})).rows[0];
+      const reject={action:"reject_calling",relation_id:0,calling_key:"mod_calling",commit:true};
+      if(paired){
+        for(const row of science.rows)assert.deepEqual(write(row).map(c=>c.params.queue_mode),["append"]);
+        assert.equal(settingCard(patron,"reject_calling"),undefined);
+        state.pair.actions.set_domain_control.granted_actions.push(reject.action);
+        patron=(await settingPage(call,who,"get_government",{civic_targets:true})).rows[0];
+      }
+      for(const [index,expected] of [...systems.map(s=>({...s.arguments,queue_mode:"append"})),ack,reject].entries()){
+        const card=settingCard(science.rows[index]??patron,expected.action);
+        assert.deepEqual(card?.params,expected);
+        const id="dlc-"+index;
+        const request={...who,...(card.op?{op:card.op}:{}),...card.params,operation_id:id,...(paired?{confirm:true}:{})};
+        const result=await call(card.tool,request);
+        assert.equal(result.status,"ok",JSON.stringify(result).slice(0,450));
+        assert.equal(result.data.operation_id,id);
+        if(paired)assert.equal((await call(card.tool,request)).data.readback_only,true);
+        const sent=state.writes.filter(w=>w.id===id);
+        assert.equal(sent.length,1);
+        assert.equal(sent[0].method,"set_domain_control");
+        assert.deepEqual(sent[0].params,{...expected,...(paired?{p0:true,country_id:0,confirm:true,
+          expected_world_id:"u1-world",expected_control_version:5}:{})});
+      }
+      if(paired){
+        state.fixtures=settingPages();
         state.pair.connection_verified=false;
         assert.deepEqual(await settingCards(call,who),[undefined,undefined,undefined]);
       }
@@ -561,6 +723,14 @@ test("U1.scope paired method, action, queue, voting, war and draft grants do not
     ["order_survey",{append_queue:true},"append_fleet_orders"],
     ["order_survey",{action:"research_anomaly"},"research_anomaly"],
     ["order_fleet_move",{replace_current:true},"replace_fleet_orders"],
+    ["set_domain_control",{action:"lock_bypass",queue_mode:"append"},"append_fleet_orders"],
+    ["set_domain_control",{action:"active_reconnaissance",queue_mode:"replace"},"replace_fleet_orders"],
+    ["set_domain_control",{action:"assist_detection",queue_mode:"append"},"append_fleet_orders"],
+    ["set_domain_control",{action:"terraform_fleet",queue_mode:"replace"},"replace_fleet_orders"],
+    ["set_domain_control",{action:"explore_astral_rift",queue_mode:"append"},"append_fleet_orders"],
+    ["set_domain_control",{action:"initiate_cosmic_storm",queue_mode:"replace"},"replace_fleet_orders"],
+    ["set_domain_control",{action:"sustain_cosmic_storm",queue_mode:"append"},"append_fleet_orders"],
+    ["set_domain_control",{action:"send_gravity_snare",queue_mode:"replace"},"replace_fleet_orders"],
     ["queue_construction",{construction_type:"zone"},"zone"],
     ["set_domain_control",{action:"cast_vote"},"cast_vote"],
     ["build_military_ship",{ship_role:"constructor"},"build_civilian_ship"]
@@ -569,6 +739,12 @@ test("U1.scope paired method, action, queue, voting, war and draft grants do not
     assert.ok(businessGrantIssue(method,params,[grant]));
     assert.equal(businessGrantIssue(method,params,[method,grant]),undefined);
   }
+  const take={...actor,scope:"full_strategy",mode:"manual_hold",planet_id:"all",confirmed_roster:{a:1,b:2,c:0}};
+  const granted_methods=["set_domain_control","append_fleet_orders"];
+  assert.equal(p0Invalid("set_construction_mode",{...take,granted_methods}),undefined);
+  assert.equal(p0Invalid("set_construction_mode",{...take,granted_methods:["append_fleet_orders"]}),"invalid_business_grant");
+  assert.equal(businessGrantIssue("set_domain_control",{action:"lock_bypass",queue_mode:"replace"},granted_methods),
+    "fleet_queue_mode_not_granted");
   for(const [method,params,variant] of [
     ["propose_diplomatic_action",{action:"action_negotiate_existing_agreement"},"agreement_draft"],
     ["propose_diplomatic_action",{action:"action_invite_to_federation"},"federation_invite"],

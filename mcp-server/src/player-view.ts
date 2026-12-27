@@ -10,7 +10,7 @@ const selectors:Record<string,string>={
   designs:"design_id",contacts:"country_id",hired_leaders:"leader_id",non_roster_candidates:"leader_id",
   armies:"army_id",templates:"species_id",surveyed_sites:"planet_id",council_positions:"position_id",
   resources:"resource_key",choices:"tradition_key",pending_events:"event_instance_id",
-  archaeological_sites:"site_id",event_chains:"entry_token",held_relics:"relic_key"
+  astral_rifts:"astral_rift_id",vivarium_critters:"vivarium_critter_id",archaeological_sites:"site_id",event_chains:"entry_token",held_relics:"relic_key"
 };
 const simple=["name","display_name","localized_name"];
 const identity=(r:Row)=>Object.fromEntries(Object.entries(r).filter(([k,v])=>

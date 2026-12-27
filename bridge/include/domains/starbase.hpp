@@ -4,6 +4,7 @@
 #include "domains/starbase_platform.hpp"
 #include "domains/starbase_queues.hpp"
 #include "domains/design_reason.hpp"
+#include "domains/extra_fleet.hpp"
 #include "sdk/semantics.hpp"
 
 namespace ai_player::starbase {
@@ -261,6 +262,11 @@ inline J Describe(Ptr b,Id c,const Site& s){
         {"buildings",std::move(buildings)},{"platforms",std::move(defenses)},{"platform_upgrade",std::move(refits)},
         {"upgrade_orders",std::move(upgrade)},{"build_queue",std::move(queue)},{"shipyard_build_queue",std::move(yard)}};
     SummarizeSlots(station,station.at("modules"),"module");
+    const auto vessel=engine::Resolve(b,sdk::db::CShip,sdk::rt::CShip_id,ship);
+    Id stationFleet{};
+    if(vessel&&engine::Read(vessel+ent::CShip::fleet,stationFleet)&&authority::OwnFleet(b,c,stationFleet))
+        station["station_fleet_id"]=stationFleet;
+    extra_fleet::StationOptions(b,c,s.id,station);
     SummarizeSlots(station,station.at("buildings"),"building");
     for(const auto& category:{std::string("module"),std::string("building")}){
         const auto& available=station.at("next_"+category+"_slot");

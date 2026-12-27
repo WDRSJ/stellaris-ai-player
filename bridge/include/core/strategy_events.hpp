@@ -1,12 +1,13 @@
 #pragma once
+#include "domains/event_options.hpp"
 #include <cstdint>
 #include <nlohmann/json.hpp>
 
 namespace ai_player::m56::strategy_events {
-// legal is the size of the chooser's filtered index array, not the number
-// of scripted entries. An exclusive match contributes at most one index.
-inline constexpr bool defer(bool authorized,bool ordinary,int legal) noexcept {
-    return authorized && ordinary && legal>1;
+// Count only the chooser's filtered indices. Dialogs need an available
+// closing option. A sole fresh outcome and automatic events stay native.
+inline constexpr bool defer(bool authorized,bool ordinary,unsigned outcomes,unsigned dialogs=0,bool continuing=false) noexcept {
+    return authorized && ordinary && event_options::Conversation{true,continuing}.pending(outcomes,dialogs);
 }
 bool install(std::uintptr_t base) noexcept;
 bool observe(std::uintptr_t base) noexcept;

@@ -12,7 +12,7 @@ inline void DescribeMenu(Ptr image,const std::string& session,Id country,std::st
     std::map<std::string,J> cache;
     const auto access=[&](const std::string& method,const J& p)->const J&{
         J args=J::object();
-        for(auto key:{"action","remove","federation_vote","trade_side","append_queue","replace_current","ship_role"})
+        for(auto key:{"action","remove","federation_vote","trade_side","append_queue","replace_current","queue_mode","ship_role"})
             if(p.contains(key))args[key]=p.at(key);
         auto [it,fresh]=cache.try_emplace(method+args.dump());
         if(fresh)it->second=inspectBusiness(image,session,country,method,args);

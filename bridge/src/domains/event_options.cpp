@@ -198,8 +198,8 @@ bool Verify(const Calls& api,Ptr event,Ptr scope,bool primary,Id index,bool dial
     return index<MaxOptions && s.Open(event) && s.Visible(index)==Result::Yes &&
         s.Allowed(index)==(dialog?Result::Special:Result::Yes) && s.options.Stable();
 }
-J Page(const Calls& api,Ptr event,Ptr scope,bool primary,Id offset,Id limit,bool allowDialog=false,bool site=false,
-    bool spy=false,const std::function<bool(Id)>& nativeSelection={}) {
+J Page(const Calls& api,Ptr event,Ptr scope,bool primary,Id offset,Id limit,Conversation conversation={},bool site=false,
+    bool spy=false,const std::function<bool(Id)>& nativeSelection={},bool rift=false) {
     Selection s{api,scope,primary,spy};
     if (!limit || limit>MaxOptions || !s.Open(event)) return nullptr;
     std::array<Id,MaxOptions> visible{};
@@ -220,6 +220,7 @@ J Page(const Calls& api,Ptr event,Ptr scope,bool primary,Id offset,Id limit,bool
     }
     if (!s.options.Stable()) return nullptr;
     J rows=J::array();
+    const bool pending=conversation.pending(choices,dialogs);
     // Preview text is not a cost receipt or a prediction of actual effects.
     // Only return text for visible entries within the requested page.
     for (Id n=offset;n<total && rows.size()<limit;++n) {
@@ -228,10 +229,10 @@ J Page(const Calls& api,Ptr event,Ptr scope,bool primary,Id offset,Id limit,bool
         if (result==Result::Unknown) return nullptr;
         J reason=nullptr;
         const bool dialog=result==Result::Special;
-        const bool available=dialog && allowDialog && choices>=2;
+        const bool available=dialog && conversation.canAsk && pending;
         if (dialog && !available) reason="dialog_requires_fresh_managed_choice";
         if (result==Result::No) reason="native_allow_failed";
-        if (result==Result::Rejected) reason=spy?"native_spy_event_selection_rejected":"native_selection_rejected";
+        if (result==Result::Rejected) reason=rift?"native_rift_event_selection_rejected":spy?"native_spy_event_selection_rejected":"native_selection_rejected";
         rows.push_back({{"option_index",i},{"name",Text(api,Field::Name,s.options.entries[i],scope)},
             {"allowed",result==Result::Yes||available},{"blocked_reason",std::move(reason)},
             {"selection_kind",dialog?"dialog_only":"resolve"},
@@ -247,8 +248,8 @@ J Page(const Calls& api,Ptr event,Ptr scope,bool primary,Id offset,Id limit,bool
     J out={{"title",Text(api,Field::Title,event,scope)},{"description",Text(api,Field::Description,event,scope)},
         {"offset",offset},{"limit",limit},{"returned_count",rows.size()},{"total_count",total},
         {"terminal_choice_count",choices},{"dialog_count",dialogs},
-        {"native_path",choices>1?"autonomous_choice":choices?"forced_or_unique":"native_after_or_dialog"},
-        {"requires_resolution",choices>1},
+        {"native_path",pending?"autonomous_choice":choices?"forced_or_unique":"native_after_or_dialog"},
+        {"requires_resolution",pending},
         {"has_more",next<total},{"next_offset",next<total?J(next):J(nullptr)},{"options",std::move(rows)}};
     if (!s.options.Stable()) return nullptr;
     return out;
@@ -289,30 +290,32 @@ bool Profile(Ptr base) noexcept {
     for (const auto& sig:profile) if (Pointer(base+sig.rva)!=sig.bytes) return false;
     return true;
 }
-bool ChoiceAvailable(Ptr base,Ptr event,Ptr scope) noexcept {
+bool ChoiceAvailable(Ptr base,Ptr event,Ptr scope,Conversation conversation) noexcept {
     if(!Profile(base))return false;
     const auto api=Native(base);
     Selection s{api,scope,true};
-    if(!s.Open(event)||s.exclusive>=0)return false;
-    unsigned choices=0;
+    if(!s.Open(event)||(s.exclusive>=0&&!conversation.continuing))return false;
+    unsigned choices=0,dialogs=0;
     for(Id i=0;i<s.options.count;++i){
         const auto shown=s.Visible(i);
         if(shown==Result::Unknown)return false;
         if(shown!=Result::Yes)continue;
         const auto value=s.Allowed(i);
         if(value==Result::Unknown)return false;
-        if(value==Result::Yes&&++choices==2)return s.options.Stable();
+        choices+=value==Result::Yes;
+        dialogs+=value==Result::Special;
+        if(conversation.pending(choices,dialogs))return s.options.Stable();
     }
     return false;
 }
 bool Legal(Ptr base,Ptr event,Ptr scope,bool primary,Id index,bool dialog) noexcept {
     return Profile(base) && Verify(Native(base),event,scope,primary,index,dialog);
 }
-J Details(Ptr base,Ptr event,Ptr scope,bool primary,Id offset,Id limit,bool allowDialog) {
+J Details(Ptr base,Ptr event,Ptr scope,bool primary,Id offset,Id limit,Conversation conversation) {
     if (!Profile(base)) return nullptr;
     auto api=Native(base);
     if(primary)api.preview=preview(base);
-    return Page(api,event,scope,primary,offset,limit,allowDialog);
+    return Page(api,event,scope,primary,offset,limit,conversation);
 }
 J Header(Ptr base,const event_source::Row& row) {
     if(!Profile(base)||!row.primary||!row.event||!row.scope)return nullptr;
@@ -327,7 +330,7 @@ J SiteDetails(Ptr base,Ptr event,Ptr scope,Id offset,Id limit) {
     auto api=Native(base);
     if(Pointer(base+fn::CEventOption_GetDescForOptionAtIndex)==0x6c894808245c8948ULL)
         api.sitePreview=reinterpret_cast<Calls::SitePreview>(base+fn::CEventOption_GetDescForOptionAtIndex);
-    return Page(api,event,scope,false,offset,limit,false,true);
+    return Page(api,event,scope,false,offset,limit,{},true);
 }
 bool SiteLegal(Ptr base,Ptr event,Ptr scope,Id index) noexcept {
     if(!Profile(base))return false;
@@ -349,23 +352,47 @@ bool SpyProfile(Ptr b)noexcept {
         Pointer(b+fn::CEventOption_GetDescForOptionAtIndex)==0x6c894808245c8948ULL;
 }
 }
-J SpyDetails(Ptr b,Ptr event,Ptr scope,Id offset,Id limit,const std::function<bool(Id)>& nativeSelection) {
-    if(!SpyProfile(b))return nullptr;
+// 127D53B..127D593 uses potential(true,false) and then allow.
+// 1280F26 includes conditions in the tooltip. 1281347 omits them in the archive.
+bool RiftProfile(Ptr b)noexcept {
+    return Profile(b)&&Pointer(b+0x127D54B)==0x74C084FF8B08F0E8ULL&&
+        Pointer(b+0x127D593)==0xD0B60FFF8B0E28E8ULL&&Pointer(b+0x1280F26)==0x0085C7FF8ABD15E8ULL&&
+        Pointer(b+0x1281347)==0x8D4890FF8AB8F4E8ULL&&
+        Pointer(b+fn::CEventOption_GetDescForOptionAtIndex)==0x6c894808245c8948ULL;
+}
+namespace {
+J ChapterDetails(Ptr b,Ptr event,Ptr scope,Id offset,Id limit,const std::function<bool(Id)>& nativeSelection,bool rift) {
+    if(!(rift?RiftProfile(b):SpyProfile(b)))return nullptr;
     auto api=Native(b);
     api.sitePreview=reinterpret_cast<Calls::SitePreview>(b+fn::CEventOption_GetDescForOptionAtIndex);
-    return Page(api,event,scope,true,offset,limit,false,false,true,nativeSelection);
+    return Page(api,event,scope,true,offset,limit,{},false,true,nativeSelection,rift);
 }
-bool SpyLegal(Ptr b,Ptr event,Ptr scope,Id index)noexcept{
-    if(!SpyProfile(b))return false;
+bool ChapterLegal(Ptr b,Ptr event,Ptr scope,Id index,bool rift)noexcept{
+    if(!(rift?RiftProfile(b):SpyProfile(b)))return false;
     const auto api=Native(b);
     Selection panel{api,scope,true,true};
     return panel.Open(event)&&panel.Visible(index)==Result::Yes&&panel.Allowed(index,true)==Result::Yes&&panel.options.Stable();
 }
-std::optional<std::string> SpyArchiveText(Ptr b,Ptr event,Ptr scope,Id index) {
-    if(!SpyLegal(b,event,scope,index))return {};
+std::optional<std::string> ChapterText(Ptr b,Ptr event,Ptr scope,Id index,bool rift) {
+    if(!ChapterLegal(b,event,scope,index,rift))return {};
     auto api=Native(b);
     api.sitePreview=reinterpret_cast<Calls::SitePreview>(b+fn::CEventOption_GetDescForOptionAtIndex);
     return RawText(api,Field::SpyArchive,event,scope,index);
+}
+}
+J SpyDetails(Ptr b,Ptr event,Ptr scope,Id offset,Id limit,const std::function<bool(Id)>& nativeSelection) {
+    return ChapterDetails(b,event,scope,offset,limit,nativeSelection,false);
+}
+J RiftDetails(Ptr b,Ptr event,Ptr scope,Id offset,Id limit,const std::function<bool(Id)>& nativeSelection) {
+    return ChapterDetails(b,event,scope,offset,limit,nativeSelection,true);
+}
+bool SpyLegal(Ptr b,Ptr event,Ptr scope,Id index)noexcept{return ChapterLegal(b,event,scope,index,false);}
+bool RiftLegal(Ptr b,Ptr event,Ptr scope,Id index)noexcept{return ChapterLegal(b,event,scope,index,true);}
+std::optional<std::string> SpyArchiveText(Ptr b,Ptr event,Ptr scope,Id index) {
+    return ChapterText(b,event,scope,index,false);
+}
+std::optional<std::string> RiftArchiveText(Ptr b,Ptr event,Ptr scope,Id index) {
+    return ChapterText(b,event,scope,index,true);
 }
 } // namespace ai_player::event_options
 

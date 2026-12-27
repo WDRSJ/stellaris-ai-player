@@ -20,6 +20,13 @@ inline Ptr ResolveOwned(Ptr base,Id actor,Id id){
     return contact;
 }
 
+// 4.6.2 pin/track executors 154E334 and 154E4D4 write independent bytes.
+inline std::optional<bool> Mark(Ptr contact,bool pin) {
+    std::uint8_t v{};
+    if (!contact || !engine::Read(contact+(pin?0x20:0x21),v) || v>1) return {};
+    return v!=0;
+}
+
 inline J Page(Ptr base,Ptr country,Id actor,Id offset,Id limit,Id exact){
     if(!authority::Actor(base,actor,country))return nullptr;
     const auto table=engine::OpenReferenceTable(base,sdk::db::CFirstContact);
@@ -44,8 +51,10 @@ inline J Page(Ptr base,Ptr country,Id actor,Id offset,Id limit,Id exact){
             Id owner{};
             if(!l||!engine::Read(l+sdk::ent::CLeader::country,owner)||owner!=actor)envoy=nullptr;
         }
+        const auto tracked=Mark(contact,false),pinned=Mark(contact,true);
         rows.push_back({{"first_contact_id",id},{"name",name.empty()?J(nullptr):J(name)},
             {"system_id",sys.is_number_unsigned()&&space::ReadSurveyState(base,actor,sys.get<Id>()).known?sys:J(nullptr)},
+            {"tracked",tracked?J(*tracked):J(nullptr)},{"pinned",pinned?J(*pinned):J(nullptr)},
             {"assigned_envoy_id",envoy},{"stage_key",stage?J(engine::String(stage+0x20)):J(nullptr)},
             {"clues",read(fields::clues,std::int32_t{})},{"difficulty",read(fields::difficulty,std::int32_t{})},
             {"days_left_raw",read(fields::days_left,std::int64_t{})}});

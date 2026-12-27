@@ -18,7 +18,7 @@ import { P0, p0Input, p0Invalid, p0Reads } from "./p0.js";
 import { additionalStages, stageChanges } from "./design-input.js";
 import { bilateralTrade, federationDraft, proxyAttackers, subjectAgreement } from "./diplomacy-input.js";
 import { playerTools, type PlayerReadContext } from "./player-tools.js";
-import { actions as playerActions } from "./player-actions.js";
+import { actions as playerActions, automationOptions } from "./player-actions.js";
 import { agreementActions, federationActions, draftError, designEditError, directAttackFieldsValid, fleetGroupFieldsValid, homeBaseFieldsValid, mergeFieldsValid, upgradeFieldsValid, missionMethods } from "./p0-business.js";
 import type { Response } from "./protocol.js";
 import { attentionLinks } from "./attention-links.js";
@@ -35,12 +35,16 @@ const contextInput = z.object(context).strict();
 const pageInput = z.object({ ...context, ...paging }).strict();
 const boundScope = { session_id: sessionId, player_id: playerId };
 const roleFilter = z.string().min(1).max(4096).refine(key => !key.includes("\0") &&
-  Buffer.byteLength(key, "utf8") <= 4096).optional().describe("Use colonizer, constructor, science or a role key from a fleet row.");
+  Buffer.byteLength(key, "utf8") <= 4096).optional().describe("Use templates for fleet templates, optionally template_id for designs. Other roles include colonizer, constructor and science.");
 const subPage={
   list_key:z.string().regex(/^[a-z_]{1,64}(?:\.[0-9]{1,6}\.[a-z_]{1,64}){0,5}$/).optional().describe("One object's detail_lists key."),
   list_offset:paging.offset
 };
+const localCoord=z.number().int().min(-960383883499).max(960383883499).optional()
+  .describe("Local coordinate × 100000, supply both axes with target_system_id. See local_radius_raw.");
 const fleetInput = z.object({ ...context, ...paging, ...subPage, role: roleFilter, fleet_id:objectId.optional(), detail:z.boolean().optional(),
+  ship_ids:z.array(objectId).min(1).max(128).refine(ids=>new Set(ids).size===ids.length).optional()
+    .describe("Locate exact ship IDs in current owned fleets after delivery, merge, refit or split. Use alone with paging. An unverified ID does not establish a loss."),
   retrofit_options:z.literal(true).optional().describe("Enumerate templates. Use template_id or fleet_id for source designs, then design_id for compatible retrofit targets. This changes all matching template stages. Physical upgrades are separate."),
   template_id:objectId.optional(),design_id:objectId.optional(),target_design_id:objectId.optional(),
   composition:z.boolean().optional().describe("Use with fleet_id to compare installed designs and stages, desired quantities and paid items."),
@@ -50,7 +54,8 @@ const fleetInput = z.object({ ...context, ...paging, ...subPage, role: roleFilte
 }).strict();
 const systemsInput = z.object({
   route_fleet_id:objectId.optional().describe("Find the native path from this owned fleet’s current position to system_id. Does not move the fleet."),
-  purpose:z.enum(["unsurveyed","outpost","deposit","colonizable","bodies","projects","debris"]).optional(),
+  purpose:z.enum(["unsurveyed","outpost","deposit","colonizable","bodies","projects","debris","science_tasks","planet_killer_targets"]).optional(),
+  fleet_id:objectId.optional().describe("For purpose=planet_killer_targets, supply this fleet and system_id to check visible targets with the equipped weapon. Omit available_only to see native refusals."),
   from_system_id:objectId.optional().describe("Search origin for known hyperlane distance. Defaults to the capital."),
   max_jumps:z.number().int().min(0).max(0xffffff).optional(),
   resource:z.string().min(1).max(256).refine(s=>!s.includes("\0")&&Buffer.byteLength(s)<=256).optional()
@@ -60,7 +65,7 @@ const systemsInput = z.object({
   window_id:z.string().regex(/^map-[0-9]+-[0-9]+$/u).max(96).optional(),
   body_start:objectId.optional().describe("Copy together with offset and window_id from next_page."),
   deposit_start:objectId.optional().describe("Use the cursor from next_page for additional deposits on the same planet."),
-  science_fleet_id:objectId.optional().describe("Survey eligibility per visible system for this fleet. Exact system_id and detail add the native route."),
+  science_fleet_id:objectId.optional().describe("Survey eligibility for this fleet. With system_id and purpose=science_tasks, validate rift exploration, storm initiation/sustaining and gravity snares. Use available_only for legal options."),
   ...boundScope, ...paging, ...subPage, system_id:objectId.optional(), detail:z.boolean().optional(), only_unsurveyed: z.boolean().default(false),
   constructor_fleet_id: objectId.optional().describe("Check native outpost eligibility and costs with this owned constructor fleet."),
   max_distance_from_capital: z.number().int().min(0).max(0xffffff).optional()
@@ -156,6 +161,9 @@ const warKey = z.string().min(1).max(4096).refine(
   key => !key.includes("\0") && Buffer.byteLength(key, "utf8") <= 4096,
   "Use the exact key from get_war_options, up to 4096 UTF-8 bytes."
 );
+const invitedAttackerIds=z.array(objectId).min(1).max(100)
+  .refine(ids=>new Set(ids).size===ids.length,"Specify each invited empire once.")
+  .describe("Ordinary declaration only. Copy the ordered country IDs from a joint get_war_options quote. Omit for no manual invitations.");
 const colonyFilters = { planet_id: objectId.optional() };
 const buildFilters = colonyBuildSelection.partial().shape;
 const colonyQueries = {
@@ -190,17 +198,17 @@ const domainReads = {
   get_colonies: "Read the same owned colonies as get_planets, including newly established colonies and ship carriers. Use the returned planet_id for construction.",
   get_colonization_options: "Page known colonization targets, native eligibility, species habitability, costs and access. Optionally inspect a single planet_id.",
   get_colony_ship_build_options: "Read eligible shipyards, colony ship designs, species, dynamic costs and build times. Filter by system_id or a specific starbase_id. Use one row for build_colony_ship.",
-  get_species: "Read the founder and templates. Use species_view=empire or galaxy for the player-visible population list. Add species_id for traits, home, and the empire default template check. Use rights=true with species_id for individual rights, or with default_rights=true for default rights and the scope of reset. Use modification=true for the native trait budget. Add species_id and template_action=create/modify with optional name and complete trait_keys, or apply with optional source_species_id and colony_ids, for a draft without paging. Check the target population before submitting.",
+  get_species: "Read the founder and templates. Use species_view=empire or galaxy for the player-visible population list. Add species_id for traits, home, and the empire default template check. Use rights=true with species_id for individual rights, or with default_rights=true for default rights and the scope of reset. Use modification=true for the native trait budget. Add species_id and template_action=create/modify with optional name (plus plural and adjective) and complete trait_keys, or apply with optional source_species_id and colony_ids, for a draft without paging. Check the target population before submitting.",
   get_research: "Read the current technology, its accumulated progress and country-adjusted total cost, and the candidate technologies for each area. auto_research_enabled is the empire's per-area game setting, independent of Hold. Pagination applies separately to each area's candidates. Set research_view=completed, saved or queue for this empire's known technologies, retained points or actual queue including projects. Filter by area and tech_key.",
   get_galaxy: "Read visible galaxy data. Use overview=true for totals, the capital and contacted map owners. map=true includes disconnected systems. Use center_system_id and jumps for a local map (defaults to 3 visible hops, capital if center omitted). Use system_id for exact lane details. Copy next_page or next_lanes. Use sectors=true for owned sector groups and sector_id or unassigned=true for their member colonies.",
   get_expansion: "Read expansion data available to the observed empire.",
   get_fleets: "Page owned fleets by filtered offset. home_starbase_id on a controlled fleet identifies a verified owned station. Null means unknown or unsupported. Use role=follow_targets for visible nonhostile contacts or attack_targets for visible hostile contacts. Supply fleet_id or detail=true for ships, travel, scientist, survey or construction progress, native queue, dsh_managed, task locks and receipts. Use fleet_id and composition=true to compare installed, desired and queued hulls by design and stage. Add ship_roster=true or queued_items=true to page exact IDs. A colonizer reports its actual colonizing_species_id.",
-  get_star_systems: "Use route_fleet_id and system_id for this fleet’s route. Search with purpose=unsurveyed, outpost, deposit or colonizable and optional from_system_id and max_jumps. With system_id use purpose=bodies, projects or debris. For projects and debris, science_fleet_id checks exact and whole-system collection for the chosen fleet. Follow next_page even when empty. For detail use system_id or detail=true for visible lanes, surveys, threats and outpost eligibility, costs and shortfalls. restricted_by_empire reports this empire’s restriction on a visible system (null if unreadable). Check actual fleet reachability separately.",
-  get_government: "Read government and policy choices. civics=true returns native civic points; use civic_key for an individual condition, authorities=true to list governments, or authority_key/add_civics/remove_civics for a combined draft check. Set edicts=true for activation quotes, lock-in, monthly upkeep and fund. Filter with active_only or available_only. Use discoveries=astral_actions|artifact_actions or empire_choices=shroud|tenets|ideology for their options.",
+  get_star_systems: "Use route_fleet_id and system_id for a fleet’s route. Search by purpose=unsurveyed, outpost, deposit or colonizable with optional from_system_id and max_jumps. With system_id use purpose=bodies, projects or debris. For collection add science_fleet_id. Use science_tasks with system_id and science_fleet_id for rifts, gravity snares and cosmic storms. Follow next_page even when empty. Use system_id or detail=true for visible lanes, surveys, threats, restricted_by_empire (null if unreadable), outpost eligibility, costs and shortfalls. Check fleet reachability separately.",
+  get_government: "Read government and policy choices. civics=true returns native civic points; use civic_key for an individual condition, authorities=true to list governments, or authority_key/add_civics/remove_civics for a combined draft check. Set edicts=true for activation quotes, lock-in, monthly upkeep and fund. Filter with active_only or available_only. Use discoveries=astral_actions|artifact_actions or empire_choices=shroud|tenets|ideology for their options. Use archive=true for exhibits and specimen storage, civic_targets=true for empire details and capital cost.",
   get_traditions: "Read adopted trees, traditions and ascension perks. Filter the catalog using tradition_kind=tree|tradition|ascension_perk. Unfiltered SP offset 0 includes tradition_quote with native cost, stockpile, deficit, can_cover_price and exact raw amounts for the next non-perk purchase. Definition keys alone do not prove prerequisites. Use next_definition_offset to page them.",
   get_leaders: "Read the empire roster and hiring pool. Use leader_id for paged trait_options, or add assignments=true for posts and envoy tasks. check_choices=true adds native legality for appointments and hiring. Inspect autopick_leader_traits before changing automatic selection.",
   get_diplomacy: "Page known contacts, relations, borders and treaties. For your own networks use spy_networks=true, then network_id with asset_offset or operation_offset. Read a spy_operation_id on that network with operation_asset_offset or operation_event_offset. For new operations set network_id and operation_options=true, then choose operation_key to page spy_target_id quotes (limit up to 8). Supply asset_ids and auto_accept to check the exact draft. Use diplomatic_view=federation_laws for laws or federation_votes for proposals requiring a member vote. diplomatic_view=subjects gives your direct subjects and your own overlord. subject_agreements pages both directions (limit 1–32), federation and federation_associates show your federation, trade_deals and trade_terms show participant terms with deal_id. Use resolutions=true for visible resolutions, current ballots and outcomes. With the same flag choose resolution_view=members, focus (available focus resolutions only), proposals (optional resolution_key and target_country_id or ideology_id), or favors (resolution_id and optional favors). Read exact actions and costs. Check the outcome separately from recording a vote.",
-  get_situations: "Read situations and special projects. Use event_chains=true with optional chain_key for active log entries, visible counters, related projects, missions and points of interest. Use projects=true or project_id for special research. Use archaeological_sites=true with optional site_id and science_fleet_id for visible excavations."
+  get_situations: "Read situations and special projects. Use event_chains=true with optional chain_key for active log entries, visible counters, related projects, missions and points of interest. Use projects=true or project_id for special research. Use archaeological_sites=true with optional site_id and science_fleet_id for visible excavations. Use astral_rifts=true for your pending rift stages. Add astral_rift_id or check_choices=true for native options."
 } as const;
 type DomainRead = keyof typeof domainReads;
 const domainMethods = Object.keys(domainReads) as [DomainRead, ...DomainRead[]];
@@ -338,10 +346,10 @@ const nativeTools: readonly ToolDefinition[] = [
     description:"List verified primary events and owned subjects for the current empire. Active strategy control can pick up still-open instances at binding. Inherited dialog history may be incomplete. Check readback_complete before inferring an empty inbox. Automatic outcomes and diplomatic offers are outside this list."},
   {method:"get_event_details",input:z.object({...eventScope,...colonyPaging}).strict(),
     description:"For an active espionage event provide network_id and spy_operation_id from the operation plus event_instance_id. Otherwise provide event_token with event_instance_id. Recheck the AI occurrence, selection_available, selection_kind and allowed. Use the original option_index. A dialog_only choice leaves the event open. Unknown costs or conditions remain unknown."},
-  {method:"resolve_event",changesState:true,input:z.object({...eventScope,site_id:objectId.optional(),spy_stage:z.enum(["archive","select"]).optional(),
+  {method:"resolve_event",changesState:true,input:z.object({...eventScope,site_id:objectId.optional(),astral_rift_id:objectId.optional(),spy_stage:z.enum(["archive","select"]).optional(),
     site_stage:z.enum(["archive","select"]).optional(),archive_operation_id:buildToken,
     option_index:z.number().int().min(0).max(63),commit:z.literal(true)}).strict(),
-    description:"Use the original event_instance_id and option_index. A primary event needs event_token. Refresh the token after dialog_only. Archaeology needs site_id. Espionage needs network_id and spy_operation_id. In solo continue an archived choice only when its original receipt allows, using the same operation_id. In paired play send site_stage or spy_stage as archive first. After confirmed dual archive use select with the same target, event and option, the archive_operation_id and a new operation_id. Never replay an unknown submission."},
+    description:"Use the original event_instance_id and option_index. A primary event needs event_token. Refresh the token after dialog_only. Archaeology needs site_id. Rift stages use astral_rift_id from get_situations(astral_rifts=true) and the same site_stage protocol. Espionage needs network_id and spy_operation_id. In solo continue an archived choice only when its original receipt allows, using the same operation_id. In paired play send site_stage or spy_stage as archive first. After confirmed dual archive use select with the same target, event and option, the archive_operation_id and a new operation_id. Never replay an unknown submission."},
   {method:"get_ship_designs",input:z.object({...boundScope,...colonyPaging,...subPage,
     layout_view:z.enum(["stages","sections","core_components","slots"]).optional(),
     stage_index:z.number().int().min(0).max(255).optional(),section_index:z.number().int().min(0).max(255).optional(),
@@ -450,13 +458,15 @@ const nativeTools: readonly ToolDefinition[] = [
     description: "Read empire and per-colony modes, pending, active and terminal orders, native_build_attempts_seen, native_attempts_blocked, native_attempts_allowed, dsh_orders_allowed and last_native_attempt_date, last_native_attempt_type, last_native_attempt_result. Recheck receipts here after switching observation."
   },
   {
-    method: "order_fleet_move", input: fleetCommand.extend({target_system_id:objectId.optional(),
+    method: "order_fleet_move", input: fleetCommand.extend({target_system_id:objectId.optional(),target_x_raw:localCoord,target_y_raw:localCoord,
       action:z.enum(["orbit_planet","use_bypass","explore_bypass","cancel"]).optional(),planet_id:objectId.optional(),native_order_id:objectId.optional(),
       bypass_id:objectId.optional(),destination_bypass_id:objectId.optional(),commit:z.literal(true).optional()}), changesState: true,
-    description: "Move an owned fleet to a known star system. Use orbit_planet with planet_id, explore_bypass with bypass_id, or use_bypass with bypass_id and target_system_id. Select destination_bypass_id for ambiguous links. To cancel one move use action=cancel and its fleet_id and native_order_id from get_fleets. Actions require commit=true. For a busy fleet choose append_queue or replace_current."
+    description: "Move an owned fleet to a known star system. Use orbit_planet with planet_id, explore_bypass with bypass_id, or use_bypass with bypass_id and target_system_id. Select destination_bypass_id for ambiguous links. To remove one move, automation or task copy the order's cancel_arguments from get_fleets. Actions require commit=true. For a busy fleet choose append_queue or replace_current."
   },
   {
     method: "order_survey", input: fleetCommand.extend({target_system_id:objectId.optional(),action:z.enum(["assign_scientist","research_anomaly","auto_survey","excavate_site","collect_data"]).optional(),
+      automation_options:z.array(z.enum(automationOptions)).min(1).max(automationOptions.length).optional()
+        .describe("auto_survey only. Choose distinct activities for one fleet. Omit for survey. Constructors require station options."),
       planet_id:objectId.optional(),site_id:objectId.optional(),project_id:objectId.optional(),leader_id:objectId.optional(),commit:z.literal(true).optional()}), changesState: true,
     description: "For ordinary survey omit action and use fleet_id with target_system_id or planet_id. Both IDs must match if supplied. Check survey_commits [order ID, holder kind, holder ID] for work by this ship. Actions require commit=true. Excavation uses site_id. research_anomaly uses either planet_id or target_system_id. collect_data uses either project_id or target_system_id. Both support append_queue or replace_current. Check anomaly_finishes, unqueued_anomaly_planet_ids and unqueued_project_ids for partial system orders."
   },
@@ -505,8 +515,9 @@ const nativeTools: readonly ToolDefinition[] = [
   },
   {
     method: "get_war_options",
-    input: z.object({ ...diplomaticTarget, war_id: objectId.optional(), defender_war_goals:z.literal(true).optional(), proxy_war:z.literal(true).optional(), attacker_country_id:objectId.optional(), ...colonyPaging }).strict(),
-    description: "Page valid casus belli and war goal pairs. Set proxy_war=true for eligible attackers, then add attacker_country_id to see that empire’s objectives. Quote your selection separately. Supply your active war_id for peace terms or also set defender_war_goals=true for the lead defender’s available goals. Follow next_offset even on an empty page."
+    input: z.object({ ...diplomaticTarget, war_id: objectId.optional(), defender_war_goals:z.literal(true).optional(), proxy_war:z.literal(true).optional(), attacker_country_id:objectId.optional(),
+      war_goal:warKey.optional(),casus_belli:warKey.optional(),invited_attacker_ids:invitedAttackerIds.optional(), ...colonyPaging }).strict(),
+    description: "Page valid casus belli and war goal pairs. Repeat with both war_goal and casus_belli for ordinary invitations and willingness. Add invited_attacker_ids to quote the combined declaration. For proxy_war=true browse attackers, then add attacker_country_id for goals. Supply war_id for peace or add defender_war_goals=true for defender goals. Follow next_offset."
   },
   {
     method: "propose_diplomatic_action", changesState: true,
@@ -521,8 +532,8 @@ const nativeTools: readonly ToolDefinition[] = [
   },
   {
     method: "declare_war", changesState: true,
-    input: z.object({ ...diplomaticTarget, casus_belli: warKey, war_goal: warKey }).strict(),
-    description: "Declare war using the exact pair from a valid get_war_options row for this target. Verify the result with get_wars."
+    input: z.object({ ...diplomaticTarget, casus_belli: warKey, war_goal: warKey,invited_attacker_ids:invitedAttackerIds.optional() }).strict(),
+    description: "Use a valid get_war_options pair. To invite additional attackers copy the full joint quote. Inspect the original ballot separately from the current visible sides in get_wars. Absence does not imply refusal."
   },
   {
     method: "offer_peace", changesState: true,
@@ -1216,6 +1227,14 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           (args.p0!==true&&args.construction_type==="clear_deposit_blocker"))){
         args={...args};delete args.commit;
       }
+      if(tool.method==="order_survey"&&args.automation_options!==undefined){
+        const selected=args.automation_options;
+        const ordered=automationOptions.filter(key=>Array.isArray(selected)&&selected.includes(key));
+        if(args.action!=="auto_survey"||!Array.isArray(selected)||!ordered.length||ordered.length!==selected.length)
+          return toolResult({status:"invalid_request",data:{reason:"distinct_auto_survey_options_required",submitted:false}},true);
+        args={...args,automation_options:ordered};
+        if(ordered.length===1&&ordered[0]==="survey")delete args.automation_options;
+      }
       if(tool.method==="order_survey"&&(args.action==="research_anomaly"||args.action==="auto_survey")||
          tool.method==="order_fleet_move"&&args.action==="cancel"){
         // The legacy direction order advertises two false defaults. Remove
@@ -1225,7 +1244,8 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
         if(args.replace_current===false)delete args.replace_current;
       }
       if(tool.method==="get_event_details"||tool.method==="resolve_event"){
-        const site=args.site_id!==undefined,spy=args.spy_operation_id!==undefined;
+        const rift=args.astral_rift_id!==undefined,site=args.site_id!==undefined||rift,spy=args.spy_operation_id!==undefined;
+        if(rift&&args.site_id!==undefined)return toolResult({status:"invalid_request",data:{reason:"choose_site_or_astral_rift",submitted:false}},true);
         if(spy!==(args.network_id!==undefined)||Number(site)+Number(spy)+Number(args.event_token!==undefined)!==1)
           return toolResult({status:"invalid_request",data:{reason:"choose_event_token_or_site_or_spy_operation",submitted:false}},true);
         if(tool.method==="resolve_event"){
@@ -1301,7 +1321,9 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           return toolResult({status:"invalid_request",data:{reason:"community_view_or_target_mismatch"}},true);
       }
       if(tool.method==="get_government"){
-        const separate=args.discoveries!=null||args.empire_choices!=null;
+        const separate=args.discoveries!=null||args.empire_choices!=null||args.archive!=null||args.civic_targets===true;
+        if((args.archive||args.civic_targets)&&[args.archive,args.civic_targets,args.discoveries,args.empire_choices,args.check_choices].filter(v=>v!=null).length>1)
+          return toolResult({status:"invalid_request",data:{reason:"government_choice_view_fields_mismatch"}},true);
         const ordinary=["position_id","civics","edicts","agendas","relics","group_key","option_key","policy_offset","option_offset"];
         if(separate&&ordinary.some(k=>args[k]!=null)||args.discoveries!=null&&args.empire_choices!=null||
            args.system_id!=null&&(args.discoveries!=="astral_actions"||args.action_key==null)||
@@ -1330,6 +1352,7 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
         return toolResult({status:"invalid_request",data:{reason:"exact_policy_fields_mismatch"}},true);
        if(tool.method==="get_species"&&(
           (args.template_action!==undefined&&(args.modification!==true||args.species_id===undefined||args.offset!==undefined||args.limit!==undefined))||
+          ((args.plural!==undefined||args.adjective!==undefined)&&!args.name)||
           ((args.name!==undefined||args.trait_keys!==undefined)&&!["create","modify"].includes(String(args.template_action)))||
           ((args.source_species_id!==undefined||args.colony_ids!==undefined)&&args.template_action!=="apply")))
          return toolResult({status:"invalid_request",data:{reason:"template_draft_fields_mismatch"}},true);
@@ -1367,6 +1390,10 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       if(tool.method==="get_government"&&((args.relic_key!==undefined&&args.relics!==true)||
           args.relics===true&&(args.edicts===true||args.position_id!==undefined)))
         return toolResult({status:"invalid_request",data:{reason:"relic_view_fields_mismatch"}},true);
+      if(tool.method==="get_situations"&&(args.astral_rift_id!==undefined&&args.astral_rifts!==true||
+        args.astral_rifts===true&&["site_id","archaeological_sites","science_fleet_id","projects","project_id","event_chains","chain_key",
+          "situation_id","key","planet_id","approach_offset"].some(k=>args[k]!==undefined)))
+        return toolResult({status:"invalid_request",data:{reason:"rift_view_fields_mismatch"}},true);
       if(tool.method==="get_situations"&&args.situation_id!==undefined&&
         (Number(args.offset??0)!==0||["projects","project_id","key","planet_id","site_id","science_fleet_id",
         "event_chains","chain_key","archaeological_sites"].some(k=>args[k]!==undefined)))
@@ -1466,9 +1493,14 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           args.decision_key!==undefined&&args.section!==undefined&&args.section!=="decisions"):
           (args.section!==undefined||args.decision_key!==undefined)))
         return toolResult({status:"invalid_request",data:{reason:"colony_management_requires_management_true_and_one_colony_id_or_planet_id"}},true);
+      if(tool.method==="get_fleets"&&args.ship_ids!==undefined&&
+         Object.keys(args).some(k=>args[k]!=null&&!["session_id","player_id","ship_ids","offset","limit","detail"].includes(k)))
+        return toolResult({status:"invalid_request",data:{reason:"ship_locations_use_ids_and_paging_only"}},true);
       if(tool.method==="get_fleets"&&args.fleet_id!=null&&args.composition===undefined&&
           (args.ship_roster===true||args.queued_items===true))args={...args,composition:true};
-      if(tool.method==="get_fleets"&&(args.retrofit_options===true?
+      if(tool.method==="get_fleets"&&args.role==="templates"&&["fleet_id","composition","queued_items","ship_roster","design_id","target_design_id","retrofit_options","megastructure_offset","list_key"].some(k=>args[k]!=null))
+        return toolResult({status:"invalid_request",data:{reason:"template_view_fields_mismatch"}},true);
+      if(tool.method==="get_fleets"&&args.role!=="templates"&&(args.retrofit_options===true?
          args.composition!==undefined||args.role!==undefined||args.megastructure_offset!==undefined||
          args.ship_roster!==undefined||args.queued_items!==undefined||args.list_key!==undefined||
          (args.template_id!==undefined&&args.fleet_id!==undefined)||
@@ -1503,7 +1535,7 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           {hint:"普通 district 或 building 省略 building_id 和 commit。仅建筑需要 zone_id。升级、替换或修理建筑须带 building_id、zone_id、operation_id 和 commit=true。联机另需 confirm=true 和 operation_id。已受理或状态未知时只查原单。"}:
           invalid==="singleplayer_full_strategy_confirmation_and_id_required"?
           {required:{commit:true,confirm:true},missing:["session_id","player_id","operation_id","confirm","commit"].filter(k=>args[k]==null),
-            discover:{method:tool.method,action:args.action},hint:"SP business requires the current full_strategy hold and operation_id. Omit domain. Only auto_research accepts enabled with action. Check confirmation flags in discovery."}:
+            discover:{method:tool.method,action:args.action},hint:"SP business requires the current full_strategy hold and operation_id. Omit domain. Use enabled only where required by the action. Check confirmation flags in discovery."}:
           invalid==="domain_action_fields_mismatch"&&args.action?{discover:{method:"set_domain_control",action:args.action}}:
           invalid==="p0_cursor_requires_scope"?{hint:"单人 changes 只传 session_id、player_id、after_revision，不传 event_cursor。L0 确认游标仍用 wait_for_update。"}:
           invalid==="p0_scope_required"&&!tool.changesState&&args.player_id?.startsWith("observer-")?
@@ -1518,20 +1550,24 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
         const {purpose,from_system_id,max_jumps,body_start,deposit_start,resource,species_id,window_id,available_only,route_fleet_id}=parameters;
         const route=route_fleet_id!==undefined;
         const search=purpose!==undefined;
-        const projectMap=purpose==="projects"||purpose==="debris";
+        const killerTargets=purpose==="planet_killer_targets";
+        const scienceTasks=purpose==="science_tasks"||killerTargets;
+        const projectMap=purpose==="projects"||purpose==="debris"||scienceTasks;
         const extra=[from_system_id,max_jumps,resource,species_id,body_start,deposit_start,available_only];
-        if(route&&search||route&&parameters.system_id==null||!search&&extra.some(x=>x!==undefined)||
+        if(killerTargets!==(parameters.fleet_id!=null)||killerTargets&&parameters.science_fleet_id!=null||
+           route&&search||route&&parameters.system_id==null||!search&&extra.some(x=>x!==undefined)||
            !route&&!search&&window_id!==undefined||
            (route||search)&&(list_key!=null||list_offset!=null||parameters.detail===true||parameters.only_unsurveyed===true||
              parameters.max_distance_from_capital!=null||parameters.constructor_fleet_id!=null&&purpose!=="outpost"||
              parameters.science_fleet_id!=null&&purpose!=="unsurveyed"&&!projectMap||
              ((Number(parameters.offset)>0||body_start!=null||deposit_start!=null)&&window_id==null))||
            search&&(Number(parameters.limit)>50||(purpose==="bodies"||projectMap)&&parameters.system_id==null||
-             projectMap&&extra.some(x=>x!==undefined)||
+             projectMap&&[from_system_id,max_jumps,resource,species_id,body_start,deposit_start].some(x=>x!==undefined)||
+             purpose==="science_tasks"&&parameters.science_fleet_id==null||
              resource!=null&&purpose!=="deposit"||species_id!=null&&purpose!=="colonizable"||
              body_start!=null&&!["bodies","colonizable","deposit"].includes(String(purpose))||
              deposit_start!=null&&(purpose!=="deposit"||body_start==null)||
-             available_only!=null&&purpose!=="outpost"&&purpose!=="colonizable"&&!(purpose==="unsurveyed"&&parameters.science_fleet_id!=null)))
+             available_only!=null&&purpose!=="outpost"&&purpose!=="colonizable"&&!scienceTasks&&!(purpose==="unsurveyed"&&parameters.science_fleet_id!=null)))
           return toolResult({status:"invalid_request",data:{reason:"map_query_fields_mismatch",...(route?{hint:"Use route_fleet_id + system_id alone for the route. Use a second batch item with system_id and detail=true for the system."}:{})}},true);
       }
       if(tool.method==="get_status"){
@@ -1562,6 +1598,9 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
       }
       if(tool.method==="order_fleet_move"){
         const action=parameters.action;
+        if((parameters.target_x_raw!=null||parameters.target_y_raw!=null)&&
+           (action!=null||parameters.target_x_raw==null||parameters.target_y_raw==null||parameters.target_system_id==null))
+          return toolResult({status:"invalid_request",data:{reason:"local_coordinates_require_both_axes_and_system_move",submitted:false}},true);
         const orbit=action==="orbit_planet",use=action==="use_bypass",explore=action==="explore_bypass";
         const native=orbit||use||explore;
         if(action==="cancel"){
@@ -1652,7 +1691,6 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
           if(parameters.commit!==true||parameters.fleet_id===undefined||
              Number(parameters.planet_id!==undefined)+Number(parameters.target_system_id!==undefined)!==Number(parameters.action==="research_anomaly")||
              (parameters.append_queue&&parameters.replace_current)||
-             (parameters.action==="auto_survey"&&(parameters.append_queue||parameters.replace_current))||
              ["leader_id","ship_id"].some(k=>parameters[k]!==undefined))
             return toolResult({status:"invalid_request",data:{reason:"survey_action_fields_mismatch",submitted:false}},true);
         }else if(parameters.action==="assign_scientist"){

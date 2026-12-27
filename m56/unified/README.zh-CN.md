@@ -1,4 +1,4 @@
-# Stellaris AI Player 1.8.0 · M5.6-p0-20261226.4
+# Stellaris AI Player 1.9.0 · M5.6-p0-20261227.3
 
 Windows x64 · Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）· 协议 1
 
@@ -9,8 +9,8 @@ Windows x64 · Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）· 协议 1
 ## 安装与启用
 
 1. 已有版本先交还控制，退出游戏，关闭本插件的 MCP 连接和 Exchange，按下文“升级、回退与移除”操作。
-2. 新装直接双击 `Stellaris-AI-Player-v1.8.0-Stellaris-4.6.2-Setup.exe`，记下“插件位置”和“已写入插件”构建号。默认在当前用户“文档”下的 `Paradox Interactive\Stellaris\plugins\stellaris-ai-player`。无需管理员权限。使用 `STL_PLUGINS_DIR` 时，应指向已存在的本地插件父目录，安装器、启动器和辅助工具使用相同环境。
-3. 也可解压 `Stellaris-AI-Player-v1.8.0-Stellaris-4.6.2-Launcher.zip`，在启动器本地安装入口选择直接含 `stl-plugin.json` 的 `stellaris-ai-player` 文件夹。两种安装方式选一种。启动器更新使用 Launcher 包，需要旧版备份时请走安装器升级。
+2. 新装直接双击 `Stellaris-AI-Player-v1.9.0-Stellaris-4.6.2-Setup.exe`，记下“插件位置”和“已写入插件”构建号。默认在当前用户“文档”下的 `Paradox Interactive\Stellaris\plugins\stellaris-ai-player`。无需管理员权限。使用 `STL_PLUGINS_DIR` 时，应指向已存在的本地插件父目录，安装器、启动器和辅助工具使用相同环境。
+3. 也可解压 `Stellaris-AI-Player-v1.9.0-Stellaris-4.6.2-Launcher.zip`，在启动器本地安装入口选择直接含 `stl-plugin.json` 的 `stellaris-ai-player` 文件夹。两种安装方式选一种。启动器更新使用 Launcher 包，需要旧版备份时请走安装器升级。
 4. 重新打开社区启动器，允许加载 DLL，选择当前播放集并勾选 **Stellaris AI Player**。从该启动器入局。找不到插件时先检查解压目录层级和播放集。
 
 联机双方核对游戏版本、校验码、插件构建、MOD 和顺序。房主用副本建 Steam 私人大厅，同伴正常加入。双方选不同的真人帝国，各开一个客户端。同伴无需 DSH、模型密钥或手工交换文件。
@@ -58,9 +58,9 @@ Windows x64 · Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）· 协议 1
 先交还，退出游戏并关闭本插件连接和 Exchange。另存游戏副本，并按 DSH 提供的方式单独备份所需记忆。安装器只处理插件。已有统一版可双击新版安装器并按提示输入 `U`。也可在其所在文件夹打开 PowerShell，先检查位置和旧版构建，再逐行执行。
 
 ```powershell
-.\Stellaris-AI-Player-v1.8.0-Stellaris-4.6.2-Setup.exe --check
-.\Stellaris-AI-Player-v1.8.0-Stellaris-4.6.2-Setup.exe --upgrade
-.\Stellaris-AI-Player-v1.8.0-Stellaris-4.6.2-Setup.exe --check
+.\Stellaris-AI-Player-v1.9.0-Stellaris-4.6.2-Setup.exe --check
+.\Stellaris-AI-Player-v1.9.0-Stellaris-4.6.2-Setup.exe --upgrade
+.\Stellaris-AI-Player-v1.9.0-Stellaris-4.6.2-Setup.exe --check
 ```
 
 - `--check` 只读核对环境和已安装版本。同构建会逐字节比较发行文件，跳过用户配置和日志。便携启动器可加 `--launcher "启动器目录的绝对路径"` 辅助检测。

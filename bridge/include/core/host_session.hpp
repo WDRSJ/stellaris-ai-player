@@ -46,7 +46,7 @@ struct Advance {
     Connection client;
     Address state{},idler{};
     std::uint64_t generation{},started{},deadline{};
-    std::uint32_t first{},last{},target{},speed{};
+    std::uint32_t first{},last{},target{},speed{},requestedSpeed{},approachDays{};
     bool armed{},hasTarget{};
     Json Begin(Address image,const Json& params,std::uint64_t epoch,const std::string& id,
                const Connection& writer,bool pending);

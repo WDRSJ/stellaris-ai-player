@@ -31,6 +31,17 @@ inline std::optional<std::vector<Id>> Refs(Ptr at){
        Pointer(at)!=data||!Read(at+12,after)||after!=count)return {};
     return out;
 }
+// CSetAutomatedDevelopmentCommand (4.6.2, 78384E -> 783A89..783ACA)
+// writes CColony+10A8 for range=0. Sector-wide and empire-wide modes
+// iterate additional colonies and must never masquerade as a local order.
+inline constexpr auto Automation=sdk::ent::CColony::automation+0x28;
+static_assert(sdk::kExeTimestamp==0x6B12A621 && Automation==0x10A8);
+inline std::optional<bool> Flag(Ptr object,std::ptrdiff_t fieldOffset){
+    std::uint8_t bit{};
+    if(!object||!Read(object+fieldOffset,bit)||bit>1)return {};
+    return bit!=0;
+}
+inline J Boolean(std::optional<bool> flag){return flag?J(*flag):J(nullptr);}
 inline J Page(Ptr image,Ptr actor,Id country,Id exact,bool unassigned,Id offset,Id limit){
     if(!authority::Actor(image,country,actor))return nullptr;
     const auto table=engine::OpenReferenceTable(image,sdk::db::CSector);
@@ -48,7 +59,7 @@ inline J Page(Ptr image,Ptr actor,Id country,Id exact,bool unassigned,Id offset,
     Id visited{},next{};
     const auto colonize=[](const construction::Planet& colony){
         return J{{"colony_id",colony.colony_id},{"planet_id",colony.planet_id},{"carrier_id",colony.carrier_id},
-            {"carrier_type",colony.ship?"ship":"planet"}};
+            {"carrier_type",colony.ship?"ship":"planet"},{"colony_automation",Boolean(Flag(colony.colony,Automation))}};
     };
     auto add=[&](Id id,Ptr sector){
         auto residents=Refs(sector+0x158);
@@ -69,6 +80,8 @@ inline J Page(Ptr image,Ptr actor,Id country,Id exact,bool unassigned,Id offset,
         Read(sector+field::local_capital,capital);
         const auto type=engine::DefinitionKey(Pointer(sector+field::type));
         J row={{"sector_id",id},{"name",engine::PersistentName(image,sector+field::name)},
+            {"auto_expand",Boolean(Flag(sector,field::auto_expand))},
+            {"capital_planet_id",colonies.contains(capital)?J(colonies.at(capital).planet_id):J(nullptr)},
             {"type",type},{"is_core",type=="core_sector"},{"capital_colony_id",colonies.contains(capital)?J(capital):J(nullptr)},
             {"colony_count",residents?J(covered.size()):J(nullptr)},
             {"system_count",systems?J(systems->size()):J(nullptr)},{"unassigned",false}};

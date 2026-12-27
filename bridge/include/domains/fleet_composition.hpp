@@ -44,8 +44,7 @@ inline J ref(Id v){return v==InvalidId?J(nullptr):J(v);}
 // The template manager stores paid item refs on each design+stage entry.
 // The same design can occur at more than one growth stage. Do not count a
 // pending +534 selection as the currently mounted +530 implementation.
-inline bool Template(Ptr b,Id country,Id fleet,Frame& frame){
-    if(!Read(frame.fleet+ent::CFleet::fleet_template,frame.model)||frame.model==InvalidId)return false;
+inline bool TemplateRows(Ptr b,Id country,Id fleet,Frame& frame){
     const auto model=Resolve(b,db::CFleetTemplate,rt::CFleetTemplate_id,frame.model);
     const auto at=model+ent::CFleetTemplate::fleet_template_design;
     Ptr data{};
@@ -77,7 +76,7 @@ inline bool Template(Ptr b,Id country,Id fleet,Frame& frame){
         if(!same(entry+ent::CFleetTemplateDesign::count,wanted)||Pointer(list+8)!=refs||!same(list+0x14,queued))return false;
         quantity.queued+=queued;
     }
-    if(Pointer(at)!=data||!same(at+12,count)||!same(frame.fleet+ent::CFleet::fleet_template,frame.model)||
+    if(Pointer(at)!=data||!same(at+12,count)||
        Resolve(b,db::CFleetTemplate,rt::CFleetTemplate_id,frame.model)!=model||
        !same(model+ent::CFleetTemplate::fleet,fleet))return false;
     frame.manual=manual!=0;frame.desired=total;frame.queued=static_cast<Id>(paid.size());
@@ -87,6 +86,11 @@ inline bool Template(Ptr b,Id country,Id fleet,Frame& frame){
         row.templateRows=target.templateRows;
     }
     return true;
+}
+
+inline bool Template(Ptr b,Id country,Id fleet,Frame& frame){
+    return Read(frame.fleet+ent::CFleet::fleet_template,frame.model)&&frame.model!=InvalidId&&
+        TemplateRows(b,country,fleet,frame)&&same(frame.fleet+ent::CFleet::fleet_template,frame.model);
 }
 
 inline bool Capture(Ptr b,Id country,Id fleet,Frame& frame){

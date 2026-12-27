@@ -75,11 +75,11 @@ bool ready(bool targeted,bool system=false){
         Pointer(base+0xb5f180)==0x74894808245c8948ULL&&
         Pointer(base+0xb5f16d)==0x5c8b4800229faee8ULL;
 }
-bool automatic(Ptr order){
+std::uint16_t automatic(Ptr order){
     std::uint16_t settings{};
     return order&&Pointer(order)==base+surveyTable&&get(order+0x18)==survey&&
-        Read(order+CAutomateFleetOrder::settings_survey,settings)&&settings==2&&
-        get(order+0x3c)==0&&get(order+0x54)==0&&get(order+0x6c)==0;
+        Read(order+CAutomateFleetOrder::settings_survey,settings)&&!(settings&~fleet_automation::All)&&
+        get(order+0x3c)==0&&get(order+0x54)==0&&get(order+0x6c)==0?settings:0;
 }
 std::optional<std::string> known(Id c,Id planet){
     const Ptr a=actor(c);
@@ -179,6 +179,23 @@ bool science(Id c,Id id,bool queued=false){
         v.scientist&&v.ship_id!=InvalidId&&!v.evading&&v.orders_readable&&
         (queued||(!v.in_ftl&&v.idle&&!v.order_count))&&authority::OwnFleet(base,c,id);
 }
+bool automatable(Id c,Id id,std::uint16_t settings,bool queued){
+    if(!settings)return false;
+    const auto v=space::ReadFleet(base,c,id);
+    if(!v.readable||!v.owned||!v.controlled||v.ship_id==InvalidId||v.evading||!v.orders_readable||
+       (!queued&&(v.in_ftl||!v.idle||v.order_count))||!authority::OwnFleet(base,c,id))return false;
+    if(fleet_defaults::Operation::Profile(base)){
+        const auto group=fleet_defaults::GroupOf(base,v.fleet);
+        if(group< -2||group>255)return false;
+        const auto available=fleet_defaults::Builtins(base,v.country,v.fleet,group)|
+            (v.scripted_survey?fleet_automation::Survey:0);
+        if(settings&~available)return false;
+        if(group!=3&&!(settings&~fleet_automation::Construction))return true;
+        return v.science&&v.leader_readable&&v.has_leader&&v.scientist;
+    }
+    if(v.constructor&&!(settings&~fleet_automation::Construction))return true;
+    return !(settings&~fleet_automation::Science)&&v.science&&v.leader_readable&&v.has_leader&&v.scientist;
+}
 bool decode(Ptr command,Record& r){
     const bool targeted=research(r.kind);
     auto f=get(command+(targeted?anomaly::fleet:queued::fleet));
@@ -193,9 +210,15 @@ bool decode(Ptr command,Record& r){
         r.args[mode==1?"append_queue":"replace_current"]=true;
         return true;
     }
-    return get(command+queued::country)==r.country&&get(command+queued::queue)==1&&automatic(Pointer(command+0x30));
+    const auto mode=get(command+queued::queue);
+    const auto settings=automatic(Pointer(command+0x30));
+    if(get(command+queued::country)!=r.country||(mode!=1&&mode!=2)||!settings)return false;
+    if(settings!=fleet_automation::Survey)r.args["automation_options"]=fleet_automation::Options(settings);
+    r.args[mode==1?"append_queue":"replace_current"]=true;
+    return true;
 }
-bool make(Id c,Id f,Id p,bool targeted,Ptr& command,Id mode=1,bool system=false) noexcept {
+bool make(Id c,Id f,Id p,bool targeted,Ptr& command,Id mode=1,bool system=false,
+          std::uint16_t settings=fleet_automation::Survey) noexcept {
     __try{
         auto vt=base+(system?all::kVtableRva:targeted?anomaly::kVtableRva:queued::kVtableRva);
         auto factory=base+(system?all::kFactoryRva:targeted?anomaly::kFactoryRva:queued::kFactoryRva);
@@ -214,9 +237,11 @@ bool make(Id c,Id f,Id p,bool targeted,Ptr& command,Id mode=1,bool system=false)
             if(Pointer(order)!=base+surveyTable||Pointer(order+8)!=empty||get(order+0x18)!=survey)return false;
             auto opts=reinterpret_cast<std::uint16_t*>(order+CAutomateFleetOrder::settings_survey);
             if(*opts)return false;
-            *opts=2;
-            if(!automatic(order))return false;
-            args[0]=1;args[1]=c;args[2]=f;
+            // UI 13A60AB copies the selected word to a fresh 4681 order.
+            // B5F0EA handles replace mode before B5F16D enqueues it.
+            *opts=settings;
+            if(!settings||automatic(order)!=settings)return false;
+            args[0]=mode;args[1]=c;args[2]=f;
         }
         return reinterpret_cast<bool(*)(Ptr,void*)>(Pointer(vt+64))(command,nullptr);
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
@@ -225,24 +250,32 @@ bool prepare(Id c,J& args,bool targeted,Ptr& command){
     const bool system=args.contains("target_system_id");
     const auto f=num(args,"fleet_id"),p=num(args,system?"target_system_id":"planet_id");
     const bool append=yes(args,"append_queue"),replace=yes(args,"replace_current");
-    if((append&&replace)||(!targeted&&(append||replace||system||args.contains("planet_id")))||
-       (targeted&&system==args.contains("planet_id"))||!ready(targeted,system)||
-       !science(c,f,append||replace))return false;
+    if((append&&replace)||(!targeted&&(system||args.contains("planet_id")))||
+       (targeted&&(system==args.contains("planet_id")||args.contains("automation_options")))||
+       !ready(targeted,system))return false;
+    const auto settings=fleet_automation::Mask(args);
+    auto eligible=[&]{return targeted?science(c,f,append||replace):automatable(c,f,settings,append||replace);};
+    if(!eligible())return false;
     if(targeted){
         if(system?knownSystem(c,p).empty():known(c,p).value_or("").empty())return false;
-        if(!replace)args["append_queue"]=true; // Idle default is a non-destructive tail order.
+    }else{
+        if(settings==fleet_automation::Survey)args.erase("automation_options");
+        else args["automation_options"]=fleet_automation::Options(settings);
     }
-    return make(c,f,p,targeted,command,replace?2:1,system)&&science(c,f,append||replace);
+    args.erase("append_queue");args.erase("replace_current");
+    args[replace?"replace_current":"append_queue"]=true;
+    return make(c,f,p,targeted,command,replace?2:1,system,settings)&&eligible();
 }
 bool is(const Record& r){return research(r.kind)||(r.kind==Service&&r.method=="order_survey");}
 bool capture(Record& r,Id& next,std::string& type){
     const auto id=num(r.args,"fleet_id");
-    if(!ready(research(r.kind),r.kind==SystemAnomaly)||!science(r.country,id,research(r.kind)))return false;
+    const bool targeted=research(r.kind);
+    if(!ready(targeted,r.kind==SystemAnomaly)||!(targeted?science(r.country,id,true):
+        automatable(r.country,id,fleet_automation::Mask(r.args),true)))return false;
     const auto v=space::ReadFleet(base,r.country,id);
     if(!v.orders_readable||!v.fleet||v.ship_id==InvalidId||!Read(v.fleet+CFleet::order_id,next))return false;
     if(next==InvalidId)next=0;
     r.previousOrders=J::array();
-    if(!research(r.kind))return v.idle&&!v.order_count;
     const auto p=num(r.args,"planet_id");
     if(r.kind==Anomaly)type=known(r.country,p).value_or("");
     if((r.kind==Anomaly&&type.empty())||yes(r.args,"replace_current")==yes(r.args,"append_queue")||
@@ -252,6 +285,7 @@ bool capture(Record& r,Id& next,std::string& type){
            std::find(r.previousOrders.begin(),r.previousOrders.end(),o.id)!=r.previousOrders.end())return false;
         r.previousOrders.push_back(o.id);
     }
+    if(!targeted)return true;
     r.discovery=std::make_shared<Trace>(Trace{world(),r.country,id,v.ship_id,p});
     if(r.kind==SystemAnomaly){
         r.discovery->candidates=knownSystem(r.country,num(r.args,"target_system_id"));
@@ -314,7 +348,10 @@ bool result(Record& r,Id first,const std::string& type){
                Pointer(order)!=base+anomalyTable||get(order+0x18)!=anomaly::kToken||
                get(order+0x28)!=target||known(r.country,target)!=type)return false;
             r.effect.update({{"anomaly_key",type},{"planet_id",target},{"ship_id",v.ship_id}});
-        }else if(!automatic(order))return false;
+        }else{
+            const auto settings=automatic(order);
+            if(!settings||settings!=fleet_automation::Mask(r.args))return false;
+        }
         J receipt={{"native_order_id",id},{"native_order_ids",ids},{"order_token",get(order+0x18)},
             {"fleet_id",idFleet},{"country_id",r.country},{"action",r.args.at("action")},
             {"preceding_order_ids",r.previousOrders},{"queue_mode",replace?"replace":"append"},
@@ -330,7 +367,10 @@ bool result(Record& r,Id first,const std::string& type){
             watched.emplace_back(r.discovery);
         }
         r.effect.update(receipt);
-        if(r.kind==Service)r.effect["completed"]=true; // Specific automation order enabled; no claim over later surveys.
+        if(r.kind==Service){
+            r.effect["automation_options"]=fleet_automation::Options(fleet_automation::Mask(r.args));
+            r.effect["completed"]=true; // Dispatch only. Future automated work is not complete.
+        }
         return true;
     }
     if(r.kind!=SystemAnomaly||targets.empty()||!r.discovery||

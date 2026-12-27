@@ -515,10 +515,10 @@ void OnAiPost(Address ai, Address command) {
     original_post(ai, command);
 }
 
-// The game factories initialize the complete native header, empty holder and
-// zero local coordinate. A system-relative origin at (0,0) needs no conversion
-// of galaxy coordinates and makes no assumption about a mod's system radius.
-void FillMovement(Address command, Id fleet, Id system, bool survey, bool append,Id surveyPlanet) noexcept {
+// B52E8C copies local XY into CMoveToSystemPointFleetOrder at +38/+40.
+// The factory supplies the coordinate vtable and non-randomized defaults.
+void FillMovement(Address command, Id fleet, Id system, bool survey, bool append,Id surveyPlanet,
+                  fleet_move::Point point={}) noexcept {
     const auto target = survey ? survey_cmd::galactic_object : fly::target + sdk::ent::CCelestialCoordinate::origin;
     const auto queue = survey ? survey_cmd::queue : fly::queue;
     std::memcpy(reinterpret_cast<void*>(command + fly::fleet), &fleet, sizeof(fleet));
@@ -529,6 +529,9 @@ void FillMovement(Address command, Id fleet, Id system, bool survey, bool append
         std::memcpy(reinterpret_cast<void*>(command+survey_cmd::deposit_holder+8),&kind,sizeof(kind));
         std::memcpy(reinterpret_cast<void*>(command+survey_cmd::deposit_holder+12),&surveyPlanet,sizeof(surveyPlanet));
         if(!kind)system=engine::InvalidId;
+    }else{
+        std::memcpy(reinterpret_cast<void*>(command+fly::target+sdk::ent::CCelestialCoordinate::x),&point.x,sizeof(point.x));
+        std::memcpy(reinterpret_cast<void*>(command+fly::target+sdk::ent::CCelestialCoordinate::y),&point.y,sizeof(point.y));
     }
     std::memcpy(reinterpret_cast<void*>(command + target), &system, sizeof(system));
     *reinterpret_cast<std::uint8_t*>(command + queue) = append ? 1 : 0;
@@ -621,7 +624,8 @@ bool PathProfile(Address b) noexcept {
         engine::Pointer(b+0xC1577C)==0x008B480033BE2FE8ULL;
 }
 
-Result Execute(Address state, Id country, Id fleet, Id system, bool survey, bool append,Id surveyPlanet) noexcept {
+Result Execute(Address state, Id country, Id fleet, Id system, bool survey, bool append,Id surveyPlanet,
+               fleet_move::Point point) noexcept {
     using Factory = Address (*)();
     using Validate = bool (*)(Address, void*);
     using Run = void (*)(Address);
@@ -636,7 +640,7 @@ Result Execute(Address state, Id country, Id fleet, Id system, bool survey, bool
     __try {
         command = factory();
         if (command && engine::Pointer(command) == vtable && destroy) {
-            FillMovement(command,fleet,system,survey,append,surveyPlanet);
+            FillMovement(command,fleet,system,survey,append,surveyPlanet,point);
             // B57C43 tests the full system ID at +38. The factory leaves
             // holder kind=3/id=-1 and queue_to_front=false as at CD7009.
             if (!validate(command, nullptr)) {
@@ -711,8 +715,8 @@ bool SameFleet(const space::FleetSnapshot& value, Id country, Id fleet) noexcept
 
 Result Receipt(const space::FleetSnapshot& before, const space::FleetSnapshot& after,
                Id system, bool survey, bool append, Id* accepted, std::vector<Id>* ids, bool* full,
-               bool outpost = false, Id planet = engine::InvalidId, const SpecialRequest* special = nullptr,
-               Id surveyPlanet=engine::InvalidId) {
+               bool outpost, Id planet, const SpecialRequest* special,
+               Id surveyPlanet, fleet_move::Point point) {
     const bool colonize = planet != engine::InvalidId;
     if (!SameFleet(after, before.country_id, before.fleet_id)
         || after.fleet != before.fleet || after.country != before.country) return Result::OutcomeUnknown;
@@ -731,7 +735,7 @@ Result Receipt(const space::FleetSnapshot& before, const space::FleetSnapshot& a
         || !std::equal(before.orders.begin(), before.orders.end(), after.orders.begin(),
             [](const auto& a, const auto& b) { return a.id == b.id && a.token == b.token&&
                 a.target_system_id==b.target_system_id&&a.holder_kind==b.holder_kind&&a.holder_id==b.holder_id&&
-                a.target_planet_id==b.target_planet_id; }))) {
+                a.target_planet_id==b.target_planet_id&&a.point==b.point; }))) {
         return Result::OutcomeUnknown;
     }
     std::array<Id, QueueLimit> result{};
@@ -750,7 +754,7 @@ Result Receipt(const space::FleetSnapshot& before, const space::FleetSnapshot& a
             engine::DefinitionKey(order.mega_type)==special->type :
             colonize ? (order.colonize && order.target_planet_id == planet) :
             outpost ? order.outpost : survey ? order.survey&&order.holder_kind<=1&&order.holder_id!=engine::InvalidId&&
-                (surveyPlanet==engine::InvalidId||(!order.holder_kind&&order.holder_id==surveyPlanet)) : order.move;
+                (surveyPlanet==engine::InvalidId||(!order.holder_kind&&order.holder_id==surveyPlanet)) : order.move&&order.point==point;
         const bool transit = ((survey || outpost || special) && order.jump) || ((outpost || special) && order.move);
         if (order.target_system_id != system || (!main && !transit))
             return Result::OutcomeUnknown;
@@ -1024,7 +1028,7 @@ void SurveyChecks(Address base,Id country,Id fleet,nlohmann::json& page,bool det
 static Result Deliver(Address state, Id country, Id fleet, Id system, bool survey, bool append,
                       Id* accepted, std::vector<Id>* accepted_ids, bool* full, bool replace, bool outpost,
                       const ColonizationRequest* colony = nullptr, const SpecialRequest* special = nullptr,
-                      Id surveyPlanet=engine::InvalidId) noexcept {
+                      Id surveyPlanet=engine::InvalidId, fleet_move::Point point={}) noexcept {
     if (accepted) *accepted = 0;
     if (accepted_ids) accepted_ids->clear();
     if (full) *full = false;
@@ -1081,21 +1085,21 @@ static Result Deliver(Address state, Id country, Id fleet, Id system, bool surve
         if (accepted_ids) accepted_ids->reserve(QueueLimit);
         const auto status = special ? special->run(image,country,fleet,system,special->type,special->toward,append) :
             colony ? ExecuteColonization(state, country, fleet, colony->planet, append, colony->api) :
-            outpost ? run_outpost(image, fleet, system, append) : Execute(state, country, fleet, system, survey, append,surveyPlanet);
+            outpost ? run_outpost(image, fleet, system, append) : Execute(state, country, fleet, system, survey, append,surveyPlanet,point);
         if (status != Result::Submitted) return status;
         attempted = true;
         if (!CanSubmit(state)) return Result::OutcomeUnknown;
         const auto after = space::ReadFleet(image, country, fleet);
         return Receipt(before, after, system, survey, append, accepted, accepted_ids, full, outpost,
-            colony ? colony->planet : engine::InvalidId,special,surveyPlanet);
+            colony ? colony->planet : engine::InvalidId,special,surveyPlanet,point);
     } catch (...) {
         return attempted ? Result::OutcomeUnknown : Result::Unavailable;
     }
 }
 
 Result Submit(Address state, Id country, Id fleet, Id system, bool survey, bool append,
-              Id* accepted, std::vector<Id>* accepted_ids, bool* full, bool replace,Id surveyPlanet) noexcept {
-    return Deliver(state, country, fleet, system, survey, append, accepted, accepted_ids, full, replace, false,nullptr,nullptr,surveyPlanet);
+              Id* accepted, std::vector<Id>* accepted_ids, bool* full, bool replace,Id surveyPlanet,fleet_move::Point point) noexcept {
+    return Deliver(state, country, fleet, system, survey, append, accepted, accepted_ids, full, replace, false,nullptr,nullptr,surveyPlanet,point);
 }
 
 Result SubmitSpecial(Address state, Id country, Id fleet, Id system, bool append, std::vector<Id>* ids,

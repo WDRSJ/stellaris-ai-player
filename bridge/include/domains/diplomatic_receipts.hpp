@@ -4,6 +4,7 @@
 #include "domains/diplomatic_terms.hpp"
 #include "domains/diplomatic_trade_receipt.hpp"
 #include "domains/diplomatic_ballot.hpp"
+#include "domains/joint_vote.hpp"
 #include "domains/diplomatic_subject.hpp"
 #include "domains/diplomatic_requests.hpp"
 #include "domains/diplomatic_preftl.hpp"
@@ -796,6 +797,7 @@ inline thread_local std::weak_ptr<Ticket> dispatch;
 inline std::atomic_bool enabled{};
 inline void Clear() {
     diplomatic_ballot::Clear();
+    joint_vote::Clear();
     subject_integration::Clear();
     dispatch.reset();
     std::lock_guard guard(registryLock);
@@ -918,6 +920,7 @@ inline Id BallotResult(Ptr issuer,Ptr ballot,bool timeout) {
     const auto result=tally(issuer,ballot,timeout);
     if(enabled&&(site==image+0xAFFF37||site==image+0x7C50FC)) {
         diplomatic_ballot::Tally(image,issuer,ballot,result,site==image+0x7C50FC);
+        joint_vote::Tally(image,issuer,ballot,result,site==image+0x7C50FC);
         const auto object=Pointer(ballot+8);
         Key key{};
         if(result&&object&&(Pointer(object)==image+diplomatic_federation::InviteTable||

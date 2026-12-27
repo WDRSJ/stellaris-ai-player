@@ -17,8 +17,11 @@
 #include "domains/spy_orders.hpp"
 #include "domains/galactic_orders.hpp"
 #include "domains/template_retrofit.hpp"
+#include "domains/fleet_templates.hpp"
+#include "domains/fleet_locations.hpp"
 #include "domains/system_restriction_action.hpp"
 #include "domains/auto_research_action.hpp"
+#include "domains/additional_orders.hpp"
 #include "domains/spy_event.hpp"
 #include "core/frame_queue.hpp"
 #include "core/order_metrics.hpp"
@@ -265,7 +268,10 @@ Json QueryMap(std::uintptr_t base,std::uint32_t country,const Json& p,bool paire
     if(route==p.contains("purpose")||(!route&&!p.at("purpose").is_string()))return bad("map_mode_mismatch");
     const auto purpose=p.value("purpose","");
     const bool body=purpose=="colonizable"||purpose=="deposit"||purpose=="bodies";
-    const bool projectsHere=purpose=="projects"||purpose=="debris";
+    const bool killerTargets=purpose=="planet_killer_targets";
+    const bool scienceTasks=purpose=="science_tasks"||killerTargets;
+    const char* taskFleet=killerTargets?"fleet_id":"science_fleet_id";
+    const bool projectsHere=purpose=="projects"||purpose=="debris"||scienceTasks;
     if(!route&&!body&&!projectsHere&&purpose!="unsurveyed"&&purpose!="outpost")return bad("unknown_search_purpose");
     for(const auto& [key,v]:p.items()){
         if(key=="purpose"||(key=="only_unsurveyed"&&v==false)||(key=="detail"&&v==false))continue;
@@ -275,7 +281,8 @@ Json QueryMap(std::uintptr_t base,std::uint32_t country,const Json& p,bool paire
         if((key=="system_id"||(route&&key=="route_fleet_id"))&&Unsigned(p,key.c_str(),0xfffffffeu))continue;
         if(route)return bad("route_requires_only_fleet_and_system");
         if(projectsHere){
-            if(key=="science_fleet_id"&&Unsigned(p,"science_fleet_id",0xfffffffeu))continue;
+            if(key==taskFleet&&Unsigned(p,taskFleet,0xfffffffeu))continue;
+            if(scienceTasks&&key=="available_only"&&v.is_boolean())continue;
             return bad("project_map_filter_not_applicable");
         }
         if((key=="from_system_id"||(key=="body_start"&&body)||
@@ -289,6 +296,7 @@ Json QueryMap(std::uintptr_t base,std::uint32_t country,const Json& p,bool paire
         return bad("map_filter_not_applicable");
     }
     if((route||purpose=="bodies"||projectsHere)&&!p.contains("system_id"))return bad("system_id_required");
+    if(scienceTasks&&!p.contains(taskFleet))return bad(killerTargets?"fleet_id_required":"science_fleet_id_required");
     if(!p.contains("window_id")&&(p.value("offset",0u)||p.value("body_start",0u)||p.value("deposit_start",0u)))
         return bad("map_window_required");
     if(p.contains("deposit_start")&&!p.contains("body_start"))return bad("deposit_cursor_requires_body");
@@ -303,7 +311,8 @@ Json QueryMap(std::uintptr_t base,std::uint32_t country,const Json& p,bool paire
     };
     if(!live()||!engine::Read(state+sdk::rt::CGameState_date_hours,hours))return unavailable("map_frame_unavailable");
     if(projectsHere){
-        auto info=projects::SystemProjects(base,country,p,hours,paired,pairedCollect);
+        auto info=scienceTasks?space::ScienceTasks(base,country,p,hours):
+            projects::SystemProjects(base,country,p,hours,paired,pairedCollect);
         std::uint32_t after{};
         if(!live()||!engine::Read(state+sdk::rt::CGameState_date_hours,after)||after!=hours)
             return unavailable("map_observation_changed");
@@ -1137,6 +1146,10 @@ private:
                 if(players.BoundActorLive()){
                     settlements.sample(image,c,player->player_id,session->game_date,events);
                     treaties.sample(image,c,player->player_id,session->game_date,events);
+                    operations.refreshInvitations(session_id,player_id,session->game_date,events,
+                        [&](const Json& args,const Json& receipt,Json& proof){
+                            return war_actions::RefreshInvitation(image,c,args,receipt,proof);
+                        });
                 }
                 battle.Sample(image,c,players.GameDay(),session->game_date,events);
                 if (!fleet_orders.Policy(c).value("event_resolution",false)) event_watch.Cancel();
@@ -1307,6 +1320,10 @@ private:
             if(dipDetails){
                 if(k=="diplomatic_view"||k=="deal_id"||(k=="target_country_id"&&(p.at("diplomatic_view")=="intelligence"||p.at("diplomatic_view")=="pre_ftl"))||
                        ((k=="proposal_id"||k=="terms_offset")&&p.at("diplomatic_view")=="federation_votes"))continue;
+                return StateReply(id,"invalid_request");
+            }
+            if(method=="get_government"&&(p.contains("archive")||p.contains("civic_targets"))){
+                if(((k=="archive"&&(v==true||v=="vivarium"))||(k=="civic_targets"&&v==true))&&p.contains("archive")!=p.contains("civic_targets"))continue;
                 return StateReply(id,"invalid_request");
             }
             if(method=="get_government"&&(p.contains("discoveries")||p.contains("empire_choices"))){
@@ -1615,6 +1632,14 @@ private:
             if(p.size()!=(war.has_value()?1u:0u))return StateReply(id,"invalid_request");
             data=wars::Read(image,country,*c,static_cast<std::uint32_t>(war.value_or(engine::InvalidId)));
         }
+        else if(method=="get_fleets"&&p.contains("ship_ids")){
+            if(!fleet_composition::LocationFields(p))return StateReply(id,"invalid_request");
+            data=fleet_composition::Locations(image,*c,p.at("ship_ids"),from,size);
+        }
+        else if(method=="get_fleets"&&p.contains("role")&&p.at("role")=="templates"){
+            if(!fleet_templates::ValidRead(p))return StateReply(id,"invalid_request");
+            data=fleet_templates::Page(image,*c,p,from,size);
+        }
         else if(method=="get_fleets"&&p.contains("retrofit_options")){
             if(!template_retrofit::ValidRead(p))return StateReply(id,"invalid_request");
             data=template_retrofit::Options(image,*c,p);
@@ -1642,6 +1667,8 @@ private:
         else if(method=="get_diplomacy"&&p.value("resolutions",false))data=m56::effects::resolutionPage(image,*c,p);
         else if(method=="get_diplomacy"&&p.value("first_contacts",false))data=first_contact::Page(image,country,*c,from,size,
             static_cast<std::uint32_t>(Unsigned(p,"first_contact_id",0xfffffffeu).value_or(engine::InvalidId)));
+        else if(method=="get_government"&&p.contains("archive"))data=field_orders::Archive(image,*c,from,size,p.at("archive")=="vivarium");
+        else if(method=="get_government"&&p.contains("civic_targets"))data=civic::Details(image,*c);
         else if(method=="get_government"&&p.contains("civics")&&p.at("civics")==true){
             data=QueryGovernment(image,country,*c,method,from,size,p);
             if(data.is_object()&&data.contains("check_scope"))
@@ -1692,9 +1719,9 @@ private:
         }
         else if(method=="get_situations"&&p.value("event_chains",false))
             data=event_chains::Page(image,*c,p,from,size,true);
-        else if(method=="get_situations"&&p.value("archaeological_sites",false)){
+        else if(method=="get_situations"&&(p.value("archaeological_sites",false)||p.value("astral_rifts",false))){
             data=archaeology::Page(image,*c,p,from,size,false,m56::p0::hasExploration(image,scope.id,*c,"order_survey","excavate_site"),
-                m56::p0::hasSiteChoices(image,scope.id,*c));
+                m56::p0::hasSiteChoices(image,scope.id,*c,p.value("astral_rifts",false)));
             operations.linkSiteChoices(data,"p0-"+scope.id,0,true);
         }else if(method=="get_situations")
             data=QueryWorld(image,country,*c,method,from,size,p.value("projects",false),
@@ -1718,7 +1745,7 @@ private:
            (method=="get_government"&&(p.contains("discoveries")||p.contains("empire_choices")))||
            (method=="get_economy"&&m56::yes(p,"market")))
             m56::p0::DescribeMenu(image,scope.id,*c,method,p,data);
-        if(!dipDetails&&!spyRead&&!p.contains("event_chains")&&!p.contains("discoveries")&&!p.contains("empire_choices")&&!p.value("edicts",false)&&!p.value("relics",false)&&!p.value("archaeological_sites",false)&&
+        if(!dipDetails&&!spyRead&&!p.contains("archive")&&!p.contains("civic_targets")&&!p.contains("event_chains")&&!p.contains("discoveries")&&!p.contains("empire_choices")&&!p.value("edicts",false)&&!p.value("relics",false)&&!p.value("archaeological_sites",false)&&!p.value("astral_rifts",false)&&
            !(method=="get_leaders"&&p.contains("leader_id")))
             DescribePairedChoices(image,country,*c,method,from,size,data,p);
         if(method=="get_diplomacy"&&p.value("first_contacts",false))
@@ -2414,7 +2441,7 @@ private:
         }
         if(method=="set_domain_control"&&(params.value("action","")==template_retrofit::Action||
            params.value("action","")==system_restriction::Action||
-           params.value("action","")==auto_research::Action||
+           additional::Has(params.value("action",""))||params.value("action","")==auto_research::Action||
            galactic_orders::Kind(params.value("action",""))||
            spy_orders::Kind(params.value("action",""))||leader_orders::Kind(params.value("action",""))||
            leader_orders::FleetAction(params.value("action",""))||leader_orders::EnvoyAction(params.value("action","")))){
@@ -2431,7 +2458,8 @@ private:
             auto args=params;
             args.erase("confirm");
             Json data=Json::object();
-            const auto status=args.value("action","")==auto_research::Action?
+            const auto status=additional::Has(args.value("action",""))?additional::Execute(image,c,args,data,live):
+                args.value("action","")==auto_research::Action?
                 auto_research::Execute(image,c,args,data,live):args.value("action","")==system_restriction::Action?
                 system_restriction::Execute(image,c,args,data,live):args.value("action","")==template_retrofit::Action?
                 template_retrofit::Execute(image,c,args,data,live):galactic_orders::Kind(args.value("action",""))?
@@ -3433,7 +3461,13 @@ private:
             if (params.contains("detail") && !params.at("detail").is_boolean()) return StateReply(id,"invalid_request");
             const auto detail=params.value("detail",only.has_value());
             const auto paging = params.contains("limit") + params.contains("offset") + params.contains("detail") + only.has_value();
-            if(method=="get_fleets"&&params.contains("retrofit_options")){
+            if(method=="get_fleets"&&params.contains("ship_ids")){
+                if(!fleet_composition::LocationFields(params))return StateReply(id,"invalid_request");
+                data=fleet_composition::Locations(image,player->country_id,params.at("ship_ids"),from,size);
+            }else if(method=="get_fleets"&&params.contains("role")&&params.at("role")=="templates"){
+                if(!fleet_templates::ValidRead(params))return StateReply(id,"invalid_request");
+                data=fleet_templates::Page(image,player->country_id,params,from,size);
+            }else if(method=="get_fleets"&&params.contains("retrofit_options")){
                 if(!template_retrofit::ValidRead(params))return StateReply(id,"invalid_request");
                 data=template_retrofit::Options(image,player->country_id,params);
             }else if (method == "get_fleets") {
@@ -3491,6 +3525,10 @@ private:
                 if(dipDetails){
                     if(k=="diplomatic_view"||k=="deal_id"||(k=="target_country_id"&&(params.at("diplomatic_view")=="intelligence"||params.at("diplomatic_view")=="pre_ftl"))||
                        ((k=="proposal_id"||k=="terms_offset")&&params.at("diplomatic_view")=="federation_votes"))continue;
+                    return StateReply(id,"invalid_request");
+                }
+                if(method=="get_government"&&(params.contains("archive")||params.contains("civic_targets"))){
+                    if(((k=="archive"&&(v==true||v=="vivarium"))||(k=="civic_targets"&&v==true))&&params.contains("archive")!=params.contains("civic_targets"))continue;
                     return StateReply(id,"invalid_request");
                 }
                 if(method=="get_government"&&(params.contains("discoveries")||params.contains("empire_choices"))){
@@ -3652,12 +3690,14 @@ private:
             if(data.is_object()&&data.contains("check_scope"))
                 data["submission_supported"]=!session->multiplayer&&m56::solo::held(player->country_id)&&!m56::solo::fault();
         }
-        else if(method=="get_government"&&(params.contains("discoveries")||params.contains("empire_choices")||params.value("agendas",false))){
+        else if(method=="get_government"&&(params.contains("archive")||params.contains("civic_targets")||params.contains("discoveries")||params.contains("empire_choices")||params.value("agendas",false))){
             if(!player||!players.BoundActorLive()||request.at("session_id").is_null()||request.at("player_id").is_null())
                 return StateReply(id,"not_bound");
             const auto c=player->country_id;
             const bool allowed=!session->multiplayer&&m56::solo::held(c)&&!m56::solo::fault();
-            data=params.contains("discoveries")?discoveries::Page(image,c,params,from,size,allowed):
+            data=params.contains("archive")?field_orders::Archive(image,c,from,size,params.at("archive")=="vivarium"):
+                params.contains("civic_targets")?civic::Details(image,c):
+                params.contains("discoveries")?discoveries::Page(image,c,params,from,size,allowed):
                 params.contains("empire_choices")?empire_choices::Page(image,c,params,from,size,allowed):
                 council_agenda::Page(image,c,params,from,size,allowed);
             if(!players.BoundActorLive()||!player||player->country_id!=c)return StateReply(id,"session_changed");
@@ -3725,7 +3765,7 @@ private:
             data=event_chains::Page(image,c,params,from,size,allowed);
             if(!players.BoundActorLive())return StateReply(id,"session_changed");
         }
-        else if(data.is_null()&&method=="get_situations"&&params.value("archaeological_sites",false)){
+        else if(data.is_null()&&method=="get_situations"&&(params.value("archaeological_sites",false)||params.value("astral_rifts",false))){
             if(!players.BoundActorLive()||request.at("session_id").is_null()||request.at("player_id").is_null())
                 return StateReply(id,"not_bound");
             data=archaeology::Page(image,player->country_id,params,from,size,true);

@@ -33,6 +33,16 @@ registerTools(server, {
       } else {
         data = {systems: [{system_id: 0, name: "Baseline"}], offset: 0, next_offset: null, total_count: 1};
       }
+    } else if (method === "get_wars") {
+      data = {wars:[{war_id:0, our_side:"attacker", attackers:[0,4], defenders:[7],
+        participant_scope:"self_and_established_communications", attacker_war_exhaustion_raw:0,
+        attacker_war_goal:{key:"wg_subjugation"}, defender_war_goal:null}]};
+    } else if (method === "get_event_details") {
+      data = {event_instance_id:7, event_token:"12", title:"Event", description:"Briefing", dialog_response:"Reply",
+        selection_available:true, requires_resolution:true, dialog_count:2, terminal_choice_count:1,
+        previous_dialog_option:0, completed_dialog_options:[0], options:[
+          {option_index:1, selection_kind:"dialog_only", closes_event:false, allowed:true, native_tooltip:"Learn more"},
+          {option_index:2, selection_kind:"resolve", closes_event:true, allowed:true}]};
     } else if (method === "get_fleets") {
       data = {fleets: [{fleet_id: 0, role: "science"}], offset: 0, next_offset: null, total_count: 1};
     } else {
@@ -71,6 +81,23 @@ await Promise.all([server.connect(back), client.connect(front)]);
 const call = async args => (await client.callTool({name: "ai_player_get_status", arguments: args})).structuredContent;
 const detailQuery = {method: "get_star_systems", params: {system_id: 249, detail: true, science_fleet_id: 0}, menu: true};
 try {
+  const current = await call({...session, inspect:[
+    {method:"get_wars",menu:"compact"},
+    {method:"get_event_details",params:{event_instance_id:7,event_token:"12"},menu:"compact"}]});
+  const [wars, conversation] = current.data.replies;
+  assert.deepEqual(wars.rows[0].attackers,[0,4]);
+  assert.deepEqual(wars.rows[0].defenders,[7]);
+  assert.equal(wars.rows[0].participant_scope,"self_and_established_communications");
+  assert.equal(wars.rows[0].attacker_war_exhaustion_raw,0);
+  assert.equal(wars.rows[0].attacker_war_goal.key,"wg_subjugation");
+  assert.equal(wars.rows[0].defender_war_goal,null);
+  assert.equal(conversation.dialog_response,"Reply");
+  assert.deepEqual(conversation.completed_dialog_options,[0]);
+  assert.equal(conversation.terminal_choice_count,1);
+  assert.equal(conversation.rows[0].selection_kind,"dialog_only");
+  assert.equal(conversation.rows[0].native_tooltip,"Learn more");
+  assert.equal(conversation.rows[1].closes_event,true);
+  assert.ok(conversation.rows[0].menu.some(c=>c.params.event_token==="12"&&c.params.option_index===1));
   const routeRequests = [{method: "space", op: "systems"}, {method: "ai_player_get_star_systems"}, {method: "get_star_systems", op: "systems"}];
   const routes = await Promise.all(routeRequests.map(async discover => (await call({discover})).data.routes[0]));
   assert.deepEqual(routes[0], routes[1]);
@@ -82,6 +109,9 @@ try {
 
   let reply = await call({...session, view:"records", inspect: [{method: "get_star_systems"}, {...detailQuery, track: true}, {method: "fleet", op: "list", params: {role: "science"}}]});
   assert.equal(reply.status, "ok", JSON.stringify(reply.data).slice(0,700));
+  assert.equal(reply.game_date, "2201.01.01");
+  assert.equal(reply.data.session_generation, generation);
+  assert.equal(reply.data.build_id, "fixture");
   assert.equal(reply.data.replies[0].rows[0].system_id, 0);
   const summary = reply.data.replies[1];
   assert.equal(summary.rows[0].system_id, 249);

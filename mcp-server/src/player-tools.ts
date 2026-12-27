@@ -5,9 +5,11 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { groupedRoute, groups, type Spec } from "./model-layer.js";
 import { domainActions } from "./p0.js";
-import { actionDefinition, actions as playerActions, galacticActions } from "./player-actions.js";
+import { additionalActions, actionDefinition, actions as playerActions, galacticActions, automationByRole } from "./player-actions.js";
+import { visibleWarFields } from "./war-facts.js";
 import { READ_BUDGET, cleanText } from "./response-page.js";
-import { objectId, revision } from "./protocol.js";
+import { objectId, revision, type Response } from "./protocol.js";
+import { contentQuerySchema, enrich as enrichVisible } from "./content-index.js";
 import { additionalStages, stageChanges } from "./design-input.js";
 import { bilateralTrade, federationDraft, proxyAttackers, subjectAgreement } from "./diplomacy-input.js";
 import { PlayerViews, readScope } from "./player-view.js";
@@ -36,7 +38,8 @@ const request=z.object({
   params:z.record(word,readParam).optional().describe("Exact read filters, paging and bounded trade, subject, species or civic drafts. Each read validates its own fields under the outer binding."),
   list:path.optional().describe("A path under data, such as areas.physics.candidates or construction_queue. Omit for primary rows, use data for root."),
   fields:z.array(path).min(1).max(32).optional(),
-  menu:z.boolean().optional().describe("Attach related tool, known params, missing fields and available native evidence to each visible row. Use list=policies.groups or non_roster_candidates for policy or hire. No execution."),
+  menu:z.union([z.boolean(),z.literal("compact")]).optional().describe("True adds action routes. compact omits broad route lists and bulky detail, retaining visible IDs, status, prices and menus. No execution."),
+  content:contentQuerySchema.optional().describe("Resolve visible definitions on this same native page with the menu. Filter by kind, keys or search. Use offset for more."),
   where:z.record(path,value).optional().describe("Exact matches on this native page. Missing is distinct from null and 0."),
   name:z.string().trim().min(1).max(256).optional().describe("Resolve an exact displayed name across the bound roster or map, offset 0. Only unique_target identifies a unique result."),
   resume_name:z.string().uuid().optional().describe("Continue the same query with this token after a partial name scan. A collection change requires a fresh lookup."),
@@ -73,7 +76,7 @@ const related:Record<string,string[]>={
   build_military_ship:["get_military_ship_build_options","get_fleets"],build_colony_ship:["get_colony_ship_build_options","get_fleets"],
   create_ship_design:["get_ship_designs","get_ship_design_options","validate_ship_design"],
   update_ship_design:["get_ship_designs","get_ship_design_options","validate_ship_design","get_military_ship_build_options"],
-  set_domain_control:["get_military_ship_build_options","get_planets","get_economy","get_government","get_traditions","get_leaders","get_planet_build_options","get_situations","get_diplomacy","get_armies","get_colonies","get_star_systems","get_research"]
+  set_domain_control:["get_galaxy","get_fleets","get_species","get_military_ship_build_options","get_planets","get_economy","get_government","get_traditions","get_leaders","get_planet_build_options","get_situations","get_diplomacy","get_armies","get_colonies","get_star_systems","get_research"]
 };
 // Each queue has its own source of identities. A queue item ID is never an
 // entitlement. The native command rechecks the queue, payer and full order.
@@ -86,6 +89,7 @@ const queueSources=[
 ];
 const queueReads=[...new Set(["get_planet_build_options",...queueSources.map(v=>v.method)])];
 const readsByAction:Record<string,string[]>={
+  ...Object.fromEntries(Object.entries(additionalActions).map(([key,act])=>[key,[act.refresh({}).method]])),
   auto_research:["get_research"],
   set_system_restriction:["get_star_systems"],
   auto_ship_design:["get_ship_designs"],
@@ -172,6 +176,12 @@ function pageRows(q:Query,v:Row){
     q.method==="get_planet_build_options"&&(d.slot_page===true||d.requires_slot_filter===true)?"zone_slots":
     q.method==="get_galaxy"&&q.params?.overview===true?"known_empires":
     q.method==="get_galaxy"&&q.params?.sectors===true?(q.params.sector_id!=null||q.params.unassigned===true?"sector":"sectors"):
+    q.method==="get_fleets"&&q.params?.megastructure_offset!=null&&q.menu?"owned_megastructures.items":
+    q.method==="get_situations"&&(q.params?.projects===true||q.params?.project_id!=null)?"items":
+    q.method==="get_fleets"&&q.params?.ship_ids!=null?"rows":
+    q.method==="get_fleets"&&q.params?.role==="templates"?(q.params.template_id==null?"templates":"designs"):
+    q.method==="get_government"&&q.params?.archive==="vivarium"?(Array.isArray(d.vivarium_critters)?"vivarium_critters":"data"):
+    q.method==="get_government"&&q.params?.archive?(Array.isArray(d.exhibits)?"exhibits":"data"):q.method==="get_government"&&q.params?.civic_targets?"data":
     q.method==="get_government"&&q.params?.discoveries?"rows":q.method==="get_government"&&q.params?.empire_choices?"options":
     q.method==="get_government"&&q.params?.relics===true?"held_relics":q.method==="get_diplomacy"&&q.params?.diplomatic_view==="trade_terms"?"data":
     q.method==="get_diplomacy"&&(q.params?.spy_networks===true||q.params?.diplomatic_view!==undefined)?"rows":
@@ -191,6 +201,7 @@ function pageRows(q:Query,v:Row){
     q.method==="get_armies"&&q.params?.garrison_actions===true?"options":
     q.method==="get_planets"&&q.params?.section==="terraforming"?"options":
     q.method==="get_situations"&&q.params?.event_chains===true?"event_chains":
+    q.method==="get_situations"&&q.params?.astral_rifts===true?"astral_rifts":
     q.method==="get_situations"&&q.params?.archaeological_sites===true?"archaeological_sites":
     q.method==="get_special_expansion_options"&&(q.params?.menu_only===true||q.params?.megastructure_id!=null||
       q.params?.station_type&&Array.isArray(d.options)&&d.options.length>0)?"options":
@@ -200,6 +211,19 @@ function pageRows(q:Query,v:Row){
   const selected=candidates.filter(x=>Object.entries(q.where??{}).every(([k,t])=>get(x,k)===t)&&
     (!q.name||["name","display_name","localized_name"].some(k=>sameName(x[k],q.name!))));
   return {source,candidates,selected,list};
+}
+// Filtering the display must not change which native rows drive the menu.
+// Keep zero and false, in particular for country 0 and disabled actions.
+function compactOption(row:Row){
+  return Object.fromEntries(Object.entries(row).filter(([key,v])=>
+    visibleWarFields.has(key)||key==="planet_killer_weapon"||key==="bombardment_stance"||
+    (key==="selection_kind"||key==="native_tooltip"||key==="condition_hint")&&"option_index" in row||
+    key==="factory_ship_ids"||key==="casus_belli_localized"||
+    key==="native_explanation"&&(row.action==="use_planet_killer"||"invitation_eligible" in row||"invited_attacker_ids" in row)||
+    /^(?:effective_cost|cost|cost_raw|resource_cost|resource_cost_raw|charge_raw|resource_deficit|missing_resources|requirements|unmet_conditions|rejection_reasons)$/u.test(key)||
+    typeof v==="boolean"||(v===null||typeof v!=="object")&&
+      (/_(?:id|key|name|index|valid|available|allowed|supported|cost|cost_raw|reason|status|count|progress|complete|locked|visible|verified|confirmed)$/u.test(key)||
+       /^(?:key|name|index|type|kind|action|available|allowed|eligible|selectable|active|locked|enabled|selected|reason|status|state|can_submit|affordable|quantity|progress|description|stage|level|position|war_goal|casus_belli|approach|value|count)$/u.test(key))));
 }
 function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
   const d=v.data as Row;
@@ -211,7 +235,12 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
   // The active process is a sibling of options, even when options is empty.
   const terraform=q.method==="get_planets"&&q.params?.section==="terraforming"&&list==="options";
   const current=terraform&&record(d.current_process)?d.current_process:undefined;
-  const base={method:q.method,...pick(v,["game_date","country_id","revision","result_scope"]),
+  // A collection can be empty and still expose actions such as creating the first template.
+  const settings=q.method==="get_government"&&q.params?.archive?
+    pick(d,["exhibits_available","auto_buy","auto_culling","culling_categories","vivarium_count","vivarium_capacity","vivarium_used","vivarium_available"]):
+    q.method==="get_fleets"&&q.params?.role==="templates"?pick(d,["template_id","can_create_fleet_template"]):{};
+  const collectionMenu=q.menu&&list!=="data"&&Object.keys(settings).length?menu("data",settings):[];
+  const base={method:q.method,...settings,...(collectionMenu.length?{collection_menu:collectionMenu}:{}),...pick(v,["game_date","country_id","revision","result_scope"]),
     ...pick(d,["market_view","is_galactic_market","market_fee_percent","market_fee_by_side_percent","next_before_posting",
       "history_truncated","monthly_budget_observer","tradable_resources_count","trade_found","trade_id","raw_scale","currency_key","currency_stockpile_raw","max_multiplier","monthly_readable","row_count","monthly_count",
       "session_generation","build_id","event_cursor","stop_requested","quote_only","submission_supported","submission_readiness","submission_method","submission_scope","can_submit","survey_fleet","survey_probe_reason","fleet_revision","readback_complete","response_incomplete","unreadable_targets","unreadable_definitions","complete",
@@ -223,6 +252,7 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
       "scan_revision_changed","source_next_offset","choice_eligibility","reason","detail_lists","more_operations","truncated","terminal_history_omitted"]),
     ...(q.method==="get_fleets"&&q.params?.retrofit_options===true?pick(d,["retrofit_view","available","fleet_id","template_id",
       "design_id","ship_owner_type","all_source_stages","separate_upgrade_order","references_complete","observed_ship_count","paid_queue_count"]):{}),
+    ...(q.method==="get_fleets"&&q.params?.ship_ids!=null?pick(d,["ship_locations","page_unverified_count","unverified_means"]):{}),
     ...(q.method==="get_fleets"&&q.params?.composition===true?pick(d,["fleet_id","ship_class","composition","ship_roster","queued_items",
       "template_id","template_readable","template_reason","manual_template","installed_count","desired_count","queued_count",
       "incoming_merge_count","incoming_included_in_installed","installed_basis","queued_basis","ship_roster_query","queued_items_query"]):{}),
@@ -263,8 +293,11 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
          const o=d[k];
          return record(o)?[[k,{...o,...(q.menu?{menu:menu(k,o)}:{})}]]:[];
        }))}:{}),
+    ...(q.method==="get_star_systems"&&q.params?.purpose==="planet_killer_targets"?
+      pick(d,["fleet_id","system_id","purpose","planet_killer_weapon","window_id","next_page","values_as_of_hours"]):{}),
     ...(q.method==="get_war_options"?pick(d,["query","war_id","proxy_war","action","target_country_id",
-      "attacker_country_id","max_attackers","readback_complete","currently_available"]):{}),
+      "attacker_country_id","max_attackers","readback_complete","currently_available","war_goal","casus_belli",
+      "localized_name","casus_belli_localized","localization_key","casus_belli_localization_key","invitation_query_supported"]):{}),
     ...(q.method==="get_diplomatic_actions"?pick(d,["trade_clause","trade_side","own_specimen_auto_buy","trade_clause_views","clause_fields",
       "favor_picker_available","available_favors","favors","favors_spent_on_acceptance","acceptance_favors",
       "stacks","minimum_stacks","maximum_stacks","stack_possible","stack_explanation",
@@ -308,7 +341,7 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
         "capital_system","intel","surveyed_systems","unsurveyed_systems","survey_unknown_systems","known_empire_scope","unresearched_anomalies"]):{}),
     ...(q.method==="get_star_systems"&&(q.params?.purpose!=null||q.params?.route_fleet_id!=null)?
       pick(d,["purpose","window_id","window_scope","values_as_of_hours","distance_unit","distance_readable","from_system_id",
-        "collect_system_check","system_id","total_count",
+        "collect_system_check","system_id","science_fleet_id","total_count",
         "route_fleet_id","fleet_role","to_system_id","jumps","estimated_days","estimated_days_raw","time_scale","timing_available",
         "basis","queue_included","reachable","known_system_count","source_systems_scanned","source_planets_scanned","source_deposits_scanned",
         "unreadable_sources","rejected_on_page","unverified_on_page","resource_match","species_id","unconnected_systems_included"]):{}),
@@ -349,14 +382,14 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
     policy_next_page:record(d.policies)?d.policies.next_page:undefined,
     revision_changed:q.expected_revision===undefined?undefined:q.expected_revision!==v.revision,
     count_changed:q.expected_count===undefined?undefined:d.total_count==null?null:q.expected_count!==d.total_count,
-    list,actions:Object.keys(related).filter(k=>related[k].includes(q.method)).map(k=>route(k,full))};
+    list,...(q.menu==="compact"?{}:{actions:Object.keys(related).filter(k=>related[k].includes(q.method)).map(k=>route(k,full))})};
   if(source===undefined)return {...base,status:"field_unavailable",available_fields:Object.keys(d)};
   if(q.sort)selected.sort((a,b)=>compare(get(a,q.sort!),get(b,q.sort!),!!q.descending));
   const rows=q.fields?selected.map(x=>{
     const supplied=q.fields!.filter(k=>get(x,k)!==undefined);
     const absent=q.fields!.filter(k=>get(x,k)===undefined);
     return {...Object.fromEntries(supplied.map(k=>[k,get(x,k)])),...(absent.length?{missing_fields:absent}:{})};
-  }):selected;
+  }):q.menu==="compact"?selected.map(compactOption):selected;
   if(!q.menu)return {...base,status:"ok",rows,source_rows:candidates.length,matched_on_page:rows.length};
   const context=q.method==="get_ship_designs"?pick(d,["design_version","current_owned","design_reference_check"]):
     q.method==="get_event_details"?pick(d,["selection_available","dialog_step","subject_kind","subject_id","subject_fleet_id",
@@ -380,10 +413,15 @@ function enrich(method:string,args:Row,res:CallToolResult,full:boolean){
     ...(method==="order_fleet_move"&&Array.isArray(d.fleet_ids)?{move_fleet_ids:d.fleet_ids}:{})}:undefined;
   if(!lookup&&!denied)return res;
   const follow={lookup,
+    ...(method==="declare_war"&&!denied?{
+      inspect:[{method:"get_wars",params:typeof d.war_id==="number"?{war_id:d.war_id}:{},menu:"compact"}],
+      hint:"表决和实际参战分开看。参战名单受通讯范围限制，未列出不代表拒绝。"}:{}),
     ...(method==="order_military_action"&&args.action==="set_home_base"?
       {inspect:[{method:"get_fleets",params:{fleet_id:args.fleet_id,detail:true},menu:true}]}:{}),
-    ...(native&&(args.action==="auto_research"||args.action==="set_system_restriction")?
-      {inspect:[native.refresh(args)]}:{}),
+    ...(native&&(args.action==="auto_research"||args.action==="set_system_restriction"||typeof args.action==="string"&&Object.hasOwn(additionalActions,args.action))?
+      {inspect:[native.refresh(d.readback_confirmed===true&&d.created_template_id!=null?
+        {...args,template_id:d.created_template_id}:d.readback_confirmed===true&&args.action==="destroy_fleet_template"?
+        {}:d.readback_confirmed===true&&args.action==="create_sector"?{sector_id:d.sector_id}:args)]}:{}),
     ...(method==="set_domain_control"&&args.action==="cancel_queue"&&typeof op==="string"&&lookupId!==op?
       {cancellation_lookup:{...route("get_control_state",full),operation_id:op}}:{}),
     ...(!denied&&d.colony_id!=null&&d.queue_item_id!=null&&
@@ -393,21 +431,24 @@ function enrich(method:string,args:Row,res:CallToolResult,full:boolean){
     ...(method==="set_domain_control"&&args.action==="cast_vote"?{
     inspect:[{method:"get_diplomacy",params:{resolutions:true,resolution_id:args.resolution_id},list:"rows"},
       {method:"get_diplomacy",params:{resolutions:true},list:"ballots",menu:true}],
-    hint:"原单确认本国选票。原议案进入 passed 或 failed 名单才有可核结局。未列出时结果未知。"}:{}),...(method==="resolve_event"&&args.site_id!=null?{
-    inspect:[{method:"get_situations",params:{archaeological_sites:true,site_id:args.site_id},list:"archaeological_sites",menu:true}],
+    hint:"原单确认本国选票。原议案进入 passed 或 failed 名单才有可核结局。未列出时结果未知。"}:{}),...(method==="resolve_event"&&(args.site_id!=null||args.astral_rift_id!=null)?{
+    inspect:[{method:"get_situations",menu:true,...(args.astral_rift_id!=null?
+      {params:{astral_rifts:true,astral_rift_id:args.astral_rift_id},list:"astral_rifts"}:
+      {params:{archaeological_sites:true,site_id:args.site_id},list:"archaeological_sites"})}],
       ...(d.execution_stage==="dual_site_archive"&&d.site_archive_confirmed===true?{
         hint:"双端已确认归档。按原号查询阶段和后续选择；若选择已提交或结果未知，只查选择原单。"}:
      d.site_selection_can_continue===true?{continue_selection:{...route("resolve_event",full),
-      ...pick(args,["site_id","event_instance_id","option_index"]),commit:true,operation_id:op,
+      ...pick(args,["site_id","astral_rift_id","event_instance_id","option_index"]),commit:true,operation_id:op,
       hint:"归档已经确认。用原 operation_id 继续这一项选择。"}}:{})}:{}),...(method==="resolve_event"&&args.spy_operation_id!=null?{
       inspect:[{method:"get_diplomacy",params:{spy_networks:true,...pick(args,["network_id","spy_operation_id"])},menu:true}],
       ...(d.execution_stage==="dual_spy_archive"&&d.spy_archive_confirmed===true?
         {hint:"双端归档已确认。按原号查看下一步。若已经提交选择，仅查询该选择的原单。"}:
         d.spy_selection_can_continue===true?{continue_selection:{...route("resolve_event",full),
           ...pick(args,["network_id","spy_operation_id","event_instance_id","option_index"]),commit:true,operation_id:op}}:{})
-    }:{}),...(method==="resolve_event"&&args.site_id==null&&args.spy_operation_id==null?{
+    }:{}),...(method==="resolve_event"&&args.site_id==null&&args.astral_rift_id==null&&args.spy_operation_id==null?{
+    inspect:[{method:"get_pending_events",params:{event_instance_id:args.event_instance_id},menu:"compact"}],
     after_confirmation:{...route("get_pending_events",full),event_instance_id:args.event_instance_id},
-    hint:"仅在确认结果后刷新同一实例。非关闭选择会换 token，须按新 token 读详情，不能重放已执行选项。"}:{}),...(denied?{refresh:reads(method,args).map(m=>route(m,full)),
+    hint:"按实例查当前待办。追问后用新 token 读回答和选项。状态不明时查原单，勿重复选择。"}:{}),...(denied?{refresh:reads(method,args).map(m=>route(m,full)),
     basis:quote&&quote.can_cover_price===false?"visible_price_shortfall":
       d.native_explanation?"native_explanation":d.reason==="native_validation_rejected"?"native_rejection_detail_unknown":"see_receipt",
     ...(!native&&method==="queue_construction"&&args.planet_id!=null?
@@ -526,6 +567,7 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
         ...(appointment?{transfer_pair:["previous_location_type","previous_location_id"]}:{}),
         ...(exact?{matching_only:["resource_key","trade_side","currency_key"]}:{}),
         ...(selector==="starbase_construction"?{slot_index_required_for:["building","module"]}:{}),
+        ...(special?.required.includes("queue_mode")?{queue_grants:{append:"append_fleet_orders",replace:"replace_fleet_orders"}}:{}),
         ...(["cancel_queue","raise_queue","lower_queue"].includes(selector)?{queue_sources:queueSources}:{}),
         parameters:Object.fromEntries(fields.filter(k=>schema[k]).map(k=>[k,fieldInfo(schema[k])])),
         reads:readsByAction[selector]??reads(method,params)}],scope:"registered_route_check_current_grant_and_native_conditions"}});
@@ -561,8 +603,11 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
           auto_survey:["fleet_id","commit"],research_anomaly:["fleet_id","commit"],
           excavate_site:[...playerActions.excavate_site.required,"commit"],collect_data:["fleet_id","commit"]},
           one_of_by_action:{collect_data:playerActions.collect_data.anyOf,research_anomaly:["planet_id","target_system_id"]},survey_target:["planet_id","target_system_id"],
+          auto_survey:{automation_options:automationByRole,default:["survey"],queue:"Idle unless append_queue or replace_current. Check native_orders[].automation_options."},
           survey_fields:"Omit action for ordinary survey. Use a visible planet_id to limit the survey to that planet. Check survey_commits [order ID, holder kind, holder ID] and ship_contribution_confirmed separately from strategic_goal_achieved. Excavation uses a visible site_id from get_situations(archaeological_sites=true). For research_anomaly inspect anomalies[].research_checks or research_system_checks via get_star_systems with system_id, detail and science_fleet_id. For a system read anomaly_orders [order ID, planet ID] and anomaly_finishes [order ID, planet ID, hours]."}:{}),
          ...(method==="set_domain_control"?{required_by_action:domainActions,
+           science_tasks:"Check get_star_systems(purpose=science_tasks, system_id, science_fleet_id). Use a returned queue mode. Read native_orders by native_order_id for progress or cancellation. Dispatch confirms the queue change only.",
+           planet_killer:"For a fleet with planet_killer_weapon, check get_star_systems(purpose=planet_killer_targets, system_id, fleet_id). Use an available queue mode. The equipped weapon determines the effect. Check native_orders for progress or cancellation. Dispatch alone does not confirm firing.",
            exactly_one_by_action:{reset_species_rights:["species_id","all_species"]},
            one_or_more_by_action:{start_terraforming:playerActions.start_terraforming.anyOf,
              reform_government_civics:playerActions.reform_government_civics.anyOf},
@@ -656,7 +701,11 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
         next_inspect={...who,inspect_token:next,...(view?{view}:{})};
       }
       const samples=new Set(replies.map(item=>`${item.game_date??""}/${item.revision??""}`));
-      return result({status:"ok",...who,country_id:prior?.country,data:{next_inspect,replies,next_index:more?i:null,
+      // A batch can straddle midnight. Only promote a date shared by all samples on this page.
+      const date=replies[0]?.game_date;
+      const game_date=replies.every(r=>r.game_date===date)?date:undefined;
+      return result({status:"ok",...who,country_id:prior?.country,game_date,data:{
+        build_id:prior?.build,session_generation:prior?.generation,next_inspect,replies,next_index:more?i:null,
         atomic:false,mixed_samples:samples.size>1||undefined,scope:"visible_source_page_or_name_scan"}});
     };
     const deliverDetail=(i:number,detail:InspectFragmentPage)=>{
@@ -699,6 +748,7 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
       if(q.name&&q.method==="get_star_systems"&&(q.params?.purpose!=null||q.params?.route_fleet_id!=null))
         return stop(i,"resolve_name_in_system_roster_before_map_search");
       if(q.resume_name&&!q.name)return stop(i,"missing_name");
+      if(q.name&&q.content)return stop(i,"resolve_name_before_reading_page_content");
       if(q.name&&((q.params?.offset??0)!==0||q.track||q.since_view||q.menu))
         return stop(i,"name_scan_requires_first_page_without_view_or_menu");
       let scan=views.lookup(q,who);
@@ -725,6 +775,14 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
         if(!q.name){
           answerPage=project(q,v,full,entries);
           if(q.track||q.since_view)({page:answerPage,commit}=views.prepareDelta(q,v,answerPage));
+          if(q.content&&answerPage.status==="ok"){
+            // Authorize against the live, unprojected reply. Do not read the
+            // game twice or derive definitions from generated action params.
+            const extended=await enrichVisible(q.method,v as Response,q.content,ctx.signal,answerPage);
+            if(ctx.signal.aborted)return stop(i,"cancelled");
+            if(readVersion()!==epoch)return stop(i,"scope_changed");
+            answerPage.content=extended.data.content??{status:"native_page_full",next_offset:q.content.offset??0};
+          }
           break;
         }
         const {list,source,selected}=pageRows(q,v);
@@ -801,9 +859,9 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
       return sink.registerTool(name,{...spec,
         description:spec.description+" With both IDs, menu=true returns the get_status inspect view of this page with native action arguments. Continue next_inspect through get_status.",
         inputSchema:spec.inputSchema.extend({menu:request.shape.menu})},async({menu,...args},ctx)=>{
-          if(menu!==true)return handler(args,ctx);
+          if(!menu)return handler(args,ctx);
           const params=Object.fromEntries(Object.entries(args).filter(([k])=>!scope.includes(k)&&k!=="view"));
-          const query=request.safeParse({method,params,menu:true});
+          const query=request.safeParse({method,params,menu});
           if(!query.success)return problem("invalid_menu_filters");
           return layout(await inspect(pick(args,scope),[query.data],ctx,undefined,args.view),args.view);
         });

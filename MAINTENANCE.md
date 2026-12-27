@@ -1,8 +1,8 @@
 # 维护与社区接手
 
-**1.8.0 是原维护者计划发布的最后一个功能版本。原维护者发布后停止主动开发，欢迎社区在许可证范围内继续维护或分叉。未承诺未来游戏版本适配。**
+**欢迎社区在许可证范围内继续维护或分叉。未承诺未来游戏版本适配。**
 
-当前为 1.8.0 本地候选，尚未发布。本轮只做本地交付，不推送、不提 PR、不创建标签、草稿或正式发布。仓库保持开放。请保留作者说明、特别鸣谢、[MIT](LICENSE)、[第三方署名](THIRD-PARTY-LICENSES/NOTICE.md)和历史版本。
+当前版本为 1.9.0。对照 GitHub 上同版本的标签、源码包和验收记录确认发行内容。仓库保持开放。请保留作者说明、特别鸣谢、[MIT](LICENSE)、[第三方署名](THIRD-PARTY-LICENSES/NOTICE.md)和历史版本。
 
 ## 从干净源码开始
 
@@ -30,6 +30,7 @@ pwsh -NoProfile -File ./maintain.ps1 Clean -Preview
 |[工具注册](mcp-server/src/tools.ts) · [动作发现](mcp-server/src/player-tools.ts) · [动作表](docs/actions/README.md)|用 `ai_player_get_status` 的 `discover` 查询当前方法与动作。紧凑模式走分组及 op，完整模式直接调用。先取得会话、当前目标、可见候选与费用，再按返回的 schema 请求。|
 |[协议](mcp-server/protocol.json) · [原生入口](bridge/src/dll_main.cpp) · [授权](bridge/include/core/authority.hpp)|协议 1，UTF-8、LF 分帧。保留 request_id、session_id、player_id，不能把请求编号当订单编号。单人在 observe_empire 后绑定目标。完整授权用 full_control 与 full_strategy，核实实际生效。宿主存读档、时钟和开局另需授权。|
 |[双端握手](bridge/include/core/paired_wire.hpp) · [联机控制](bridge/include/core/p0_control.hpp) · [动作位图](bridge/include/core/p0_action_profiles.hpp) · [MCP 校验](mcp-server/src/p0.ts)|两名真人 A、B 各自选国，房主选独立 AI 国 C。核对构建、Steam 发送者、名单、角色、世界、会话代次和共同能力。房主确认 `confirmed_roster={a,b,c}` 后按范围申请 Hold，双端同一步生效后才接受共同获准的命令。新增动作检查旧位序、容量与未知值拒绝。|
+|[实时归属](bridge/include/domains/fleet_locations.hpp) · [联合参战](bridge/src/domains/war_actions.cpp) · [事件归档](bridge/src/domains/astral_choice.inc)|检查原始标识、来源和采样日期。将未定位对象保留为未知。联机以双方共同回执确认，单端事件不能结算联机原单。|
 |[原单](bridge/include/core/operations.hpp) · [效果](bridge/src/core/p0_effects.cpp) · [批次](mcp-server/src/order-book.ts)|每笔写入使用独立 operation_id。受理、入列、扣款、完工和后续效果分别核验。按原 operation_id 查 get_control_state，长回执按 next_receipt 续查。不得仅靠队列消失推断完工。|
 |[玩家设置](bridge/include/domains/empire_settings.hpp) · [限行](bridge/include/domains/system_restrictions.hpp) · [上游审计](docs/upstream/README.md)|4.6.2 的按域科研开关、母港、限行和己方标本读数有可见性、用途及身份限制。null 保持未知。新增写入要有当前版目标、资格、报价、原生命令和回读依据，不能由 SDK 名称推断。|
 
@@ -39,7 +40,7 @@ pwsh -NoProfile -File ./maintain.ps1 Clean -Preview
 
 ## 安装、故障与实机边界
 
-1. 从干净源码包重跑 Package，验证无 Git 和已安装插件也能构建。升级演练在隔离目录用本机 stl 执行 `pwsh -File ./maintain.ps1 Package -Isolated -Previous <旧版Launcher.zip>`。分别用可取得的 1.6.1 与 1.7.0 包，核对升级、恢复、配置与日志，缺少旧包则标记未运行。
+1. 从干净源码包重跑 Package，验证无 Git 和已安装插件也能构建。升级演练在隔离目录用本机 stl 执行 `pwsh -File ./maintain.ps1 Package -Isolated -Previous <旧版Launcher.zip>`。分别用可取得的 1.6.1、1.7.0 与 1.8.0 包，核对升级、恢复、配置与日志，缺少旧包则标记未运行。
 2. 先用存档副本，保持原有 DLC 和 MOD 顺序。核对当前构建、游戏日期、名单和配对。旧档、重载、切换帝国或真人接管后必须重新确认授权。连接指向旧版时执行 Host-Status.cmd 并仅重连本插件。DSH 的登记、技能和模型设置见[快速上手](docs/MCP-Quickstart.md)。
 3. 交还先停止新增指令，保留已付订单。单人查 `release_readback.confirmed`，联机查双方同一步释放及 Hold 清除。DSH 离线时暂停目标，必要时断开服务。保持原局，由单人或房主运行 [Host-Control.cmd](m56/unified/Host-Control.cmd)，默认只读，核对编号后输入 Y 交还可验证的完整接管。未确认继续查原单。退出后按[安装器恢复说明](m56/unified/README.zh-CN.md)使用 `--recover` 或指定备份 `--restore`。存档和 DSH 记忆另行备份。
 4. 有条件做单人实机核对时，在隔离副本中依次检查接管、科研或建设、跨月、原单效果、重连和交还，另记真实 DSH 自然语言调用。已加载测试副本才用 `pwsh -File ./maintain.ps1 Live` 做只读检查。将实际游戏年数、构建和未覆盖行为写入报告。不能把流程说明当结果。

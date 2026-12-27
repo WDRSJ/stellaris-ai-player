@@ -90,6 +90,20 @@ struct NativePair {Ptr table;Id speciesId,colony;};
 struct TraitArray {Ptr table;const Ptr* data;Id capacity,size;};
 static_assert(sizeof(NativePair)==0x10&&sizeof(TraitArray)==0x18);
 
+// The species editor serializes three CPersistentNames. The historical
+// single-name request still supplies all forms unless explicitly overridden.
+using NameForms=std::array<std::string,3>;
+constexpr std::array FormKeys{"name","plural","adjective"};
+constexpr std::array FormOffsets{species::name,species::plural,species::adjective};
+NameForms Forms(const Json& args){
+    const auto name=args.value("name","");
+    return {name,args.value("plural",name),args.value("adjective",name)};
+}
+void DescribeForms(const NameForms& names,Json& out){
+    out["name"]=names[0];
+    for(std::size_t i=1;i<names.size();++i)if(names[i]!=names[0])out[FormKeys[i]]=names[i];
+}
+
 struct Command {
     Ptr image{},object{};
     unsigned kind{};
@@ -130,14 +144,13 @@ struct Command {
             object=0;return false;
         }
     }
-    bool rename(const char* name,std::size_t size)noexcept{
+    bool rename(const NameForms& names)noexcept{
         if(engine::Pointer(image+sdk::fn::CString_Assign)!=0x6C894810245C8948ULL)return false;
-        constexpr std::ptrdiff_t names[]{species::name,species::plural,species::adjective};
         __try {
-            for(const auto field:names){
-                const auto to=draft()+field;
+            for(std::size_t i=0;i<names.size();++i){
+                const auto to=draft()+FormOffsets[i];
                 reinterpret_cast<void(*)(Ptr,const char*,std::size_t)>(image+sdk::fn::CString_Assign)(
-                    to+persistent::key-0x10,name,size);
+                    to+persistent::key-0x10,names[i].data(),names[i].size());
                 *reinterpret_cast<std::uint8_t*>(to+persistent::literal)=1;
             }
             return true;
@@ -202,20 +215,22 @@ int Combined(Ptr image,Ptr country,Ptr source,Ptr draft,bool namesUnchanged,void
     } __except(EXCEPTION_EXECUTE_HANDLER){return -1;}
 }
 int SameNames(Ptr image,Ptr original,Ptr other)noexcept{
-    constexpr std::ptrdiff_t names[]{species::name,species::plural,species::adjective};
     __try {
-        for(const auto field:names)
+        for(const auto field:FormOffsets)
             if(!reinterpret_cast<bool(*)(Ptr,Ptr)>(image+NameEqual)(original+field,other+field))return 0;
         return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER){return -1;}
 }
-bool Literal(Ptr object,const std::string& text){
-    for(const auto field:{species::name,species::plural,species::adjective}){
+std::optional<NameForms> Literal(Ptr object){
+    NameForms names;
+    for(std::size_t i=0;i<names.size();++i){
+        const auto field=FormOffsets[i];
         std::uint8_t literal{};
-        if(!engine::Read(object+field+persistent::literal,literal)||literal!=1||
-           engine::String(object+field+persistent::key)!=text)return false;
+        if(!engine::Read(object+field+persistent::literal,literal)||literal!=1)return {};
+        names[i]=engine::String(object+field+persistent::key);
+        if(!Identifier(names[i],MaxNameBytes))return {};
     }
-    return true;
+    return names;
 }
 
 struct Traits {

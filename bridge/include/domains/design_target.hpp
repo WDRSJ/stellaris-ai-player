@@ -4,6 +4,25 @@
 #include <map>
 #include <memory>
 
+namespace ai_player::fleet_design {
+using namespace design_pair;
+// 1603E11..1603E20 select the current empire's actual collection for the
+// attached template, including shared fleets under the empire's control.
+inline Ptr Collection(Ptr b,Ptr actor,Ptr model,Id& owner) noexcept {
+    __try{
+        owner=reinterpret_cast<Id(*)(Ptr)>(b+0xf40a60)(model);
+        if(owner>2)return 0;
+        return reinterpret_cast<Ptr(*)(Ptr,Id)>(b+0x7dfce0)(actor,owner);
+    }__except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+}
+inline Ptr Hull(Ptr b,Id design,Id stage){
+    const auto d=Resolve(b,db::CShipDesign,rt::CShipDesign_id,design);
+    Span stages;
+    if(!d||!stages.open(d+rt::CShipDesign_stages,32)||stage>=stages.size)return 0;
+    return Pointer(stages.data+stage*0x110+rt::CShipGrowthStage_ship_size);
+}
+}
+
 // DF1A50 changes a ship's requested design. E8FE40 can also permit a
 // direct ID rebind at DF1B72. Neither path pays for or executes a refit.
 // Restrict observation to F3FEA0's template loop and C150AD's delivery.

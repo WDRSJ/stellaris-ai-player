@@ -474,6 +474,7 @@ Json ProxyPage(Address b,Address state,Id c,Id target,Id offset,Id limit,Id atta
             auto key=editor.goals.Name(i),cause=engine::DefinitionKey(Pointer(at+0x80));
             if(!proxy::dt::Key(key)||!proxy::dt::Key(cause)){complete=false;continue;}
             row.update({{"country_id",attacker},{"casus_belli",cause},{"war_goal",key}});
+            if(selected)GoalNames(b,row);
             if(selected&&allowed)row["attacker"]={{"country_id",attacker},{"casus_belli",cause},{"war_goal",key}};
             append(std::move(row),allowed);
         }

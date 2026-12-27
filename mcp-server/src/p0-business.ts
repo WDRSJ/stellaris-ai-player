@@ -1,3 +1,4 @@
+import {additionalActions} from "./player-actions.js";
 export const missionMethods=new Set(["order_fleet_move","order_survey","order_colonization","order_build_outpost",
   "resolve_event","recruit_army","order_army_action","order_military_action","claim","propose_diplomatic_action",
   "respond_diplomatic_offer","declare_war","offer_peace","embark_army","build_military_ship","build_colony_ship","order_build_special_expansion","set_domain_control","create_ship_design","update_ship_design"]);
@@ -11,6 +12,19 @@ export function isAgreementAction(action:unknown) {
   return agreementActions.some(a=>a===action);
 }
 export function draftError(method:string,p:Record<string,unknown>):string|undefined {
+  if(method==="get_war_options"||method==="declare_war"){
+    if(method==="get_war_options"&&(p.war_goal!==undefined||p.casus_belli!==undefined||p.invited_attacker_ids!==undefined)&&
+      (!p.war_goal||!p.casus_belli||p.war_id!==undefined||p.proxy_war||p.defender_war_goals||p.attacker_country_id!==undefined))
+      return "ordinary_invitation_requires_exact_war_goal_and_casus_belli";
+    if(p.invited_attacker_ids!==undefined){
+      const ids=p.invited_attacker_ids;
+      if(!Array.isArray(ids)||!ids.length||ids.length>100||new Set(ids).size!==ids.length||
+         ids.some(id=>!Number.isInteger(id)||id<0||id>=0xffffffff||id===p.target_country_id||id===p.country_id))
+         return "distinct_third_country_invitees_required";
+      if(method==="get_war_options"&&p.offset)return "invitation_quote_has_no_offset";
+    }
+    return;
+  }
   const write=method==="propose_diplomatic_action";
   if(!write&&method!=="get_diplomatic_actions")return;
   if(p.favors!==undefined&&(!p.action||p.action==="action_sow_peace"||p.stacks!==undefined))
@@ -52,14 +66,14 @@ export function draftError(method:string,p:Record<string,unknown>):string|undefi
 }
 export function isEmpireSetting(method:string,action:unknown){
   return method==="order_military_action"&&action==="set_home_base"||
-    method==="set_domain_control"&&(action==="set_system_restriction"||action==="auto_research");
+    method==="set_domain_control"&&(action==="set_system_restriction"||action==="auto_research"||typeof action==="string"&&Object.hasOwn(additionalActions,action));
 }
 // Advertised lists describe observer intersection, never strategic consent.
 // Older peers may omit lists for legacy commands. The new settings require
 // a positive action grant from a current full-strategy pair.
 export function unsupportedVariant(method:string,p:Record<string,unknown>,readiness:Record<string,unknown>){
   if(method==="resolve_event"&&(p.spy_stage!==undefined&&readiness.spy_choices===false||
-     p.site_stage!==undefined&&readiness.site_choices===false))return true;
+     p.site_stage!==undefined&&(p.astral_rift_id!=null?readiness.rift_choices:readiness.site_choices)===false))return true;
   const actions=readiness.granted_actions??readiness.supported_actions,variants=readiness.supported_variants;
   const mode=p.action??({order_fleet_move:"move",order_survey:"survey",order_build_special_expansion:"build"} as Record<string,string>)[method];
   if(isEmpireSetting(method,mode)&&!Array.isArray(readiness.granted_actions))return true;
@@ -146,6 +160,7 @@ export function designEditError(method:string,p:Record<string,unknown>){
 }
 export function missionError(method:string,p:Record<string,unknown>){
   if(!missionMethods.has(method)||p.p0!==true||method==="set_domain_control")return;
+  if(method==="order_survey"&&p.automation_options!==undefined&&p.action!=="auto_survey")return "automation_options_require_auto_survey";
   if(p.revision_mode==="native_component_edit")return "component_edit_single_player_only";
   if(method==="create_ship_design"||method==="update_ship_design")
     return p.commit===true&&!!p.name&&((p.base_design_id!==undefined)!==(p.hull_key!==undefined))&&
@@ -166,7 +181,7 @@ export function missionError(method:string,p:Record<string,unknown>){
   }
   if(method==="respond_diplomatic_offer")
     return p.actor_id!==undefined&&!!p.proposal_id&&typeof p.accept==="boolean"?undefined:"exact_offer_required";
-  if(method==="declare_war")return p.target_country_id!==undefined&&!!p.war_goal&&!!p.casus_belli?undefined:"exact_war_goal_required";
+  if(method==="declare_war")return p.target_country_id!==undefined&&!!p.war_goal&&!!p.casus_belli?draftError(method,p):"exact_war_goal_required";
   if(method==="offer_peace")return p.target_country_id!==undefined&&p.war_id!==undefined&&!!p.peace_status?undefined:"exact_peace_terms_required";
   if(method==="order_military_action"){
     if(p.action==="set_home_base"||p.starbase_id!==undefined){
@@ -221,6 +236,9 @@ export function missionError(method:string,p:Record<string,unknown>){
     return p.commit===true&&p.fleet_id!==undefined&&(p.project_id!==undefined)!==(p.target_system_id!==undefined)&&
       !(p.append_queue&&p.replace_current)&&[p.leader_id,p.ship_id,p.planet_id,p.site_id].every(v=>v===undefined)
       ?undefined:"collect_data_fields_mismatch";
+  if(method==="order_fleet_move"&&(p.target_x_raw!==undefined||p.target_y_raw!==undefined)&&
+    (p.action!==undefined||p.target_system_id===undefined||p.target_x_raw===undefined||p.target_y_raw===undefined))
+    return "local_coordinates_require_both_axes_and_system_move";
   if(method==="order_fleet_move"&&p.action==="cancel")
     return p.commit===true&&p.fleet_id!==undefined&&p.native_order_id!==undefined&&!p.append_queue&&!p.replace_current&&
       [p.planet_id,p.ship_id,p.target_system_id,p.bypass_id,p.destination_bypass_id].every(v=>v===undefined)?
@@ -235,8 +253,7 @@ export function missionError(method:string,p:Record<string,unknown>){
   if(method==="order_survey"&&(p.action==="research_anomaly"||p.action==="auto_survey"))
     return p.commit===true&&p.fleet_id!==undefined&&p.leader_id===undefined&&p.ship_id===undefined&&
       Number(p.planet_id!==undefined)+Number(p.target_system_id!==undefined)===Number(p.action==="research_anomaly")&&
-      p.project_id===undefined&&p.site_id===undefined&&!(p.append_queue&&p.replace_current)&&
-      (p.action==="research_anomaly"||(!p.append_queue&&!p.replace_current))?undefined:"exploration_fields_mismatch";
+      p.project_id===undefined&&p.site_id===undefined&&!(p.append_queue&&p.replace_current)?undefined:"exploration_fields_mismatch";
   if(p.append_queue||p.replace_current){
     if(!queueMissions.has(method)||p.action!==undefined)return "p0_idle_fleet_required";
     if(p.append_queue&&p.replace_current)return "mutually_exclusive_queue_modes";

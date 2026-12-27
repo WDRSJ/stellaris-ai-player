@@ -1,11 +1,13 @@
 // Two independent pairs of native input and Round state. Only the game and
 // transport are replaced. No Stellaris process, Steam API or plugin is loaded.
 #include "core/p0_control.hpp"
+#include "core/strategy_events.hpp"
 #include "core/paired_archive.hpp"
 #include "core/paired_wire.hpp"
 #include "domains/construction_upgrade.hpp"
 #include "domains/force_orders.hpp"
 #include "domains/reinforcement.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
@@ -406,6 +408,8 @@ void permissions(){
     REQUIRE(a.send(a.acquire("bad",J::array({"set_research","set_research"}))).at("reason")=="invalid_granted_method");
     REQUIRE(a.h.version==0&&a.p.version==0);
     a.hold("scoped",J::array({"set_research","queue_construction","set_domain_control"}));
+    REQUIRE(a.send(a.request("lock","set_domain_control",{{"action","lock_bypass"},{"fleet_id",1u},
+        {"bypass_id",2u},{"queue_mode","replace"},{"commit",true}})).at("reason")=="fleet_queue_change_not_granted");
     auto zone=a.request("replace","queue_construction",{{"construction_type","zone"},{"commit",true}});
     REQUIRE(a.send(zone).at("reason")=="zone_not_granted");
     REQUIRE(a.send(a.request("vote","set_domain_control",{{"action","cast_vote"},{"commit",true}})).at("reason")=="vote_not_granted");
@@ -416,6 +420,93 @@ void permissions(){
     REQUIRE(a.send(build).at("reason")=="stale_control_or_writer");
     REQUIRE(a.posts.empty());
     a.release();
+    // A pair can support queued domestic missions even without any legacy
+    // fleet actions. A restricted Hold must narrow modes without hiding an
+    // action that can still append, or enabling a replacement on reconnect.
+    Pair b;
+    b.p.profiles={};
+    const auto queuedActions=J::array({"lock_bypass","active_reconnaissance","assist_detection","terraform_fleet",
+        "explore_astral_rift","initiate_cosmic_storm","sustain_cosmic_storm","send_gravity_snare","use_planet_killer"});
+    for(const auto& key:queuedActions)b.p.profiles.set(key.get_ref<const std::string&>());
+    b.pump(3);
+    b.hold();
+    REQUIRE(b.h.permitted("append_fleet_orders")&&b.h.permitted("replace_fleet_orders"));
+    b.release("normal",false);
+    b.hold("only-append",J::array({"set_domain_control","append_fleet_orders"}));
+    const auto granted=b.h.inspect("set_domain_control",b.now).at("granted_actions");
+    REQUIRE(std::is_permutation(granted.begin(),granted.end(),queuedActions.begin(),queuedActions.end()));
+    for(const auto& action:granted){
+        J args={{"action",action},{"commit",true}};
+        REQUIRE(b.h.selectionIssue("set_domain_control",args,true));
+        args["queue_mode"]="append";
+        REQUIRE(b.h.grantedVariant("set_domain_control",args));
+        args["queue_mode"]="replace";
+        REQUIRE(!b.h.grantedVariant("set_domain_control",args));
+    }
+    b.release("done");
+    Pair science;
+    science.p.profiles={};
+    science.p.profiles.set("auto_survey");science.pump(3);
+    science.hold();
+    J task={{"action","auto_survey"},{"fleet_id",0u},{"commit",true}};
+    for(auto mode:{"append_queue","replace_current"}){
+        auto queued=task;queued[mode]=true;
+        REQUIRE(science.h.grantedVariant("order_survey",queued));
+    }
+    science.release("automation");
+    // Live 4.6.2 accepted automation #1008 after the original queue.
+    // A removal receipt needs the same typed order and untouched prefix on both peers.
+    J cancelTask={{"action","cancel"},{"fleet_id",5u},{"native_order_id",1008u},{"commit",true}};
+    J removed={{"method","order_fleet_move"},{"paired_action",cancelTask},
+        {"effect",{{"observed",true},{"completed",true},{"readback_confirmed",true},
+            {"action","cancel"},{"fleet_id",5u},{"native_order_id",1008u},{"order_token",0x4681u},
+            {"cancelled_task","auto_survey"},{"automation_options",{"explore","survey"}},
+            {"preceding_order_ids",{1006u,1007u,1008u}},{"queue_index",2u},{"native_order_ids",{1006u,1007u}},
+            {"cancellation_confirmed",true},{"other_orders_preserved",true}}}};
+    J cancellation=J::object();
+    REQUIRE(missions::effectReceipt(removed,removed,cancelTask,cancellation));
+    auto bad=removed;bad["effect"]["native_order_ids"]={1007u,1006u};
+    REQUIRE(!missions::effectReceipt(bad,bad,cancelTask,cancellation));
+    bad=removed;bad["effect"]["order_token"]=0x3334u;
+    REQUIRE(!missions::effectReceipt(bad,bad,cancelTask,cancellation));
+    // Legacy idle survey had no append flag. A new native order carries
+    // the real queue mode, and both sides must see exactly the chosen bits.
+    J observation={{"observed",true},{"completed",true},{"automation_enabled",true},{"action","auto_survey"},
+        {"fleet_id",0u},{"order_token",0x4681u},{"native_order_present",true},{"native_order_id",71u},
+        {"native_order_ids",J::array({71u})},{"preceding_order_ids",J::array()},{"queue_mode","append"},
+        {"queue_prefix_preserved",true},{"prior_orders_replaced",false}};
+    J command={{"method","order_survey"},{"paired_action",task},{"effect",observation}},verified=J::object();
+    REQUIRE(missions::effectReceipt(command,command,task,verified));
+    REQUIRE(verified.at("automation_options")==J::array({"survey"}));
+    command["paired_action"]["append_queue"]=true;
+    REQUIRE(!missions::effectReceipt(command,command,task,verified));
+    command["effect"]["automation_options"]=J::array({"survey"});
+    REQUIRE(missions::effectReceipt(command,command,task,verified));
+    task["automation_options"]=J::array({"explore","digsites","special_projects"});
+    command["paired_action"]["automation_options"]=task["automation_options"];
+    REQUIRE(!missions::effectReceipt(command,command,task,verified));
+    command["effect"]["automation_options"]=task["automation_options"];
+    command["effect"]["preceding_order_ids"]=J::array({69u});
+    REQUIRE(!missions::effectReceipt(command,command,task,verified));
+    task["append_queue"]=true;
+    REQUIRE(missions::effectReceipt(command,command,task,verified));
+    REQUIRE(verified.at("automation_options")==task.at("automation_options"));
+    // Resetting an empire default is distinct from cancelling or dispatching
+    // a fleet order. Both peers must see the exact changed key list.
+    J clear={{"action","set_fleet_automation"},{"automation_group",-2},{"automation_keys",J::array()},{"commit",true}};
+    J before=J::array({"action","action/child"});
+    J defaults={{"method","set_domain_control"},{"paired_action",clear},{"country_id",0u},{"effect",{
+        {"action","set_fleet_automation"},{"country_id",0u},{"automation_group",-2},{"automation_keys",J::array()},
+        {"previous_automation_keys",before},{"defaults_cleared",true},{"completion_scope","set_fleet_automation"},
+        {"readback_confirmed",true},{"completion_confirmed",true},{"completed",true},{"observed",true},{"step",5u},{"hours",9u}}}};
+    J result=J::object();
+    REQUIRE(missions::effectReceipt(defaults,defaults,clear,result));
+    REQUIRE(result.at("automation_keys")==J::array()&&result.at("previous_automation_keys")==before);
+    auto stale=defaults;stale["effect"]["previous_automation_keys"]=J::array();
+    REQUIRE(!missions::effectReceipt(defaults,stale,clear,result));
+    REQUIRE(!missions::effectReceipt(stale,stale,clear,result));
+    defaults["effect"]["defaults_cleared"]=false;
+    REQUIRE(!missions::effectReceipt(defaults,defaults,clear,result));
 }
 void subset(){
     Pair a;
@@ -505,6 +596,32 @@ void ordering(){
     a.release("end");
 }
 void desync(){
+    // Both simulations keep advancing. One endpoint consistently sees the
+    // other more than a whole wire window ahead, in either role.
+    for(bool hostAhead:{false,true}){
+        Pair a;a.hold();
+        unsigned left=a.turn,right=a.turn;
+        auto advance=[&](bool host,unsigned steps){
+            auto& current=host?left:right;
+            auto& endpoint=host?a.h:a.p;
+            while(steps--){
+                a.turn=++current;
+                REQUIRE(endpoint.sample(a.frame(host),++a.now));
+                endpoint.onExecuteReturn(a.now);
+            }
+        };
+        advance(hostAhead,30);
+        for(unsigned pulse=0;pulse<8;++pulse){
+            advance(true,4);advance(false,4);
+            a.pulse();
+        }
+        a.trace("moving_window");
+        REQUIRE(a.h.commonMask(a.now)==7&&a.p.commonMask(a.now)==7);
+        REQUIRE(a.h.remote.at("turns").size()<=12&&a.p.remote.at("turns").size()<=12);
+        advance(!hostAhead,30);
+        a.pump(3);
+        a.release();
+    }
     {
         Pair a;a.hold();
         auto packet=wire(a.p.packet(++a.now,a.counts));
@@ -671,6 +788,42 @@ void stop_before_post(){
     REQUIRE(a.posts.empty()&&a.left.charges==0&&a.right.charges==0);
 }
 void interrupted_release(){
+    {
+        Pair a;a.hold();
+        const auto req=a.handback();
+        REQUIRE(a.send(req).at("status")=="pending");
+        a.pump(4);a.tick();
+        const auto switched=a.turn;
+        REQUIRE(!a.h.mask&&a.p.phase==2&&a.h.witness==a.frame(false).at("turn"));
+        a.gap();
+        // Steam messaging is absent for a game month while native turns
+        // keep running. Only a local copy of the original switch counts.
+        for(unsigned n=0;n<300;++n)a.tick();
+        REQUIRE(!a.h.releaseOK&&!a.p.releaseOK&&!a.h.commonMask(a.now));
+        a.resume();
+        REQUIRE(a.h.releaseOK&&a.p.releaseOK&&!a.h.mask&&!a.p.mask);
+        REQUIRE(a.h.released==switched&&a.p.released==switched&&a.h.witness==a.p.witness);
+        REQUIRE(yes(a.read("give"),"release_confirmed"));
+    }
+    {
+        Pair a;a.hold();
+        const auto req=a.handback();
+        REQUIRE(a.send(req).at("status")=="pending");
+        a.pump(4);
+        REQUIRE(a.h.phase==4&&a.p.phase==2);
+        // A repeated callback or a missed native step is never a handback.
+        // Wait for a fresh ready exchange and the next contiguous step.
+        a.tick(0);
+        REQUIRE(!a.h.released&&a.h.mask==7&&a.h.phase==4);
+        a.tick(2);
+        REQUIRE(!a.h.released&&a.h.mask==7&&!a.h.commonMask(a.now));
+        REQUIRE(yes(a.send(req),"deduplicated"));
+        a.pump(4);
+        REQUIRE(a.h.phase==4&&a.p.phase==2);
+        a.tick();a.pump(4);
+        REQUIRE(a.h.released==a.turn&&a.p.released==a.turn&&a.h.version==2);
+        a.tail(true);
+    }
     for(bool peerFirst:{false,true}){
         Pair a; a.hold();
         auto end=a.handback();
@@ -954,6 +1107,46 @@ J compare(Pair& a,const Record& r,const J& host,const J& peer,bool expected){
 }
 }
 void shipyard(){
+    for(bool segmented:{false,true}){
+        Pair pair;pair.hold();
+        const J draft={{"base_design_id",20u},{"expected_version","v20"},{"name","Scout II"},
+                       {"revision_mode","save_as_new_design"},{"commit",true}};
+        const auto req=pair.request("save-as","update_ship_design",draft);
+        REQUIRE(pair.send(req).at("status")=="pending");
+        pair.dispatch([&](const string& id,const string& method,const J&){
+            REQUIRE(method=="update_ship_design");
+            const auto sequence=++pair.serial;
+            auto h=command(method,id,sequence),p=command("create_ship_design","",sequence);
+            J cores=J::array({"reactor"});
+            if(segmented)for(unsigned n=0;n<180;++n)cores.push_back(string(60,'x')+std::to_string(n));
+            J native={{"name","Scout II"},{"literal_name",true},{"auto_upgrade",false},
+                      {"layout",J::array({J::array({"corvette",cores,J::array()})})}};
+            J outcome={{"observed",true},{"completed",true},{"country_id",C},{"step",pair.turn},{"hours",pair.turn*24u},
+                {"revision_mode","save_as_new_design"},{"native_in_place",false},{"source_preserved",true},
+                {"replaces_existing",false},{"references_preserved",true},{"other_designs_preserved",true},
+                {"reference_proof_includes_upgrade_targets",true},{"station_platform_references_preserved",true},
+                {"physical_refit_confirmed",false},{"design_id",21u},{"new_design_id",21u},
+                {"native_design_witness",{{"schema",1},{"source",nullptr}}}};
+            for(auto row:{&h,&p})row->update({{"paired_action",native},{"effect",outcome}});
+            h.update({{"design_request",draft},{"source_references",{{"active_ships",3u}}}});
+            REQUIRE(army_wire::large(p)==segmented);
+            auto alias=p;alias["method"]=method;
+            // The old collector published both aliases of one sequence.
+            // Multiple matches must still be rejected, never counted twice.
+            REQUIRE(reconcile(J::array({h}),J::array({p,alias}),id,method,draft,C,H).is_null());
+            auto different=p;different["effect"]["new_design_id"]=22u;
+            REQUIRE(reconcile(J::array({h}),J::array({different}),id,method,draft,C,H).is_null());
+            pair.witness(std::move(h),std::move(p));return posted();
+        });
+        for(unsigned n=0;n<12&&pair.h.blocked;++n){pair.pulse();pair.noPost();}
+        const auto saved=pair.read("save-as");
+        REQUIRE(yes(saved,"execution_verified")&&yes(saved,"completion_confirmed")&&yes(saved,"source_preserved"));
+        REQUIRE(yes(saved,"dual_saved_layout_confirmed")&&saved.at("native_design_method")=="create_ship_design");
+        REQUIRE(saved.contains("detail_receipt")==segmented);
+        REQUIRE(saved.at("new_design_id")==21u&&pair.posts["save-as"]==1&&!pair.h.blocked);
+        REQUIRE(pair.h.proofs.back().at("peer").at("method")=="create_ship_design");
+        pair.release();
+    }
     Pair a;a.hold();
     const J args={{"starbase_id",50u},{"design_id",20u}};
     auto order=result::order(a,result::Yard,"build","build_military_ship",args,[](Game& g){
@@ -1133,6 +1326,19 @@ void merge(){
     auto other=a.right;
     other.owner[10]=1;
     result::finish(a,order,h,result::regroup(order,other),false);
+    // A reinforcement arriving during rendezvous is not a replacement for
+    // a lost original. The paired receipt must agree on both observations.
+    auto reinforced=a.right;
+    reinforced.fleets[10].push_back(34);reinforced.design[34]=20;
+    auto withExtra=result::regroup(order,reinforced);
+    REQUIRE(result::navyTerminal(order,withExtra));
+    REQUIRE(withExtra.at("verified_ship_count")==3&&withExtra.at("result_ship_count")==4&&
+            withExtra.at("additional_ship_count")==1&&withExtra.at("original_ships_at_primary")==3);
+    result::finish(a,order,h,withExtra,false);
+    auto missing=reinforced;
+    missing.fleets[10].erase(missing.fleets[10].begin());
+    auto partial=result::regroup(order,missing);
+    REQUIRE(!result::navyTerminal(order,partial)&&partial.at("original_ships_unlocated")==1);
     auto replaced=a.right;
     replaced.fleets[10].back()=34;replaced.design[34]=20;
     auto invalid=result::regroup(order,replaced);
@@ -1299,6 +1505,76 @@ void attack_lost(){
 }
 void diplomacy(){
     Pair a;a.hold();
+    const J objective={{"target_country_id",15u},{"war_goal","test_goal"},{"casus_belli","test_cb"}};
+    auto joint=objective;
+    joint["invited_attacker_ids"]=J::array({0u,19u});
+    auto war=result::order(a,result::Proposal,"joint","declare_war",joint,[&](Game&){
+        auto pending=joint;
+        pending.update({{"waiting_for","war_declaration"},{"readback_confirmed",false},{"completion_confirmed",false}});
+        return pending;
+    });
+    auto initial=a.read(war.id);
+    REQUIRE(yes(initial,"late_readback_eligible")&&!yes(initial,"readback_confirmed")&&!yes(initial,"completion_confirmed"));
+    REQUIRE(initial.at("operation_phase")=="submitted"&&!initial.contains("war_id"));
+    REQUIRE(a.log.pairedLongPoll(a.session,a.h.owner,C).size()==1);
+    auto goal=objective;goal["actor_id"]=C;
+    const J confirmed={{"attacker_war_goal",goal},{"war_id",0u},{"start_day",22u},{"war_started",true},
+        {"invitation_state","war_started"},{"all_invited_joined",false},{"invited_not_observed_ids",J::array({19u})},
+        {"invited_attacker_ids",joint.at("invited_attacker_ids")},{"joined_invited_ids",J::array({0u})},
+        {"completion_confirmed",true},{"readback_confirmed",true}};
+    auto apply=[&](const J& left,const J& right,bool expected){
+        auto op=result::compare(a,war,left,right,left==right);
+        if(left==right&&jointWarConfirmed(joint,left,C))updateDeclaration(op,left);
+        bool changed=false;
+        a.log.finishPairedDiplomacy(a.session,a.h.owner,op,changed);
+        REQUIRE(changed==expected);
+        REQUIRE(yes(a.read(war.id),"completion_confirmed")==expected);
+    };
+    auto other=confirmed;other["war_id"]=7u;
+    apply(confirmed,other,false);
+    other=confirmed;other["joined_invited_ids"]=J::array({0u,19u});
+    apply(other,other,false);
+    other=confirmed;other["attacker_war_goal"]["target_country_id"]=16u;
+    apply(other,other,false);
+    apply(confirmed,confirmed,true);
+    REQUIRE(a.read(war.id).at("war_id")==0u&&a.read(war.id).at("joined_invited_ids")==J::array({0u}));
+    REQUIRE(a.read(war.id).at("invited_not_observed_ids")==J::array({19u})&&!a.read(war.id).contains("invitation_rejected_ids"));
+    REQUIRE(a.log.pairedLongPoll(a.session,a.h.owner,C).empty());
+    Pair b;b.hold();
+    J ballot={{"invitation_ballot_id","4294967297"},{"invitation_start_hours_raw",104u},
+        {"invitation_deadline_hours_raw",305u},{"invitation_dispatch_confirmed",true},
+        {"invitation_vote_state","pending"},{"invitation_state","awaiting_war"},
+        {"invitation_pending_ids",joint.at("invited_attacker_ids")}};
+    auto second=result::order(b,result::Proposal,"invitation","declare_war",joint,[&](Game&){
+        auto pending=joint;
+        pending.update(ballot);
+        pending.update({{"waiting_for","war_declaration"},{"readback_confirmed",false},{"completion_confirmed",false}});
+        return pending;
+    });
+    auto advance=[&](const J& host,const J& peer,bool expected){
+        auto op=result::compare(b,second,host,peer,host==peer);
+        if(host==peer)updateDeclaration(op,host);
+        bool changed=false;
+        b.log.finishPairedDiplomacy(b.session,b.h.owner,op,changed);
+        REQUIRE(changed==expected&&!yes(b.read(second.id),"completion_confirmed"));
+    };
+    auto partial=ballot;
+    partial.update({{"invitation_pending_ids",J::array({19u})},{"invitation_rejected_ids",J::array({0u})}});
+    advance(partial,ballot,false);
+    advance(partial,partial,true);
+    REQUIRE(b.read(second.id).at("operation_phase")=="submitted"&&b.read(second.id).at("invitation_pending_ids")==J::array({19u}));
+    advance(partial,partial,false);
+    auto ended=partial;
+    ended.erase("invitation_pending_ids");
+    ended.update({{"invitation_vote_state","expired_without_passage"},{"invitation_state","expired"},
+        {"invitation_expired_ids",J::array({19u})}});
+    auto wrong=ended;wrong["invitation_ballot_id"]="8589934593";
+    advance(wrong,wrong,false);
+    advance(ended,ended,true);
+    const auto closed=b.read(second.id);
+    REQUIRE(closed.at("operation_phase")=="expired"&&!closed.contains("invitation_pending_ids")&&
+            !closed.contains("waiting_for")&&!yes(closed,"war_started")&&closed.at("invitation_expired_ids")==J::array({19u}));
+    REQUIRE(b.log.pairedLongPoll(b.session,b.h.owner,C).empty());
     const J send={{"target_country_id",15u},{"action","action_embassy"}};
     auto outbound=result::order(a,result::Proposal,"offer","propose_diplomatic_action",send,[](Game& g){
         REQUIRE(g.answers==0);
@@ -1345,7 +1621,39 @@ void diplomacy(){
     a.release();
 }
 void event_race(){
+    // anomaly.77 and preftl_espionage.1003 each have one exit plus
+    // player questions. One unprompted result must still run natively.
+    using strategy_events::defer;
+    REQUIRE(defer(true,true,1,3)&&defer(true,true,1,2));
+    REQUIRE(defer(true,true,1,0,true)&&defer(true,true,2));
+    REQUIRE(!defer(true,true,1)&&!defer(true,true,0,3));
+    REQUIRE(!defer(false,true,1,3)&&!defer(true,false,1,3));
     Pair a;a.hold();
+    for(unsigned question:{0u,2u}){
+        const string op="ask-"+std::to_string(question);
+        J prompt={{"event_token","token-"+op},{"event_instance_id",123u},{"option_index",question},{"commit",true}};
+        const auto ask=a.request(op,"resolve_event",prompt);
+        REQUIRE(a.send(ask).at("status")=="pending");
+        a.dispatch([&](const string& id,const string& method,const J& requested){
+            REQUIRE(id==op&&requested.at("option_index")==question);
+            const auto seq=++a.serial;
+            auto respond=[&](bool host){
+                J row=command(method,host?id:"",seq);
+                row.update({{"event_instance_id",123u},{"event_definition",77u},{"option_index",question},
+                    {"selected_dialog_option",question},{"selection_kind","dialog_only"},{"event_effect_observed",true},
+                    {"event_after_observed",false},{"event_cleanup_observed",false},{"event_still_open",true},
+                    {"subject_kind","planet"},{"subject_id",13u}});
+                if(host)row.update({{"event_token",prompt.at("event_token")},{"open_on_binding",true},{"dialog_history_complete",true}});
+                return row;
+            };
+            a.witness(respond(true),respond(false));
+            return posted();
+        });
+        a.publish();
+        auto answer=a.read(op);
+        REQUIRE(yes(answer,"completion_confirmed")&&!yes(answer,"resolution_confirmed")&&yes(answer,"refresh_event_token"));
+        REQUIRE(yes(a.send(ask),"deduplicated")&&a.posts[op]==1);
+    }
     J args={{"event_token","token-owned-by-C"},{"event_instance_id",123u},{"option_index",1u},{"commit",true}};
     const auto pick=a.request("pick","resolve_event",args);
     auto competitor=pick;competitor["operation_id"]="other";competitor["parameters"]["option_index"]=0u;
@@ -1445,12 +1753,12 @@ void archive_stream(){
 
 void pair_visibility(){
     Pair a;a.hold();
-    auto archive=[&](bool spy){
-        const string id=spy?"spy":"site";
+    auto archive=[&](bool spy,bool rift=false){
+        const string id=spy?"spy":rift?"rift":"site";
         const auto& keys=spy?choice_receipt::spy:choice_receipt::site;
         J args={{keys.stage,"archive"},{"event_instance_id",111u},{"option_index",1u},{"commit",true}};
         if(spy)args.update({{"network_id",33u},{"spy_operation_id",54u}});
-        else args["site_id"]=70u;
+        else args[rift?"astral_rift_id":"site_id"]=70u;
         REQUIRE(a.send(a.request(id,"resolve_event",args)).at("status")=="pending");
         a.dispatch([&](const string& key,const string& method,const J& request){
             REQUIRE(key==id&&request.at("option_index")==1u);
@@ -1469,21 +1777,29 @@ void pair_visibility(){
         a.publish();
         REQUIRE(yes(a.read(id),keys.confirmed));
     };
-    archive(false);archive(true);
+    // Reuse the same numeric target and event to catch cross-linking a
+    // rift archive into the dig ledger or its continuation.
+    archive(false);archive(true);archive(false,true);
     auto inspect=[&](bool allowed){
         J spy={{"network_id",33u},{"spy_operation_id",54u},{"event_instance_id",111u}};
         J sites={{"country_id",C},{"archaeological_sites",J::array({{{"site_id",70u},
             {"pending_choices",J::array({{{"event_instance_id",111u}}})}}})}};
+        J rifts={{"country_id",C},{"astral_rifts",J::array({{{"astral_rift_id",70u},
+            {"pending_choices",J::array({{{"event_instance_id",111u}}})}}})}};
         auto& option=sites["archaeological_sites"][0]["pending_choices"][0];
+        auto& rift=rifts["astral_rifts"][0]["pending_choices"][0];
         a.log.linkSpyChoice(spy,a.h.owner,C);
         a.log.linkSiteChoices(sites,a.h.owner,0,true);
-        for(auto name:{"spy","site"}){
+        a.log.linkSiteChoices(rifts,a.h.owner,0,true);
+        for(auto name:{"spy","site","rift"}){
             auto page=a.send(a.request(name,"get_control_state"));
             REQUIRE((page.at("operation_count")==1)==allowed);
             if(!allowed)REQUIRE(!page.contains("operation")&&page.at("operations").empty());
         }
         REQUIRE(spy.contains("archive_operation_id")==allowed&&option.contains("archive_operation_id")==allowed);
-        if(allowed)REQUIRE(spy.at("archive_operation_id")=="spy"&&option.at("archive_operation_id")=="site");
+        REQUIRE(rift.contains("archive_operation_id")==allowed);
+        if(allowed)REQUIRE(spy.at("archive_operation_id")=="spy"&&option.at("archive_operation_id")=="site"&&
+            rift.at("archive_operation_id")=="rift");
     };
     inspect(true);
     a.release();

@@ -77,8 +77,31 @@ def receipts(path, names, build):
     return seen, paired
 
 
+# Reviewed wire order, independent of both the compiled catalogue and the
+# implementation's registration tables. Only append newly reviewed names.
+DOMAIN_ADDITIONS = """
+    set_system_restriction auto_research
+    leave_archaeological_site track_first_contact pin_first_contact
+    configure_auto_buy sell_specimen store_specimen display_specimen toggle_exhibit unlock_exhibit
+    downgrade_starbase dismantle_starbase disband_fleet set_force_evasive_pathfinding
+    toggle_fleet_rally_troops activate_cloaking deactivate_cloaking set_space_fauna_growth_stance
+    rename_country rename_planet rename_fleet rename_ship rename_army rename_system rename_leader
+    rename_sector rename_faction rename_ideology rename_waystation_network
+    create_sector move_capital move_sector_capital add_to_sector remove_from_sector delete_sector
+    set_sector_auto_expand set_colony_automation set_pending_colony_designation
+    create_fleet_template copy_fleet_template overwrite_fleet_template destroy_fleet_template
+    emergency_election elect_ruler support_election_candidate unlock_council_position
+    rename_council_titles rename_ruler_titles activate_accord faction_action
+    lock_bypass active_reconnaissance assist_detection terraform_fleet set_ship_design_upgrade_target
+    overclock_megastructure build_megastructure_module dismantle_megastructure_module
+    cancel_special_project configure_auto_culling switch_fleet_mission set_fleet_automation
+    cull_vivarium_critter explore_astral_rift initiate_cosmic_storm sustain_cosmic_storm send_gravity_snare
+    set_bombardment_stance reject_calling confirm_calling_completion use_planet_killer
+""".split()
+
+
 def catalogue(root, native, build):
-    """Replay the old policy exactly, plus the two declared 1.8 actions."""
+    """Replay the frozen policy and check every reviewed addition in both roles."""
     baseline = read(root / "maintenance/baseline-170.json")
     prior, current = baseline["native"], read(native / "catalogue.json")
     count = 0
@@ -92,14 +115,21 @@ def catalogue(root, native, build):
                     require(action.pop("build_id") == identity, f"Build mismatch at {phase}/{side}/{name}")
                 if doc is current:
                     count += len(actions)
-    additions = [("order_military_action", "set_home_base"), ("set_domain_control", "set_system_restriction"),
-                 ("set_domain_control", "auto_research")]
-    names = [name for _, name in additions]
+    additions = [("order_military_action", "set_home_base")]
+    additions.extend(("set_domain_control", name) for name in DOMAIN_ADDITIONS)
+    names = [name for _, name in additions] + ["rift_event_archive"]
+    require(len(set(names)) == len(names) and not set(names).intersection(prior["action_profile_keys"]),
+            "New capability bits must be unique and absent from the frozen catalogue")
     require(current["action_profile_keys"] == prior["action_profile_keys"] + names,
             "Only append the reviewed capability bits, never renumber an existing grant")
     prior["action_profile_keys"] += names
     for phase in ("before", "full", "released", "limited"):
         for side in ("host", "peer"):
+            # Both peers advertise the rift selector even under a limited grant.
+            # This flag is a capability. Existing grant fields remain subject to exact comparison.
+            resolution = current[phase][side]["actions"]["resolve_event"]
+            require(resolution.pop("rift_choices", None) is True,
+                    f"Missing common rift selector in {phase}/{side}")
             for method, name in additions:
                 new = current[phase][side]["actions"][method]
                 old = prior[phase][side]["actions"][method]

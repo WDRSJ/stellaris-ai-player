@@ -18,6 +18,12 @@ bool DefenderResult(Address base,Id country,const Json& params,const Json& befor
 Json DefenderPage(Address base,Address state,Id country,Id target,Id offset,Id limit,Id war);
 std::string SetDefender(Address base,Address state,Id country,const Json& params,Json& data);
 bool DeclarationResult(Address base,Id country,const Json& p,const Json& before,Json& data);
+void BeginInvitation(Address base,Id country,const Json& params,Json& before);
+bool ObserveInvitation(Address base,Id country,const Json& params,Json& before,Json& data);
+bool RefreshInvitation(Address base,Id country,const Json& params,const Json& receipt,Json& data);
+inline constexpr Id MaxInvited=100;
+bool DecodeInvited(Address base,Id country,Address action,Json& params);
+Json Invitations(Address base,Address state,Id country,Id target,Id offset,Id limit,const Json& params);
 inline constexpr std::string_view ProxyAction="action_start_proxy_war";
 inline constexpr Id MaxProxyAttackers=32;
 bool ProxyProfile(Address base) noexcept;
@@ -30,5 +36,5 @@ std::string ProxyDraft(Address base,Address state,Id country,const Json& params,
 Json Options(Address base,Address state,Id country,Id target,Id offset,Id limit,Id war);
 fleet_native::Result Execute(Address base,Address state,Id country,Id target,
                              std::string_view cb,std::string_view goal,Id war,std::string_view terms,
-                             const char** diagnostic=nullptr);
+                             const char** diagnostic=nullptr,const Json* params=nullptr,Json* evidence=nullptr);
 }

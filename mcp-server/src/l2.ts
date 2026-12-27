@@ -67,11 +67,13 @@ export function l2Input(method:string,base:z.AnyZodObject):z.AnyZodObject {
     editor_only:z.boolean().optional().describe("Limit the trait catalog to the species editor's visible choices."),
     available_only:z.boolean().optional().describe("Show native toggles permitted against the current trait set."),
     modification:z.literal(true).optional(),template_action:z.enum(["create","modify","apply"]).optional(),
-    name:z.string().min(1).max(256).optional(),trait_keys:z.array(z.string().min(1).max(256)).max(128).optional(),
+    name:z.string().min(1).max(256).optional(),plural:z.string().min(1).max(256).optional(),adjective:z.string().min(1).max(256).optional(),trait_keys:z.array(z.string().min(1).max(256)).max(128).optional(),
     source_species_id:id,colony_ids:z.array(objectId).min(1).max(256).optional()});
   if(method==="get_government")return base.extend({...filters[method],edicts:z.literal(true).optional(),edict_key:key,
     active_only:z.boolean().optional(),available_only:z.boolean().optional(),
     discoveries:z.enum(["astral_actions","artifact_actions"]).optional().describe("Available definitions, activation conditions, usage, costs and target requirements."),
+    archive:z.union([z.literal(true),z.literal("vivarium")]).optional().describe("true: exhibits and auto-culling settings. vivarium: owned live creatures, capacity and cull rewards."),
+    civic_targets:z.literal(true).optional().describe("Elections, factions, Shroud accords and callings, crisis path, objectives and currency. A met currency threshold does not imply level advancement. Check projects and events."),
     empire_choices:z.enum(["shroud","tenets","ideology"]).optional(),
     action_key:z.string().min(1).max(256).optional(),tenet_key:z.string().min(1).max(256).optional(),ideology_id:id,system_id:id,
     relics:z.literal(true).optional(),relic_key:key,civics:z.literal(true).optional(),civic_key:z.string().min(1).max(256).optional(),
@@ -81,7 +83,7 @@ export function l2Input(method:string,base:z.AnyZodObject):z.AnyZodObject {
   if(method==="get_situations")return base.extend({...filters[method],project_id:id,projects:z.literal(true).optional(),
     event_chains:z.literal(true).optional().describe("Read this country's active chains, visible counters, points of interest, missions and linked special projects. Supply chain_key or check_choices=true for native pin and track actions."),
     chain_key:z.string().min(1).max(256).regex(/^[^\0\r\n\t]+$/).optional().describe("Exact active chain in the event_chains view."),
-    archaeological_sites:z.literal(true).optional(),site_id:id,science_fleet_id:id});
+    astral_rifts:z.literal(true).optional(),astral_rift_id:id,archaeological_sites:z.literal(true).optional(),site_id:id,science_fleet_id:id});
   if(method==="get_economy")return base.extend({...filters[method],market:z.literal(true).optional(),
     market_view:z.enum(["quotes","monthly","history"]).optional().describe("History records observed budget postings. Use next_before_posting for the next page."),
     trade_id:z.number().int().nonnegative().max(2147483647).optional().describe("Read a single monthly order, optionally preview its revised amount and price."),
@@ -191,9 +193,9 @@ export async function readL2(client:Pick<PipeClient,"request">,method:string,arg
     (method==="get_diplomacy"&&(args.parameters?.resolutions===true||args.parameters?.first_contacts===true||
       args.parameters?.spy_networks===true||args.parameters?.diplomatic_view!==undefined)) ||
     (method==="get_government"&&(args.parameters?.edicts===true||args.parameters?.relics===true||args.parameters?.discoveries!=null||
-      args.parameters?.empire_choices!=null||args.parameters?.agendas===true||args.parameters?.civics===true)) ||
+      args.parameters?.archive!=null||args.parameters?.civic_targets===true||args.parameters?.empire_choices!=null||args.parameters?.agendas===true||args.parameters?.civics===true)) ||
     (method==="get_galaxy"&&["sectors","overview","map","center_system_id","jumps","system_id","lane_offset","window_id"].some(k=>args.parameters?.[k]!==undefined)) ||
-    (method==="get_situations"&&(args.parameters?.archaeological_sites===true||args.parameters?.event_chains===true||
+    (method==="get_situations"&&(args.parameters?.astral_rifts===true||args.parameters?.archaeological_sites===true||args.parameters?.event_chains===true||
       args.parameters?.situation_id!==undefined)) ||
     (method==="get_planets"&&args.parameters?.management===true) || (method==="get_economy"&&(args.parameters?.market===true||args.parameters?.breakdown===true)) || !Object.hasOwn(filters,method)) return client.request(method,args);
   const native={...args.parameters};

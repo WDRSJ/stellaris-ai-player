@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "domains/move_point.hpp"
 #include <nlohmann/json.hpp>
 #include <vector>
 #include <string>
@@ -56,7 +57,8 @@ Result Submit(std::uintptr_t state, std::uint32_t country, std::uint32_t fleet,
               std::uint32_t system, bool survey, bool append,
               std::uint32_t* accepted = nullptr,
               std::vector<std::uint32_t>* accepted_ids = nullptr,
-              bool* full = nullptr, bool replace = false, std::uint32_t surveyPlanet = UINT32_MAX) noexcept;
+              bool* full = nullptr, bool replace = false, std::uint32_t surveyPlanet = UINT32_MAX,
+              fleet_move::Point point = {}) noexcept;
 
 using SpecialRun = Result (*)(std::uintptr_t,std::uint32_t,std::uint32_t,std::uint32_t,
                               std::string_view,std::uint32_t,bool) noexcept;

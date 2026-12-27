@@ -1,6 +1,6 @@
 // CMoveToSystemPointFleetOrder slot 14 is called by both the regular
 // completion path (D81821 verifies slot 22 first) and D88AB0 cancellation.
-// Bind only the original top-level system-centre order. Its movement child
+// Bind only the original top-level system-point order. Its movement child
 // and passive observations of the fleet in the target system are insufficient.
 namespace ai_player::fleet_move {
 using Ptr=std::uintptr_t;
@@ -10,6 +10,7 @@ using engine::Read;
 struct Entry {
     Ptr world{},object{},order{};
     Id country{},fleet{},target{},native{},hours{},step{};
+    Point point;
     std::int64_t x{},y{};
     bool observed{},arrived{},replaced{},cancelled{};
 };
@@ -21,12 +22,12 @@ std::atomic<Ptr> active{};
 using Handler=Ptr(*)(Ptr,Ptr);
 Handler original{};
 Ptr patch{};
-bool Identical(Ptr b,Ptr order,Id native,Id system) noexcept{
+bool Identical(Ptr b,Ptr order,Id native,Id system,Point point) noexcept{
     Id id{},token{},target{};
     std::int64_t x{},y{};
     return order&&Pointer(order)==b+Table&&Read(order+sdk::ent::CFleetOrder::order_id,id)&&id==native&&
         Read(order+0x18,token)&&token==0x2d0d&&Read(order+0x50,target)&&target==system&&
-        Read(order+0x38,x)&&!x&&Read(order+0x40,y)&&!y;
+        Read(order+0x38,x)&&x==point.x&&Read(order+0x40,y)&&y==point.y;
 }
 bool Clock(Ptr world,Id& hours,Id& step) noexcept{
     Id day{},sub{};
@@ -42,7 +43,7 @@ Ptr OnFinish(Ptr order,Ptr fleet){
     try{
         std::lock_guard lock(gate);
         for(const auto& weak:watches)if(auto w=weak.lock();w&&w->object==fleet&&w->order==order&&!w->observed&&
-           w->world==Pointer(b+sdk::glob::g_CurrentGameState)&&Identical(b,order,w->native,w->target)){
+           w->world==Pointer(b+sdk::glob::g_CurrentGameState)&&Identical(b,order,w->native,w->target,w->point)){
             if(selected){selected.reset();break;}
             selected=std::move(w);
         }
@@ -54,10 +55,9 @@ Ptr OnFinish(Ptr order,Ptr fleet){
     std::int64_t x{},y{};
     // DFA090 can also return true for an unreachable destination.
     // Accept only the observed same-system, local one-unit radius.
-    constexpr std::int64_t radius=100000;
     const bool arrived=caller==b+NormalReturn&&position.readable&&!position.in_ftl&&position.system_id==selected->target&&
         Read(position.coordinate+sdk::ent::CCelestialCoordinate::x,x)&&Read(position.coordinate+sdk::ent::CCelestialCoordinate::y,y)&&
-        x>=-radius&&x<=radius&&y>=-radius&&y<=radius&&x*x+y*y<=radius*radius;
+        selected->point.reached(x,y);
     const auto result=original(order,fleet);
     Id now{},after{};
     if(active.load()==b&&Pointer(b+sdk::glob::g_CurrentGameState)==selected->world&&
@@ -87,7 +87,7 @@ bool Install(Ptr b) noexcept {
 void Disable() noexcept{
     if(auto b=active.exchange(0))MH_DisableHook(reinterpret_cast<void*>(b+Finish));
 }
-Watch Bind(Ptr b,Id country,Id fleet,Id target,Id native) noexcept try{
+Watch Bind(Ptr b,Id country,Id fleet,Id target,Id native,Point point) noexcept try{
     if(!b||active.load()!=b||Pointer(b+Finish)!=patch||native==UINT32_MAX||target==UINT32_MAX||
        !authority::OwnFleet(b,country,fleet))return {};
     const auto object=engine::Resolve(b,sdk::db::CFleet,sdk::rt::CFleet_id,fleet);
@@ -99,7 +99,7 @@ Watch Bind(Ptr b,Id country,Id fleet,Id target,Id native) noexcept try{
     Ptr match{};
     for(Id i=0;i<=count;++i){
         const auto item=i?Pointer(queued+(i-1)*8):current;
-        if(!Identical(b,item,native,target))continue;
+        if(!Identical(b,item,native,target,point))continue;
         if(match)return {};
         match=item;
     }
@@ -107,6 +107,7 @@ Watch Bind(Ptr b,Id country,Id fleet,Id target,Id native) noexcept try{
     auto next=std::make_shared<Entry>();
     next->country=country;next->fleet=fleet;next->object=object;next->world=world;
     next->order=match;next->native=native;next->target=target;
+    next->point=point;
     std::lock_guard lock(gate);
     std::weak_ptr<Entry>* slot{};
     for(auto& weak:watches){
@@ -114,7 +115,7 @@ Watch Bind(Ptr b,Id country,Id fleet,Id target,Id native) noexcept try{
         if(!old||old->observed){if(!slot)slot=&weak;continue;}
         if(old->world!=world){slot=&weak;continue;}
         if(old->order!=match||old->object!=object||old->native!=native)continue;
-        if(old->target==target&&old->country==country&&old->fleet==fleet)return old;
+        if(old->target==target&&old->country==country&&old->fleet==fleet&&old->point==point)return old;
         old->observed=old->replaced=true;Clock(world,old->hours,old->step);slot=&weak;
     }
     if(!slot)return {};
@@ -127,6 +128,7 @@ nlohmann::json Describe(const Watch& w){
         {"native_order_id",w->native},{"move_finish_step",w->step},{"move_finish_hours",w->hours},
         {"move_finish_kind",w->arrived?"destination_reached":w->replaced?"retargeted":w->cancelled?"cancelled":"ended_away_from_target"},
         {"arrival_confirmed",w->arrived},{"completion_confirmed",w->arrived}};
+    w->point.describe(proof);
     if(w->arrived)proof["arrival_position_raw"]={{"x",std::to_string(w->x)},{"y",std::to_string(w->y)},{"origin",w->target}};
     return proof;
 }
@@ -147,8 +149,21 @@ bool SelectRemoval(Ptr b,Id country,Id fleet,Id native,Removal& before){
         if(row.id==UINT32_MAX||std::find(selected.prior.begin(),selected.prior.end(),row.id)!=selected.prior.end())return false;
         selected.prior.push_back(row.id);selected.tokens.push_back(row.token);
         if(row.id!=native)continue;
-        if(!row.move||row.target_system_id==UINT32_MAX||row.active!=(i<start))return false;
+        if(row.active!=(i<start))return false;
         const auto item=row.active?head:Pointer(pending+(i-start)*8);
+        selected.token=row.token;
+        if(row.task||row.automation){
+            space::OrderSnapshot check;
+            if(!space::ReadOrderForReceipt(b,item,row.active,check)||check.id!=native||check.token!=row.token||
+               check.automation!=row.automation||check.task!=row.task||check.task_target!=row.task_target||
+               check.task_context!=row.task_context||check.snare_design!=row.snare_design||
+               (row.task&&row.task_target==UINT32_MAX)||(row.automation&~fleet_automation::All))return false;
+            selected.index=i;selected.active=row.active;selected.automation=row.automation;
+            selected.task=row.task;selected.taskTarget=row.task_target;
+            selected.taskContext=row.task_context;selected.snareDesign=row.snare_design;
+            continue;
+        }
+        if(!row.move||row.target_system_id==UINT32_MAX)return false;
         Id ref{},target{};
         if(!item||Pointer(item)!=b+Table||!Read(item+sdk::ent::CFleetOrder::order_id,ref)||ref!=native||
            !Read(item+0x50,target)||target!=row.target_system_id||!Read(item+0x38,selected.x)||!Read(item+0x40,selected.y))return false;
@@ -156,8 +171,10 @@ bool SelectRemoval(Ptr b,Id country,Id fleet,Id native,Removal& before){
     }
     if(selected.index==UINT32_MAX)return false;
     if(before.world&&(before.world!=selected.world||before.country!=country||before.fleet!=fleet||before.native!=native||
+       before.token!=selected.token||before.taskTarget!=selected.taskTarget||before.automation!=selected.automation||
+       before.taskContext!=selected.taskContext||before.snareDesign!=selected.snareDesign||
        before.target!=selected.target||before.x!=selected.x||before.y!=selected.y))return false;
-    if(!selected.x&&!selected.y)selected.watch=Bind(b,country,fleet,selected.target,native);
+    if(!selected.task&&!selected.automation)selected.watch=Bind(b,country,fleet,selected.target,native,{selected.x,selected.y});
     if(before.watch&&before.watch!=selected.watch)return false;
     before=std::move(selected);
     return true;
@@ -187,11 +204,18 @@ bool ConfirmRemoval(Ptr b,const Removal& before,nlohmann::json& result){
         }
     }
     result.update({{"action","cancel"},{"fleet_id",before.fleet},{"country_id",before.country},
-        {"target_system_id",before.target},{"native_order_id",before.native},{"cancelled_native_order_id",before.native},
-        {"order_token",0x2d0d},{"queue_index",before.index},{"cancelled_active_order",before.active},
+        {"native_order_id",before.native},{"cancelled_native_order_id",before.native},
+        {"order_token",before.token},{"queue_index",before.index},{"cancelled_active_order",before.active},
         {"preceding_order_ids",before.prior},{"native_order_ids",remaining},{"other_orders_preserved",true},
-        {"position_raw",{{"x",std::to_string(before.x)},{"y",std::to_string(before.y)},{"origin",before.target}}},
         {"cancellation_confirmed",true},{"completed",true},{"completion_confirmed",true},{"readback_confirmed",true}});
+    if(before.automation)result.update({{"cancelled_task","auto_survey"},{"automation_options",fleet_automation::Options(before.automation)}});
+    else if(before.task){
+        result.update({{"cancelled_task",before.task},{"effective_target_id",before.taskTarget}});
+        if(before.token==0x43ec)result["storm_id"]=before.taskContext;
+        if(before.token==0x42f2)result.update({{"system_id",before.taskContext},{"snare_design_id",before.snareDesign}});
+    }
+    else result.update({{"target_system_id",before.target},
+        {"position_raw",{{"x",std::to_string(before.x)},{"y",std::to_string(before.y)},{"origin",before.target}}}});
     return true;
 }
 }

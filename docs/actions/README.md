@@ -4,10 +4,23 @@
 
 |来源|有对应请求路径|分步组合|当前无等价写入|
 |---|---:|---:|---:|
-|公开清单|140|1|19|
-|额外注册描述|30|2|46|
+|公开清单|159|1|0|
+|额外注册描述|74|2|2|
 
 此处的路径仅说明本地代码可表达相应请求。一次外交行动可能涉及多种草案，多个上游名称也可能使用同一命令。这些数字不能换算成实测成功次数或工具数量。
+
+## 1.9.0 新增入口
+
+以下按游戏操作分组，独立于上方历史索引。先绑定目标帝国。默认紧凑模式可在 `ai_player_get_status.inspect` 使用表内读取名与 `menu="compact"`，按返回参数操作。对未装 DLC、未解锁或本局没有目标的情况，以当前原生结果为准。
+
+|操作|读取与执行|核对|
+|---|---|---|
+|联合宣战|从 `get_war_options` 选目标与战争理由，再传同一对 `war_goal`、`casus_belli` 读邀请意愿，加 `invited_attacker_ids` 复核整组。使用 `declare_war`。代理战争使用独立的 `proxy_war` 和 `action_start_proxy_war`。|原单的 `invitation_vote_state` 来自本次表决。用 `get_wars` 看当前主战国、双方阵容与目标。未见参战（`invited_not_observed_ids`）不表示拒绝。邀请可能经过多个游戏日才生效。|
+|舰队与巨像|从 `get_fleets` 选 `bombardment_options`，用 `set_bombardment_stance`。有巨像武器时向 `get_star_systems` 传 `purpose="planet_killer_targets"`、星系及舰队编号，使用 `use_planet_killer`。|分别看当前姿态、命令队列和目标行星变化。|
+|补员和改组|对 `factory_ship_ids` 或原有舰船编号调用 `get_fleets(ship_ids=...)`。|核对 `membership_verified` 和实际舰队编号，区分原船、额外舰船及未定位船。|
+|科研船任务|在 `get_star_systems` 传 `purpose="science_tasks"`、`system_id`、`science_fleet_id`。按当前候选探索裂隙、发起或维持风暴、投放引力陷阱。|核对队列、任务取消凭据以及目标状态。|
+|星界与活体|用 `get_situations(astral_rifts=true, check_choices=true)` 查看裂隙与待选阶段。用 `get_government(archive="vivarium")` 选择活体和查看收益。|按菜单核对事件、阶段与实际选择，处理活体后复查对象及资源到账。|
+|天幕与危机|用 `get_government(civic_targets=true)` 查看当前召唤、待确认队首与危机路径。菜单支持拒绝当前召唤和确认完成。|使用原生完成类型和次数定位通知。危机进阶还需查看阶段与特殊工程。|
 
 ## 使用与证据
 
@@ -89,9 +102,6 @@
 |[resettle_population](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L534)|`set_domain_control(action=resettle_pop)`|同国 pop_group_id 与目标 colony，每次按原生批量迁移。|
 |[set_colony_designation](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L548)|`set_domain_control(action=set_colony_designation)`<br>`set_domain_control(action=clear_colony_designation)`|指定类型或恢复自动判定。|
 |[toggle_building_enabled](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L80)|`set_domain_control(action=toggle_building)`|按本节条件复核|
-|[rename_planet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L17)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 planet 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[set_colony_automation](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L16)†|无等价写入|P2 开关原版自动经营会与 DSH 指令争抢资源。读取职位、建设和定位，显式下具体经营命令。恢复原版控制须走已有释放协议。|
-|[set_pending_colony_designation](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L17)†|无等价写入|P2 殖民完成前缺少稳定 colony_id，抢设会串入旧槽。待正式建立后按返回的新 colony_id 设定位。|
 
 ### 本国国库及当前市场
 
@@ -121,18 +131,7 @@
 |[launch_council_agenda](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1493)|`set_domain_control(action=finish_council_agenda)`|按本节条件复核|
 |[select_council_agenda](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1492)|`set_domain_control(action=set_council_agenda)`|按本节条件复核|
 |[set_empire_policy](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L597)|`set_domain_control(action=policy)`|按本节条件复核|
-|[add_council_position](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1533)†|无等价写入|P2 未开放内阁席位无法仅靠换人创建或解锁。已开放席位按 position_id 任免。无新增席位费用与回读证明。|
-|[elect_ruler](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1851)†|无等价写入|P2 改选窗口和候选名单会过期，直接任免不能代表选举结果。可处理已公开且可选的事件，不能假定能够发起选举或投票。|
-|[emergency_election](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1838)†|无等价写入|P2 改选窗口和候选名单会过期，直接任免不能代表选举结果。可处理已公开且可选的事件，不能假定能够发起选举或投票。|
-|[faction_action](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1877)†|无等价写入|P2 派系专属行动可能修改支持度和资源。政策、法令和意识形态命令不能确认某个派系的具体行动。|
 |[launch_council_agenda_early](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1494)†|`set_domain_control(action=finish_council_agenda_early)`|按本节条件复核|
-|[rename_council_titles](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L22)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 council_titles 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[rename_country](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L18)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 country 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[rename_faction](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L20)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 faction 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[rename_ruler_titles](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L21)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 ruler_titles 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[set_ai_robot_settings](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1168)†|无等价写入|P2 本国机器人设置与全局 AI 控制、物种权利的作用范围不同。仅可改明确可见且可提交的政策或权利。缺独立设置回读。|
-|[support_election_candidate](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1864)†|无等价写入|P2 改选窗口和候选名单会过期，直接任免不能代表选举结果。可处理已公开且可选的事件，不能假定能够发起选举或投票。|
-|[unlock_council_position](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1517)†|无等价写入|P2 未开放内阁席位无法仅靠换人创建或解锁。已开放席位按 position_id 任免。无新增席位费用与回读证明。|
 
 ### 本国候选池、在任领袖和明确职位
 
@@ -153,8 +152,8 @@
 |[hire_official](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L813)|`set_domain_control(action=hire_leader)`|筛选 official 的现行候选，提交 leader_id。 始终以本地职业与当前招聘资格复核。|
 |[hire_scientist](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L810)|`set_domain_control(action=hire_leader)`|筛选 scientist 的现行候选，提交 leader_id。 始终以本地职业与当前招聘资格复核。|
 |[select_leader_trait](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1551)|`set_domain_control(action=choose_leader_trait)`|按本节条件复核|
+|[add_council_position](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1533)†|`set_domain_control(action=assign_council)`|按上游定义给已有 position_id 任命本国 leader_id。解锁新岗位另见 unlock_council_position。|
 |[hire_and_assign_leader](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1903)†|分步组合<br>`set_domain_control(action=hire_leader)`<br>`set_domain_control(action=assign_council)`<br>`set_domain_control(action=assign_governor)`<br>`set_domain_control(action=assign_fleet_leader)`|P2 招聘和任职中间可能失去职位。拆成两个订单，招聘回读后刷新岗位。第二步失败保留已雇用身份，禁止重复招聘。|
-|[rename_leader](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L18)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 leader 名称写回及多语言一致性证明，设计新名称接口限新设计。|
 |[set_autopick_leader_traits](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1825)†|`set_domain_control(action=set_autopick_leader_traits)`|按本节条件复核|
 
 ### 本国物种、模板及实际殖民地
@@ -174,20 +173,20 @@
 |[set_species_rights](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1160)|`set_domain_control(action=set_species_right)`|逐项 right_group、right_key 复验。|
 |[update_species_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1603)|`set_domain_control(action=modify_species_template)`|按本节条件复核|
 |[create_and_apply_species_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1633)†|分步组合<br>`set_domain_control(action=create_species_template)`<br>`set_domain_control(action=apply_species_template)`|P2 建成后应用项目可能因人口、费用变化被拒。分两步确认新模板 ID，按最新殖民地再开项目，失败不得重建模板。|
-|[rename_species](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L19)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 species 名称写回及多语言一致性证明，设计新名称接口限新设计。|
+|[rename_species](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L19)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。本国创建或修改物种模板可设置 name、plural、adjective。独立改名依赖脚本弹窗上下文，不作为普通模板写入。|
 |[uplift_species](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1648)†|`set_domain_control(action=begin_uplifting)`|按本节条件复核|
 
 ### 已授权帝国的科研船、领航科学家和可见目标
 
 读取 `get_fleets`、`get_star_systems`、`get_situations`。按 science_fleet_id、system_id 和可见行星或项目精确重查。即时、追加、替换独立判断。此页核原生命令资格、路径、任务与队列冲突，不推断未知消耗。逐个核对原生 order_id、目标、贡献和未派发清单。测绘、研究或事件推进需另读目标。
 
-本地核对 [fleet_native.cpp](../../bridge/src/domains/fleet_native.cpp)、[fleet_control.cpp](../../bridge/src/domains/fleet_control.cpp)、[survey_observer.inc](../../bridge/src/domains/survey_observer.inc)、[system_projects.inc](../../bridge/src/domains/system_projects.inc)、[archaeology.cpp](../../bridge/src/domains/archaeology.cpp)。
+本地核对 [fleet_native.cpp](../../bridge/src/domains/fleet_native.cpp)、[fleet_control.cpp](../../bridge/src/domains/fleet_control.cpp)、[survey_observer.inc](../../bridge/src/domains/survey_observer.inc)、[system_projects.inc](../../bridge/src/domains/system_projects.inc)、[archaeology.cpp](../../bridge/src/domains/archaeology.cpp)、[field_orders.cpp](../../bridge/src/domains/field_orders.cpp)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
 |[assign_special_project](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L739)|`order_survey(action=collect_data)`|project_id 或目标星系二选一。不可因追加有效而声称可以立即接单。|
 |[excavate_archaeological_site](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L751)|`order_survey(action=excavate_site)`|现场 site_id，考古事件另走 resolve_event。|
-|[leave_archaeological_site](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1377)|无等价写入|P2 清空全船队列可能误删其他研究且考古归属未清。缺少退出发掘的可靠目标绑定和清退回读，不用清队替代。|
+|[leave_archaeological_site](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1377)|`set_domain_control(action=leave_archaeological_site)`|get_situations 传 archaeological_sites=true 与 site_id。复核原发掘舰队引用已清空。|
 |[research_anomaly](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L715)|`order_survey(action=research_anomaly)`|选 planet_id 或 target_system_id，联机还需 research_anomaly 授权。核 anomaly_finishes。|
 |[survey_system](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L798)|`order_survey`|省略 action。原生忙碌时只凭 native_append_valid 提供追加。核 survey_commits。|
 
@@ -195,11 +194,11 @@
 
 读取 `get_situations`、`get_research`。projects=true 选本国 project_id，分开判定科研项目和舰船收集。项目研究消耗与开启条件按项目候选，不套用普通科技成本。追踪项目状态和实际完成事件。普通科技取消不能清除项目。
 
-本地核对 [situation_log.cpp](../../bridge/src/domains/situation_log.cpp)、[economy_research.cpp](../../bridge/src/domains/economy_research.cpp)。
+本地核对 [situation_log.cpp](../../bridge/src/domains/situation_log.cpp)、[economy_research.cpp](../../bridge/src/domains/economy_research.cpp)、[world.cpp](../../bridge/src/domains/world.cpp)、[field_orders.cpp](../../bridge/src/domains/field_orders.cpp)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
-|[cancel_special_project](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1375)|无等价写入|P2 取消混合队列可能破坏研究点或误停普通科技。受保护队列拒绝普通取消。未取得项目专用取消的原子回读。|
+|[cancel_special_project](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1375)|`set_domain_control(action=cancel_special_project)`|按 project_id 确认 native_research_queued 后取消，复核 research_queue_removed。普通科技及舰队任务不由此取消。|
 |[start_special_project](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L727)|`set_domain_control(action=start_special_project)`|只处理可进入本国研究队列的条目。|
 
 ### 本国持有控制权的舰队及可见星系
@@ -215,10 +214,7 @@
 |[orbit_planet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L16)|`order_fleet_move(action=orbit_planet)`|明确 planet_id。|
 |[set_system_restriction](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L321)|`set_domain_control(action=set_system_restriction)`|按 system_id 取 restriction_check，用 restricted 明确限行或解除。核对 restricted_by_empire 和其他星系标记，已有舰队路线是否重算需另查。|
 |[use_bypass](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L25)|`order_fleet_move(action=use_bypass)`|核对 bypass_id，有多出口时明确 destination_bypass_id。|
-|[lock_bypass](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L26)†|无等价写入|P2 封闭旁路会同时改变多条路线。只能读取、探索或使用合法路径。没有封闭资格和反向开放回读。|
-|[move_fleet_to_coordinate](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L15)†|无等价写入|P2 坐标缺失场景和目标参考系时会把船送错位置。支持星系、天体和旁路。缺少任意坐标的规范化及双端验证。|
-|[rename_system](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L17)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 system 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[rename_waystation_network](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L23)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 waystation_network 名称写回及多语言一致性证明，设计新名称接口限新设计。|
+|[move_fleet_to_coordinate](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L15)†|`order_fleet_move`|目标星系传 target_system_id，并传 target_x_raw、target_y_raw，单位为星系内坐标乘十万。核 local_radius_raw 与实际抵达。|
 
 ### 本国工程船和可见建设地
 
@@ -235,19 +231,19 @@
 
 ### 本国巨构、工程船和已知站址
 
-读取 `get_special_expansion_options`、`get_fleets`、`get_star_systems`。复制候选 type、目标、天体或朝向系统。升级和拆除按已核 megastructure_id。区分开工、升级、拆除的资格与本次可核实费用。按原订单检查开工、进度、目标等级或拆除是否真的生效。
+读取 `get_special_expansion_options`、`get_fleets`、`get_star_systems`。新建按候选 type、目标和站址。已建巨构另用 get_fleets 传 megastructure_offset=0，翻页取 owned_megastructures。组件与超频定义需原生校验。区分开工、升级、拆除的资格与本次可核实费用。按原订单检查开工、进度、目标等级或拆除是否真的生效。
 
-本地核对 [special_native.cpp](../../bridge/src/domains/special_native.cpp)、[special_upgrade.inc](../../bridge/src/domains/special_upgrade.inc)、[special_lifecycle.inc](../../bridge/src/domains/special_lifecycle.inc)、[special_receipt.inc](../../bridge/src/domains/special_receipt.inc)。
+本地核对 [special_native.cpp](../../bridge/src/domains/special_native.cpp)、[special_upgrade.inc](../../bridge/src/domains/special_upgrade.inc)、[special_lifecycle.inc](../../bridge/src/domains/special_lifecycle.inc)、[special_receipt.inc](../../bridge/src/domains/special_receipt.inc)、[civic_action.hpp](../../bridge/include/domains/civic_action.hpp)、[mega_settings.hpp](../../bridge/include/domains/mega_settings.hpp)、[space.cpp](../../bridge/src/domains/space.cpp)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
 |[build_megastructure](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1286)|`order_build_special_expansion`|省略 action，站址和 type 不可跨系统混用。|
 |[upgrade_megastructure](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1288)|`order_build_special_expansion(action=upgrade)`|按本节条件复核|
 |[abort_dismantle_megastructure](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1292)†|`order_build_special_expansion(action=abort_dismantle)`|按本节条件复核|
-|[build_megastructure_module](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1294)†|无等价写入|P2 巨构组件和本体拥有不同 ID，误用本体拆除可能整座报废。无已核组件插槽和定价，不用本体升级或拆除代替。|
+|[build_megastructure_module](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1294)†|`set_domain_control(action=build_megastructure_module)`|按 module_capacity、modules 与 module_options 选空槽 slot_index 和 module_key。construction_started 仅确认开工，启用另查。|
 |[dismantle_megastructure](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1290)†|`order_build_special_expansion(action=dismantle)`|按本节条件复核|
-|[dismantle_megastructure_module](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1296)†|无等价写入|P2 巨构组件和本体拥有不同 ID，误用本体拆除可能整座报废。无已核组件插槽和定价，不用本体升级或拆除代替。|
-|[overclock_megastructure](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1298)†|无等价写入|P2 超频可能改变维护与持续效果。未证实切换字段、持续期和费用来源。保留逐级升级。|
+|[dismantle_megastructure_module](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1296)†|`set_domain_control(action=dismantle_megastructure_module)`|传 megastructure_id、slot_index 和当前槽内 module_key，复核槽位腾空。|
+|[overclock_megastructure](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1298)†|`set_domain_control(action=overclock_megastructure)`|按 megastructure_id 和 overclock_options 中的 overclock_key 提交，复核当前键及资源变化。|
 
 ### 本国船坞、已选殖民物种和可见宜居星球
 
@@ -270,7 +266,6 @@
 |---|---|---|
 |[cancel_terraforming](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L517)|`set_domain_control(action=cancel_terraforming)`|按本节条件复核|
 |[start_terraforming](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L502)|`set_domain_control(action=start_terraforming)`|按本节条件复核|
-|[terraform_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1300)†|无等价写入|P2 舰队专属环境改造有不同发令者和资格。仅有已核天体改造，不能用同名行为替代。|
 
 ### 本国征兵地、陆军、运输舰和允许登陆的天体
 
@@ -284,7 +279,6 @@
 |[embark_armies](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1667)|`order_army_action(action=embark/embark_all)`|全部登舰时省略 army_id。|
 |[land_armies](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L32)|`order_army_action(action=land/invade)`|整支运输舰队，入侵须核真实敌对关系与登陆候选。|
 |[recruit_army](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L470)|`recruit_army`|每一单位独立 build_token，不确定结果只查原单。|
-|[rename_army](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L19)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 army 名称写回及多语言一致性证明，设计新名称接口限新设计。|
 
 ### 本国星球的征募设置
 
@@ -301,14 +295,14 @@
 
 读取 `get_military_ship_build_options`、`get_fleets`。按 starbase_id 选合法设计、槽位、现装键或升级目标，区分普通造船和 starbase_management。核当前造价、队列与库存。平台升级要核所有需要支付的改装项。入列后分别查订单、船体、安装槽位或等级。平台还要核实际改装。
 
-本地核对 [starbase.inc](../../bridge/src/domains/starbase.inc)、[starbase_platform.inc](../../bridge/src/domains/starbase_platform.inc)、[starbase_installation.inc](../../bridge/src/domains/starbase_installation.inc)、[starbase_refits.inc](../../bridge/src/domains/starbase_refits.inc)、[starbase.hpp](../../bridge/include/domains/starbase.hpp)。
+本地核对 [starbase.inc](../../bridge/src/domains/starbase.inc)、[starbase_platform.inc](../../bridge/src/domains/starbase_platform.inc)、[starbase_installation.inc](../../bridge/src/domains/starbase_installation.inc)、[starbase_refits.inc](../../bridge/src/domains/starbase_refits.inc)、[starbase.hpp](../../bridge/include/domains/starbase.hpp)、[extra_fleet.hpp](../../bridge/include/domains/extra_fleet.hpp)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
 |[build_ship](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L791)|`build_military_ship`|按船坞和真实设计候选下单。联机民船还需 build_civilian_ship。|
-|[dismantle_starbase](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L83)|无等价写入|P2 整站降级或拆除可能丧失控制权及付费队列。仅可拆明示部件。无整站后继状态、领土和全部退款联合保证。|
+|[dismantle_starbase](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L83)|`set_domain_control(action=dismantle_starbase)`|starbase_management=true，按 starbase_id 核 can_dismantle_starbase 与拆除后归属。|
 |[dismantle_starbase_component](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L85)|`set_domain_control(category=building/module, action=starbase_dismantle)`|限已安装且键匹配的部件。|
-|[downgrade_starbase](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L84)|无等价写入|P2 整站降级或拆除可能丧失控制权及付费队列。仅可拆明示部件。无整站后继状态、领土和全部退款联合保证。|
+|[downgrade_starbase](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/construction_targets_t378.py#L84)|`set_domain_control(action=downgrade_starbase)`|starbase_management=true，按 starbase_id 核 can_downgrade_starbase 和降级后等级。|
 |[set_starbase_building](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L655)|`set_domain_control(category=building, action=starbase_construction)`|建筑、模块须给 slot_index，升级按等级键。|
 |[set_starbase_module](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L643)|`set_domain_control(category=module, action=starbase_construction)`|建筑、模块须给 slot_index，升级按等级键。|
 |[upgrade_starbase](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L789)|`set_domain_control(category=upgrade, action=starbase_construction)`|建筑、模块须给 slot_index，升级按等级键。|
@@ -318,27 +312,26 @@
 
 读取 `get_ship_designs`、`get_ship_design_options`、`validate_ship_design`、`get_fleets`。按 design_id、船体、区段、组件和版本复核。分页看现役、模板、已付费订单及其升级目标。先验证布局与原生资格，设计修改不重算既有已付订单。新建和升级另取实价。核新旧 ID、目录版本、模板与升级引用。已付款订单按原设计交付，改图不代表已改装。
 
-本地核对 [designs.cpp](../../bridge/src/domains/designs.cpp)、[design_draft.cpp](../../bridge/src/domains/design_draft.cpp)、[design_catalog.cpp](../../bridge/src/domains/design_catalog.cpp)、[design_pair.hpp](../../bridge/include/domains/design_pair.hpp)、[p0_design.inc](../../bridge/src/core/p0_design.inc)。
+本地核对 [designs.cpp](../../bridge/src/domains/designs.cpp)、[design_draft.cpp](../../bridge/src/domains/design_draft.cpp)、[design_catalog.cpp](../../bridge/src/domains/design_catalog.cpp)、[design_pair.hpp](../../bridge/include/domains/design_pair.hpp)、[p0_design.inc](../../bridge/src/core/p0_design.inc)、[ship_target.hpp](../../bridge/include/domains/ship_target.hpp)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
 |[configure_auto_ship_design](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L438)|`set_domain_control(action=auto_ship_design)`|按本节条件复核|
 |[create_ship_design_value](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L396)|`create_ship_design`|按本节条件复核|
 |[delete_ship_design](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L422)|`set_domain_control(action=delete_ship_design)`|按本节条件复核|
-|[set_ship_design_upgrade_target](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L454)|无等价写入|P2 逐船改目标时，模板替换会影响不相关舰船，可能改变付费改装意图。已能读逐船、模板和船坞的升级引用。可显式改模板或替换设计，不能借此承诺只改指定船。|
+|[set_ship_design_upgrade_target](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L454)|`set_domain_control(action=set_ship_design_upgrade_target)`|按 fleet_id、ship_id 和 target_design_id 逐艘绑定。get_fleets 传 ship_roster=true 翻页查看。绑定目标与下达改装订单是独立操作。|
 |[update_ship_design_value](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L409)|`update_ship_design(revision_mode=save_as_new_design/native_replace/native_template_replace)`|同 ID 的 native_component_edit 还有更严格的单人限制，不能移用于联机。|
 
 ### 已授权国所有且控制的舰队
 
-读取 `get_fleets`、`get_military_action`、`get_military_ship_build_options`、`get_star_systems`。在 `get_military_ship_build_options` 使用 starbase_management=true 查询本国星港。按 fleet_id 和 action 检查当前队列、目标、战斗状态及 native_valid，不能跨国选用同槽位。原生资格和路径优先。升级、维修和增援仅按可核实费用计，不用估值代替扣款。核 fleet_results、订单、抵达、舰体成员和修复进度。命令受理和实际结局分步。
+读取 `get_fleets`、`get_military_action`、`get_military_ship_build_options`、`get_star_systems`、`get_diplomacy`。按 fleet_id 和 action 检查当前队列、目标、战斗状态及 native_valid，不能跨国选用同槽位。原生资格和路径优先。升级、维修和增援仅按可核实费用计，不用估值代替扣款。核 fleet_results、订单、抵达、舰体成员和修复进度。命令受理和实际结局分步。
 
-本地核对 [military.cpp](../../bridge/src/domains/military.cpp)、[fleet_group.cpp](../../bridge/src/domains/fleet_group.cpp)、[fleet_control.cpp](../../bridge/src/domains/fleet_control.cpp)、[home_base.hpp](../../bridge/include/domains/home_base.hpp)、[empire_settings.hpp](../../bridge/include/domains/empire_settings.hpp)。
+本地核对 [military.cpp](../../bridge/src/domains/military.cpp)、[fleet_group.cpp](../../bridge/src/domains/fleet_group.cpp)、[fleet_control.cpp](../../bridge/src/domains/fleet_control.cpp)、[home_base.hpp](../../bridge/include/domains/home_base.hpp)、[empire_settings.hpp](../../bridge/include/domains/empire_settings.hpp)、[observation_mission.hpp](../../bridge/include/domains/observation_mission.hpp)、[diplomatic_observation.inc](../../bridge/src/domains/diplomatic_observation.inc)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
 |[cancel_fleet_orders](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L17)|`order_military_action(action=clear_orders)`<br>`order_fleet_move(action=cancel)`<br>`order_build_special_expansion(action=cancel)`|分清整队清空和按 native_order_id 精确取消。|
 |[create_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1243)|`order_military_action(action=split_ship)`|以指定可拆 ship_id 独立成军，不构造空模板。|
-|[disband_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1245)|无等价写入|P2 误解散整支编队会永久损失舰船。无逐舰销毁与所属队列保护。合并仅迁移舰船。|
 |[fleet_mia](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L18)|`order_military_action(action=go_mia)`|仅支持 return_home 模式，进入失踪状态不代表已回港。|
 |[follow_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L23)|`order_military_action(action=follow_fleet)`|按本节条件复核|
 |[merge_fleets](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L797)|`order_military_action(action=merge)`|按本节条件复核|
@@ -348,31 +341,21 @@
 |[set_home_base](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1242)|`order_military_action(action=set_home_base)`|用 fleet_id 和本国拥有且控制的 starbase_id 预检。回读同一模板的 home_starbase_id 和人工编辑标记，保留模板数量及付费队列。设置母港不下达移动命令。|
 |[transfer_ships](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1244)|分步组合<br>`order_military_action(action=split_ship/merge)`|P2 指定子集转移没有原子操作，中途可能重编或失去控制。先拆一艘并确认新舰队，再检查能否与目标合并。每步单独复核，不冒充一次转移。|
 |[upgrade_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L667)|`order_military_action(action=upgrade)`|用确切 construction_queue_id。|
-|[activate_cloaking](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L29)†|无等价写入|P2 隐形切换影响暴露风险和冷却。缺少可见侦测环境、资格及实际切换回读。|
-|[active_reconnaissance](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L27)†|无等价写入|P2 专属舰队任务有不同角色和持续状态。已有移动、跟随和调查，只按各自合法目标使用。缺少这些任务的独立开始、终止证明。|
-|[assist_detection](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L22)†|无等价写入|P2 专属舰队任务有不同角色和持续状态。已有移动、跟随和调查，只按各自合法目标使用。缺少这些任务的独立开始、终止证明。|
-|[deactivate_cloaking](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L30)†|无等价写入|P2 隐形切换影响暴露风险和冷却。缺少可见侦测环境、资格及实际切换回读。|
-|[rename_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L16)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 fleet 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[rename_ship](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L16)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 ship 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[set_fleet_automation](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L28)†|无等价写入|P2 舰队长期偏好会改变后续路径、作战或成长，可能覆盖任务。可依当前状态指定具体行动。没有这些持续设置对应的执行与状态读取，不能套用普通 stance。|
-|[set_force_evasive_pathfinding](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L31)†|无等价写入|P2 舰队长期偏好会改变后续路径、作战或成长，可能覆盖任务。可依当前状态指定具体行动。没有这些持续设置对应的执行与状态读取，不能套用普通 stance。|
-|[set_space_fauna_growth_stance](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L20)†|无等价写入|P2 舰队长期偏好会改变后续路径、作战或成长，可能覆盖任务。可依当前状态指定具体行动。没有这些持续设置对应的执行与状态读取，不能套用普通 stance。|
-|[switch_fleet_mission](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L21)†|无等价写入|P2 专属舰队任务有不同角色和持续状态。已有移动、跟随和调查，只按各自合法目标使用。缺少这些任务的独立开始、终止证明。|
-|[toggle_fleet_rally_troops](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1719)†|无等价写入|P2 舰队长期偏好会改变后续路径、作战或成长，可能覆盖任务。可依当前状态指定具体行动。没有这些持续设置对应的执行与状态读取，不能套用普通 stance。|
+|[switch_fleet_mission](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L21)†|`set_domain_control(action=switch_fleet_mission)`|只适用观测站。按 get_diplomacy 的 diplomatic_view=pre_ftl 取 observation_fleet_id，或用 get_fleets。传 fleet_id 和 mission_options 中可选的 mission_key，复查实际任务。|
 
-### 本国实舰关联的舰队模板和付费订单
+### 本国舰队模板、实舰和付费订单
 
-读取 `get_fleets`、`get_ship_designs`、`get_military_action`。composition=true 按 template_id、design_id、stage_index 读实际、目标、已付和在途。修改前校验原数。补员核报价和实际队列记录。减到零可能撤销关联已付订单，须核退款。先查模板和原单，再逐艘追踪交付、并入、去向及实际改装。
+读取 `get_fleets`、`get_ship_designs`、`get_military_action`。get_fleets 传 role=templates，按 template_id 复查关联舰队、目标数、队列与可选操作。实舰用 composition=true 核 design_id、stage_index、已付和在途。补员核报价和实际队列记录。减到零可能撤销关联已付订单，须核退款。先查模板和原单，再逐艘追踪交付、并入、去向及实际改装。
 
-本地核对 [template_retrofit.cpp](../../bridge/src/domains/template_retrofit.cpp)、[fleet_group.cpp](../../bridge/src/domains/fleet_group.cpp)、[fleet_control.cpp](../../bridge/src/domains/fleet_control.cpp)、[fleet_composition.hpp](../../bridge/include/domains/fleet_composition.hpp)。
+本地核对 [template_retrofit.cpp](../../bridge/src/domains/template_retrofit.cpp)、[fleet_group.cpp](../../bridge/src/domains/fleet_group.cpp)、[fleet_control.cpp](../../bridge/src/domains/fleet_control.cpp)、[fleet_composition.hpp](../../bridge/include/domains/fleet_composition.hpp)、[fleet_templates.hpp](../../bridge/include/domains/fleet_templates.hpp)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
 |[add_fleet_template_ship](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1247)|`order_military_action(action=template_add_one)`|用 expected_template_id、expected_desired 防范过期。|
-|[copy_fleet_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L345)|无等价写入|P2 空模板没有已验证的实舰反向引用，可能误指付费占位。仅修改与己方舰队双向核实的模板，空模板生命周期不能由此推断。|
-|[create_fleet_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L333)|无等价写入|P2 空模板没有已验证的实舰反向引用，可能误指付费占位。仅修改与己方舰队双向核实的模板，空模板生命周期不能由此推断。|
-|[destroy_fleet_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L357)|无等价写入|P2 空模板没有已验证的实舰反向引用，可能误指付费占位。仅修改与己方舰队双向核实的模板，空模板生命周期不能由此推断。|
-|[overwrite_fleet_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1246)|无等价写入|P2 直接照现役数量覆盖会抹去缺额、增援和付费意图。可按设计和阶段显式逐项调整配额，逐笔核准备料，不支持覆盖整个模板。|
+|[copy_fleet_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L345)|`set_domain_control(action=copy_fleet_template)`|传源 template_id，核 created_template_id 和新旧配额。|
+|[create_fleet_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L333)|`set_domain_control(action=create_fleet_template)`|新建空模板，核 created_template_id。|
+|[destroy_fleet_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L357)|`set_domain_control(action=destroy_fleet_template)`|按 template_id 删除，核模板移除。若有已排队项目，须复核支付状态。|
+|[overwrite_fleet_template](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1246)|`set_domain_control(action=overwrite_fleet_template)`|按 template_id 从关联实舰覆盖编制，复查 fleet_id、目标数和旧队列。|
 |[reinforce_selected_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L679)|`order_military_action(action=reinforce)`|核实实际舰船去向。|
 |[remove_fleet_template_ship](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1248)|`order_military_action(action=template_remove_one)`|用 expected_template_id、expected_desired 防范过期。|
 |[retrofit_template_design](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1249)|`set_domain_control(action=retrofit_fleet_template)`|刷新 retrofit_options 和受影响成长阶段，实舰升级另下单。|
@@ -380,7 +363,7 @@
 
 ### 本国可见事件、局势和事件链
 
-读取 `get_pending_events`、`get_event_details`、`get_situations`、`get_control_state`。取实例、最新 token、真实 option_index 和可选性。局势看 approach_key，事件链核 chain_key。选项费用、截止期、自动接受和条件以该次原生选项为准。重读原单与实例。区分切换对话、选项生效、事件关闭和后续影响。
+读取 `get_pending_events`、`get_event_details`、`get_situations`、`get_control_state`。取实例、最新 token、真实 option_index 和可选性。局势看 approach_key，事件链核 chain_key。选项费用、截止期、自动接受和条件以该次原生选项为准。重读原单与实例。区分切换对话、选项生效、事件关闭和后续影响。即使只剩一个收尾选项，也可根据 `dialog_only` 继续追问。按同一事件的新凭据读取回复和后续选项。联机仅处理实际进入同步待办的对话。
 
 本地核对 [event_source.cpp](../../bridge/src/domains/event_source.cpp)、[event_options.cpp](../../bridge/src/domains/event_options.cpp)、[event_chains.cpp](../../bridge/src/domains/event_chains.cpp)、[event_chain_commands.inc](../../bridge/src/domains/event_chain_commands.inc)、[situation_log.cpp](../../bridge/src/domains/situation_log.cpp)。
 
@@ -393,14 +376,14 @@
 
 ### 本国首次接触
 
-读取 `get_diplomacy`、`get_leaders`。first_contacts=true，按 first_contact_id 核当前进度和可派遣者。没有单独的 UI 标记报价。复查接触进度与领袖，不能从派人推断已置顶。
+读取 `get_diplomacy`、`get_leaders`。first_contacts=true，按 first_contact_id 核当前进度和可派遣者。没有单独的 UI 标记报价。按同一接触 ID 分别核对追踪和置顶，改变其中一项时复核另一项保持原值。
 
-本地核对 [first_contact.hpp](../../bridge/include/domains/first_contact.hpp)、[leader_orders_assignments.inc](../../bridge/src/domains/leader_orders_assignments.inc)。
+本地核对 [first_contact.hpp](../../bridge/include/domains/first_contact.hpp)、[leader_orders_assignments.inc](../../bridge/src/domains/leader_orders_assignments.inc)、[field_orders.cpp](../../bridge/src/domains/field_orders.cpp)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
-|[pin_first_contact](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L255)|无等价写入|P3 首次接触与普通事件链可能同名或共用显示位置。可查询并派特使。未核实该对象的 UI 追踪和置顶持久化，不套用 chain_key。|
-|[track_first_contact](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L254)|无等价写入|P3 首次接触与普通事件链可能同名或共用显示位置。可查询并派特使。未核实该对象的 UI 追踪和置顶持久化，不套用 chain_key。|
+|[pin_first_contact](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L255)|`set_domain_control(action=pin_first_contact)`|按 first_contact_id 和 enabled 切换置顶。|
+|[track_first_contact](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L254)|`set_domain_control(action=track_first_contact)`|按 first_contact_id 和 enabled 切换追踪。|
 
 ### 受控帝国、可见宣称及交战双方
 
@@ -525,7 +508,6 @@
 |---|---|---|
 |[activate_relic](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1188)|`set_domain_control(action=activate_relic)`|按本节条件复核|
 |[artifact_action](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1189)|`set_domain_control(action=activate_artifact_action)`|按本节条件复核|
-|[activate_accord](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1191)†|无等价写入|P2 关系专属协定受目标和资格约束，普通文物行动无法定位。当前未验证对应关系及费用，不能混用文物或外交协定键。|
 |[activate_astral_action](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1190)†|`set_domain_control(action=activate_astral_action)`|按本节条件复核|
 
 ### 本国意识形态及信条槽
@@ -539,39 +521,106 @@
 |[abandon_ideology](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1750)†|`set_domain_control(action_key=action_abandon_ideology, action=ideology_action)`|按本节条件复核|
 |[adopt_ideology](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1736)†|`set_domain_control(action_key=action_adopt_ideology, action=ideology_action)`|按本节条件复核|
 |[cancel_ideology_action](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1792)†|`set_domain_control(action=cancel_ideology_action)`|按本节条件复核|
-|[rename_ideology](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1806)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 ideology 名称写回及多语言一致性证明，设计新名称接口限新设计。|
 |[reroll_ideology_tenets](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1778)†|`set_domain_control(action=reroll_tenets)`|按本节条件复核|
 |[select_ideology_tenet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1764)†|`set_domain_control(action=select_active_tenet)`|按本节条件复核|
 
-### 本国档案馆且仅限己方交易菜单
+### 本国档案馆和展位
 
-读取 `get_diplomatic_actions`。接触方 action_offer_trade_deal、trade_clause=specimens、trade_side=give。own_exhibit 仅在本国唯一归属、未复用的展位上显示。只验证交易草案可选性。档案馆内部出售、移动、解锁和自动购买均无本地可靠报价。可核 location、activated 和 own_specimen_auto_buy。对方不扩展。没有任何内政展品操作的完成回执。
+读取 `get_diplomatic_actions`、`get_government`。get_government 传 archive=true，按 next_offset 取本国展位。核 exhibit_id、specimen_key、location、exhibit_state 和 activated。交易草案另查 get_diplomatic_actions。展位变更与资源收支分别复核，不能从展位减少推断卖价。移动后展位 ID 可能改变，复核原展位及同类库存、陈列数。
 
-本地核对 [diplomatic_trade_specimens.inc](../../bridge/src/domains/diplomatic_trade_specimens.inc)、[diplomatic_terms.hpp](../../bridge/include/domains/diplomatic_terms.hpp)、[empire_settings.hpp](../../bridge/include/domains/empire_settings.hpp)。
-
-|上游行为|本地请求|范围、复现场景和取舍|
-|---|---|---|
-|[configure_auto_buy](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1379)|无等价写入|P2 长期自动采购会改变后续预算。新增己方交易页开关只读。未核持续规则及实际购买扣费。|
-|[configure_auto_culling](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1381)|无等价写入|P2 按类别自动淘汰可能丢失稀有标本。缺少全档案、类别优先级和具体淘汰清单，不根据交易子集改规则。|
-|[display_specimen](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1220)|无等价写入|P2 多份同种标本可能指向不同展位，选错会移动其他物品。补充自有展位 ID 与库存或陈列位置。重复定义回未知，缺少目标排他性及移动后全量对账。|
-|[sell_specimen](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1216)|无等价写入|P2 对外交易提案可能被拒绝，不能当成即时变现。可另行生成明确的外交草案，缺少档案馆内售出报价和资产消失证明。|
-|[store_specimen](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1218)|无等价写入|P2 多份同种标本可能指向不同展位，选错会移动其他物品。补充自有展位 ID 与库存或陈列位置。重复定义回未知，缺少目标排他性及移动后全量对账。|
-|[toggle_exhibit](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1214)|无等价写入|P2 已有展位启用与未解锁槽位费用不同，空槽没有可交易定义。新增已核展位启用状态。不能据此断言可解锁或能更改激活状态。|
-|[unlock_exhibit](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1212)|无等价写入|P2 已有展位启用与未解锁槽位费用不同，空槽没有可交易定义。新增已核展位启用状态。不能据此断言可解锁或能更改激活状态。|
-
-### 本国殖民地与可见星域
-
-读取 `get_colonies`、`get_planets`、`get_star_systems`。按当前领土、实际殖民地 ID 和所有权复查。无星区行政变更的已核命令价格。只能核现有归属。未认证行政边界变化。
-
-本地核对 [colony_resolver.cpp](../../bridge/src/domains/colony_resolver.cpp)、[space.cpp](../../bridge/src/domains/space.cpp)。
+本地核对 [diplomatic_trade_specimens.inc](../../bridge/src/domains/diplomatic_trade_specimens.inc)、[diplomatic_terms.hpp](../../bridge/include/domains/diplomatic_terms.hpp)、[empire_settings.hpp](../../bridge/include/domains/empire_settings.hpp)、[field_orders.cpp](../../bridge/src/domains/field_orders.cpp)、[field_orders.hpp](../../bridge/include/domains/field_orders.hpp)。
 
 |上游行为|本地请求|范围、复现场景和取舍|
 |---|---|---|
-|[add_planet_to_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L19)†|无等价写入|P2 星区变动可改变其他星球的行政归属和总督作用范围。只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。|
-|[create_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L18)†|无等价写入|P2 星区变动可改变其他星球的行政归属和总督作用范围。只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。|
-|[delete_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L23)†|无等价写入|P2 星区变动可改变其他星球的行政归属和总督作用范围。只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。|
-|[move_capital](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L24)†|无等价写入|P2 在占领或迁都时混淆帝国首都和星区首府将影响多个殖民地。目标同时需要首府类型和新旧归属双向证据。现有定位和总督任免不能替代。|
-|[move_sector_capital](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L22)†|无等价写入|P2 在占领或迁都时混淆帝国首都和星区首府将影响多个殖民地。目标同时需要首府类型和新旧归属双向证据。现有定位和总督任免不能替代。|
-|[remove_planet_from_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L20)†|无等价写入|P2 星区变动可改变其他星球的行政归属和总督作用范围。只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。|
-|[rename_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L20)†|无等价写入|P3 同名、翻译键和字面量可能绑定不同对象，影响后续按名称定位。按完整 ID 读取相关上下文。没有 sector 名称写回及多语言一致性证明，设计新名称接口限新设计。|
-|[set_sector_auto_expand](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L21)†|无等价写入|P2 星区变动可改变其他星球的行政归属和总督作用范围。只能逐殖民地管理。缺少星区级边界、成员和费用的整体回读。|
+|[configure_auto_buy](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1379)|`set_domain_control(action=configure_auto_buy)`|按 enabled 设置自动购买，复查 auto_buy。|
+|[configure_auto_culling](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1381)|`set_domain_control(action=configure_auto_culling)`|传 enabled，指定 ship_category_key 则作用于对应类别。按 auto_culling 或 culling_categories 的同一开关复核，实际淘汰另查。|
+|[display_specimen](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1220)|`set_domain_control(action=display_specimen)`|库存移至陈列，核两个位置的同类数量。|
+|[sell_specimen](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1216)|`set_domain_control(action=sell_specimen)`|按 exhibit_id 出售，库存变化不证明卖款到账。|
+|[store_specimen](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1218)|`set_domain_control(action=store_specimen)`|展品转入库存，核两个位置的同类数量。|
+|[toggle_exhibit](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1214)|`set_domain_control(action=toggle_exhibit)`|按 exhibit_id、enabled 切换激活状态。|
+|[unlock_exhibit](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1212)|`set_domain_control(action=unlock_exhibit)`|按 exhibit_id 解锁，复核同一展位的状态和激活标志。|
+
+### 本国星区、殖民地与首都
+
+读取 `get_colonies`、`get_planets`、`get_star_systems`、`get_galaxy`、`get_government`。get_galaxy 传 sectors=true，指定 sector_id 翻页核对殖民地与 known_system_ids。帝国首都另查 get_government 的 civic_targets。迁都按 move_capital_cost_raw 与实际支出复核，其余费用缺失时保持未知。核对新旧星区、首府、成员、殖民地自动化及自动扩张标志。
+
+本地核对 [colony_resolver.cpp](../../bridge/src/domains/colony_resolver.cpp)、[space.cpp](../../bridge/src/domains/space.cpp)、[sectors.hpp](../../bridge/include/domains/sectors.hpp)、[civic_action.hpp](../../bridge/include/domains/civic_action.hpp)。
+
+|上游行为|本地请求|范围、复现场景和取舍|
+|---|---|---|
+|[add_planet_to_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L19)†|`set_domain_control(action=add_to_sector)`|按 sector_id 和目标行星所在的 system_id 加入，原生边界调整作用于整个星系。|
+|[create_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L18)†|`set_domain_control(action=create_sector)`|传 planet_id，复核新 sector_id。|
+|[delete_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L23)†|`set_domain_control(action=delete_sector)`|按 sector_id 删除，另核原成员归属。|
+|[move_capital](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L24)†|`set_domain_control(action=move_capital)`|按 planet_id 迁移帝国首都，核资源和新首都。|
+|[move_sector_capital](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L22)†|`set_domain_control(action=move_sector_capital)`|按 sector_id、planet_id 迁移本区首府。|
+|[remove_planet_from_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L20)†|`set_domain_control(action=remove_from_sector)`|按 sector_id 和 system_id 移出整个星系，同时核其他居民。|
+|[set_colony_automation](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L16)†|`set_domain_control(action=set_colony_automation)`|按 planet_id、enabled 设置 colony_automation。|
+|[set_sector_auto_expand](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L21)†|`set_domain_control(action=set_sector_auto_expand)`|按 sector_id、enabled 设置 auto_expand。|
+
+### 本国选举、席位、派系与赞助者
+
+读取 `get_government`、`get_leaders`、`get_economy`。get_government 传 civic_targets=true，按 election、factions、patron_relations 和席位候选读取。定义存在仍需原生命令校验。有报价时核本次支出和余额。脚本动作的影响与实际资源变化分开。复查选举、支持数、岗位、行动可用性或激活日期。后续脚本效果须单独观测。
+
+本地核对 [civic_action.hpp](../../bridge/include/domains/civic_action.hpp)。
+
+|上游行为|本地请求|范围、复现场景和取舍|
+|---|---|---|
+|[activate_accord](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1191)†|`set_domain_control(action=activate_accord)`|按 relation_id 和 active_accord 槽位，复核 last_activation_hours。|
+|[elect_ruler](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1851)†|`set_domain_control(action=elect_ruler)`|仅手动选举，选候选 leader_id，复核选举结束及统治者 ID。|
+|[emergency_election](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1838)†|`set_domain_control(action=emergency_election)`|先核当前没有选举，复核选举已启动及费用。|
+|[faction_action](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1877)†|`set_domain_control(action=faction_action)`|按 faction_id 与 action_key 选择。若动作仍可重复，单靠执行返回不能确认效果，不自动重发。|
+|[set_ai_robot_settings](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1168)†|无等价写入|P2 本国机器人设置与全局 AI 控制、物种权利的作用范围不同。可读取 native_ai_robot_settings。未确认玩家可通过原生命令修改 AI 内部机器人比例，政策、权利和殖民地自动化不能替代。|
+|[support_election_candidate](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1864)†|`set_domain_control(action=support_election_candidate)`|给候选 leader_id 增加一次支持，核 support_count 与扣费。|
+|[unlock_council_position](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1517)†|`set_domain_control(action=unlock_council_position)`|在可用空位选择 position_key，按新增 position_id 复核。任命领袖另行操作。|
+
+### 本国对象的名称与称谓
+
+读取 `get_government`、`get_galaxy`、`get_planets`、`get_fleets`、`get_armies`、`get_leaders`、`get_star_systems`。按对象的完整 ID 读本国目标，帝国本身由本次授权确定。普通改名传 name，称谓分别传 male 和 female。按原生命令校验，不从显示文本推断费用或权限。核同一对象的名称或自定义称谓。显示翻译和跨语言一致性另验。
+
+本地核对 [civic_action.hpp](../../bridge/include/domains/civic_action.hpp)、[space.cpp](../../bridge/src/domains/space.cpp)、[sectors.hpp](../../bridge/include/domains/sectors.hpp)。
+
+|上游行为|本地请求|范围、复现场景和取舍|
+|---|---|---|
+|[rename_army](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L19)†|`set_domain_control(action=rename_army)`|按 army_id 复核。|
+|[rename_council_titles](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L22)†|`set_domain_control(action=rename_council_titles)`|按 position_id 修改对应岗位类型称谓，复查 custom_council_titles_by_type。|
+|[rename_country](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L18)†|`set_domain_control(action=rename_country)`|当前授权国。|
+|[rename_faction](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L20)†|`set_domain_control(action=rename_faction)`|civic_targets=true，按 faction_id 复核。|
+|[rename_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L16)†|`set_domain_control(action=rename_fleet)`|按 fleet_id 复核。|
+|[rename_ideology](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1806)†|`set_domain_control(action=rename_ideology)`|civic_targets=true，核本国 ideology_id。|
+|[rename_leader](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L18)†|`set_domain_control(action=rename_leader)`|按 leader_id 核对本国领袖。|
+|[rename_planet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L17)†|`set_domain_control(action=rename_planet)`|按 planet_id 核对本国殖民地。|
+|[rename_ruler_titles](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L21)†|`set_domain_control(action=rename_ruler_titles)`|按 heir 区分继承人与统治者，复查对应称谓。|
+|[rename_sector](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L20)†|`set_domain_control(action=rename_sector)`|get_galaxy 传 sectors=true，按 sector_id 复核。|
+|[rename_ship](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L16)†|`set_domain_control(action=rename_ship)`|按 ship_id 核对所属舰队和船只。|
+|[rename_system](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L17)†|`set_domain_control(action=rename_system)`|按 system_id 核对可用星系。|
+|[rename_waystation_network](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/identity_actions_t378_targets.py#L23)†|`set_domain_control(action=rename_waystation_network)`|civic_targets=true，按 waystation_network_id 复核。|
+
+### 本国舰队设置与殖民船
+
+读取 `get_fleets`、`get_planets`。get_fleets 传 detail=true 和 fleet_id 核对控制权、可见设置与船只。殖民船按 ship_id 操作。舰种默认从本国行取 automation_group、automation_key_options 与 automation_keys。核开关、原生可用性与冷却。缺少报价不能视为免费。按原单核设置变化，解散另核舰队是否消失。
+
+本地核对 [extra_fleet.hpp](../../bridge/include/domains/extra_fleet.hpp)、[civic_action.hpp](../../bridge/include/domains/civic_action.hpp)、[space.cpp](../../bridge/src/domains/space.cpp)、[fleet_defaults.hpp](../../bridge/include/domains/fleet_defaults.hpp)、[fleet_automation.hpp](../../bridge/include/domains/fleet_automation.hpp)。
+
+|上游行为|本地请求|范围、复现场景和取舍|
+|---|---|---|
+|[disband_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1245)|`set_domain_control(action=disband_fleet)`|先核 can_disband_fleet，再查原 fleet_id 是否移除。|
+|[activate_cloaking](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L29)†|`set_domain_control(action=activate_cloaking)`|核 can_activate_cloaking 与 is_cloaked。|
+|[deactivate_cloaking](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L30)†|`set_domain_control(action=deactivate_cloaking)`|核 can_deactivate_cloaking 与 is_cloaked。|
+|[set_fleet_automation](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L28)†|`set_domain_control(action=set_fleet_automation)`|传 automation_group 与完整 automation_keys，父键在子键前，[] 清除自定义默认。只改本国该组默认。实际派遣用 order_survey 的 auto_survey 和舰队 automation_options，省略仅调查，按 native_orders[].automation_options 核对。|
+|[set_force_evasive_pathfinding](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L31)†|`set_domain_control(action=set_force_evasive_pathfinding)`|按 enabled 切换 force_evasive_pathfinding，另查实际路线。|
+|[set_pending_colony_designation](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/governance_local_t378_targets.py#L17)†|`set_domain_control(action=set_pending_colony_designation)`|传 ship_id、enabled 和可选 designation_key，复核 pending_designation_key 和 pending_automation。已建殖民地另行管理。|
+|[set_space_fauna_growth_stance](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L20)†|`set_domain_control(action=set_space_fauna_growth_stance)`|传 stance，复核 space_fauna_growth_stance。|
+|[toggle_fleet_rally_troops](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1719)†|`set_domain_control(action=toggle_fleet_rally_troops)`|按 enabled 切换 rally_troops，先核 rally_troops_available。|
+
+### 本国舰队在可见目标上的任务
+
+读取 `get_fleets`、`get_star_systems`、`get_military_ship_build_options`。按 fleet_id 和目标下单。queue_mode 必须选 append 或 replace，联机分别要求 append_fleet_orders 或 replace_fleet_orders。按原生校验核资格、可达性和冲突，费用未知时不按零计算。检查 get_fleets 的 native_orders，按 native_order_id 核对。queue_confirmed 仅证实已派遣，任务终态需另查。
+
+本地核对 [fleet_tasks.hpp](../../bridge/include/domains/fleet_tasks.hpp)、[space.cpp](../../bridge/src/domains/space.cpp)。
+
+|上游行为|本地请求|范围、复现场景和取舍|
+|---|---|---|
+|[active_reconnaissance](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L27)†|`set_domain_control(action=active_reconnaissance, queue_mode=append)`<br>`set_domain_control(action=active_reconnaissance, queue_mode=replace)`|传可见目标 planet_id，另查侦察效果。|
+|[assist_detection](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L22)†|`set_domain_control(action=assist_detection, queue_mode=append)`<br>`set_domain_control(action=assist_detection, queue_mode=replace)`|传本国目标 target_fleet_id。星基目标取 station_fleet_id。|
+|[lock_bypass](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/navigation_actions_t378_targets.py#L26)†|`set_domain_control(action=lock_bypass, queue_mode=append)`<br>`set_domain_control(action=lock_bypass, queue_mode=replace)`|传可见旁路 bypass_id，另查实际通行状态。|
+|[terraform_fleet](https://github.com/V2t-Nostalgia/OGAS/blob/f26e319453d10a42984ea1e85dbefbd1aba68e4b/src/iag/stellaris/execution/product_actions.py#L1300)†|`set_domain_control(action=terraform_fleet, queue_mode=append)`<br>`set_domain_control(action=terraform_fleet, queue_mode=replace)`|传 planet_id 和执行舰队，区别于直接对行星发起改造。|

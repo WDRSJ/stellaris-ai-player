@@ -34,17 +34,18 @@ type Path=(string|number)[];
 // element is the starting index of a slice of a long array. Numeric path
 // components are array positions; a numeric string is still an object key.
 // A complete structuredContent object is always present for MCP clients.
-export function decisionRecords(value:unknown,width=384){
+export function decisionRecords(value:unknown,width=384,root:Path=[]){
   const lines:string[]=[];
   const put=(path:Path,v:unknown,start?:number)=>{
     lines.push(JSON.stringify(start==null?[path,v]:[path,v,start]));
   };
-  const visit=(path:Path,v:unknown)=>{
-    if(!v||typeof v!=="object"||!Object.keys(v).length||JSON.stringify(v).length+JSON.stringify(path).length<width){
+  const visit=(path:Path,v:unknown,length?:number)=>{
+    const pathSize=JSON.stringify(path).length;
+    if(!v||typeof v!=="object"||!Object.keys(v).length||(length??JSON.stringify(v).length)+pathSize<width){
       put(path,v);return;
     }
     const array=Array.isArray(v);
-    const budget=Math.max(64,width-JSON.stringify(path).length-(array?16:6));
+    const budget=Math.max(64,width-pathSize-(array?16:6));
     let used=0;
     const chunk:[number|string,unknown][]=[];
     const flush=()=>{
@@ -55,14 +56,17 @@ export function decisionRecords(value:unknown,width=384){
     };
     for(const [field,child] of Object.entries(v)){
       const key=array?Number(field):field;
-      const len=JSON.stringify(child).length+(array?1:JSON.stringify(field).length+2);
+      const raw=JSON.stringify(child);
+      if(raw===undefined&&!array)continue;
+      const length=raw?.length??4;
+      const len=length+(array?1:JSON.stringify(field).length+2);
       if(used+len>budget)flush();
-      if(len>budget&&child&&typeof child==="object")visit([...path,key],child);
+      if(len>budget&&child&&typeof child==="object")visit([...path,key],child,length);
       else {chunk.push([key,child]);used+=len;}
     }
     flush();
   };
-  visit([],value);
+  visit(root,value);
   return lines.join("\n");
 }
 // At the public MCP boundary a view must never change an order's schema,

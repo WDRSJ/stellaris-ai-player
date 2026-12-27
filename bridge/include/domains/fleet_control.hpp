@@ -85,6 +85,7 @@ private:
         std::string identity_evidence, mega;
         special_receipt::Watch special_receipt;
         fleet_move::Watch move_watch;
+        fleet_move::Point point;
         Id toward{UINT32_MAX}, entity{UINT32_MAX};
         const char* Action() const { return !mega.empty() ? "build_special_expansion" : colonize ? "colonize" : build_outpost ? "build_outpost" : survey ? "survey" : "move"; }
         Id surveyed_planets{}, total_planets{}, surveyed_holders{}, total_holders{};

@@ -92,6 +92,10 @@ struct ClockFrame {
         return result;
     }
 };
+// Fastest can simulate several days between two safe frame callbacks.
+// Use normal speed only for the final stretch of a bounded SP run.
+constexpr Day NormalSpeed=3, InitialApproachDays=10;
+bool CanSetSpeed(Address image){return Pointer(image+fn::CInGameIdler_SetGameSpeed)==0x83485708245C8948ULL;}
 bool CanPause(Address image){return Pointer(image+fn::CInGameIdler_SetPaused)==0x83485710245C8948ULL;}
 }
 
@@ -148,9 +152,12 @@ Json Advance::Begin(Address image,const Json& params,std::uint64_t epoch,const s
             {"target_reached",hasTarget?Json(first>=target):Json(nullptr)},{"completion_basis","no_advance_needed"}});
         return receipt;
     }
-    speed=params.value("game_speed",current.speed);
-    if(current.locked||!CanPause(image)||(speed!=current.speed&&
-       Pointer(image+fn::CInGameIdler_SetGameSpeed)!=0x83485708245C8948ULL))
+    requestedSpeed=params.value("game_speed",current.speed);
+    approachDays=InitialApproachDays;
+    speed=hasTarget&&requestedSpeed>NormalSpeed&&target-first<=approachDays?NormalSpeed:requestedSpeed;
+    receipt["requested_speed"]=requestedSpeed;
+    if(speed!=requestedSpeed)receipt["approach_speed"]=speed;
+    if(current.locked||!CanPause(image)||((speed!=current.speed||speed!=requestedSpeed)&&!CanSetSpeed(image)))
         return Error("unavailable_action",current.locked?"native_pause_lock":"host_clock_profile_unavailable");
     state=current.state;idler=current.idler;generation=epoch;
     const auto same=[&]{return Live(writer.get())&&LocalFrame(image,idler)&&ActiveIdler(image)==idler&&
@@ -198,11 +205,28 @@ void Advance::Sample(Address image,std::uint64_t epoch,bool pending,bool interru
         End();return;
     }
     const bool windows=observed.Windows(image);
-    const auto cause=interrupt?"interrupted":!Live(client.get())?"host_disconnected":
+    const char* cause=interrupt?"interrupted":!Live(client.get())?"host_disconnected":
         observed.day<last?"date_rewound":pending?"empire_decision":!windows?"windows_unreadable":
         observed.windows?"event":observed.popup?"popup":observed.paused?"paused":
         observed.speed!=speed?"speed_changed":hasTarget&&observed.day>=target?"date":now>=deadline?"time_limit":nullptr;
     const bool changed=observed.day!=last;
+    if(!cause&&hasTarget&&speed>NormalSpeed){
+        approachDays=std::max(approachDays,2*(observed.day-last));
+        if(target-observed.day<=approachDays){
+            ClockFrame check;
+            if(observed.locked||!CanSetSpeed(image)||!WriteSpeed(image,idler,NormalSpeed-1)||
+               !check.ReadFrame(image)||check.idler!=idler||check.state!=state||check.speed!=NormalSpeed||
+               check.day!=observed.day||check.paused||check.popup){
+                cause="approach_speed_unconfirmed";
+                receipt["reason"]=cause;
+            }else{
+                speed=NormalSpeed;
+                receipt["game_speed"]=speed;
+                receipt["approach_speed"]=speed;
+                observed.speed=speed;
+            }
+        }
+    }
     last=observed.day;
     if(!cause){
         if(changed){
@@ -222,7 +246,23 @@ void Advance::Sample(Address image,std::uint64_t epoch,bool pending,bool interru
         receipt["pause_attempted"]=true;
         if(WritePause(image,idler,true)&&after.ReadFrame(image)&&after.state==state&&after.idler==idler&&after.paused){
             observed.paused=true;observed.popup=after.popup;paused=true;
+            observed.speed=after.speed;observed.locked=after.locked;last=observed.day=after.day;
         }
+    }
+    if(hasTarget){
+        receipt["target_exact"]=last==target;
+        receipt["overshoot_days"]=last>target?last-target:0u;
+    }
+    // A manual speed change belongs to the user. Never reapply our setting over it.
+    if(paused&&speed!=requestedSpeed&&observed.speed==speed&&!observed.locked&&
+       std::string_view(cause)!="date_rewound"&&CanSetSpeed(image)){
+        ClockFrame after;
+        const bool restored=WriteSpeed(image,idler,static_cast<int>(requestedSpeed-1))&&
+            after.ReadFrame(image)&&after.state==state&&after.idler==idler&&after.paused&&
+            after.day==last&&after.speed==requestedSpeed;
+        receipt["speed_restored"]=restored;
+        if(restored)observed.speed=after.speed;
+        else receipt["reason"]="restore_speed_unconfirmed";
     }
     receipt.update(observed.Report(image,windows));
     const bool complete=paused&&windows&&std::string_view(cause)!="date_rewound"&&!receipt.contains("reason");

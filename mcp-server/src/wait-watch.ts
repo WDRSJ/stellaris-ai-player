@@ -364,6 +364,6 @@ const pairedFields=new Set([...attentionAttributes,...("operation_id country_id 
   "counter_key mission_key mission_id point_key point_of_interest_id tech_key project_key situation_id resolution_id "+
   "first_contact_id ground_combat_id action_key position_id faction_id network_id spy_operation_id operation_event_id "+
   "megastructure_id agenda_key civic_key relic_key ideology_id species_id pop_group_id event_definition_id "+
-  "message_type subject_kind army_id site_id followup_action_key followup_proposal_id action source_species_id "+
+  "message_type subject_kind army_id site_id astral_rift_id vivarium_critter_id followup_action_key followup_proposal_id action source_species_id "+
   "new_species_id uplifter_country_id cancel_operation_id template_id paid_design_id decision_key construction_key "+
   "deposit_id zone_slot_id zone_id district_id new_building_id").split(" ")]);
