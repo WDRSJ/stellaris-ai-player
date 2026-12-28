@@ -111,12 +111,25 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
       for(const link of [...items(row.template_cancellations),...items(row.queue_cancellations)])
         if(typeof link.cancel_operation_id==="string")read("get_control_state",{operation_id:link.cancel_operation_id});
       if(row.fleet_id!=null)read("get_fleets",{fleet_id:row.fleet_id,composition:true,queued_items:true});
+      // A paged receipt can retain the witnessed quota change while its
+      // recovery candidates are on a later page. Recheck the *written*
+      // design (it can differ from the paid design) against the live fleet.
+      // With no explicit stage the native reader rejects ambiguous rows.
+      let quotaCheck=false;
       for(const option of items(row.template_recovery_candidates)){
         const args=option.arguments;
         if(!record(args)||option.method!=="order_military_action"||args.action!=="template_remove_one"||
            args.fleet_id!==row.fleet_id||args.expected_template_id!==row.template_id||args.design_id==null||
            args.stage_index==null||args.expected_desired!==option.desired_now)continue;
         read("get_military_action",fields(["action","fleet_id","design_id","stage_index","expected_desired","expected_template_id"],args));
+        if(args.design_id===row.quota_change_design_id)quotaCheck=true;
+      }
+      if(row.paid_join_raised_satisfied_quota===true&&row.fleet_id!=null&&row.template_id!=null){
+        read("get_fleets",{fleet_id:row.fleet_id,composition:true});
+        if(!quotaCheck&&row.quota_change_design_id!=null&&typeof row.quota_before_join==="number"&&
+           row.quota_before_join>0&&row.quota_after_join===row.quota_before_join+1)
+          read("get_military_action",{action:"template_remove_one",fleet_id:row.fleet_id,design_id:row.quota_change_design_id,
+            expected_desired:row.quota_after_join,expected_template_id:row.template_id});
       }
     }
     if(row.method==="order_military_action"&&row.action==="template_remove_one")

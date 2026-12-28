@@ -61,6 +61,19 @@ test("war, bombardment and planet weapon menus preserve native selections and qu
   const lookup=menu("get_control_state","operations",{method:"order_military_action",action:"reinforce",
     operation_id:"ordered",fleet_id:7,factory_ship_ids:[0,3,0,null,4294967295]},{}).find(c=>c.params.ship_ids);
   assert.deepEqual(lookup.params.ship_ids,[0,3]);
+  // One paid ship has already joined, but the native merge changed the
+  // quota on a different (upgrade) design. Only offer a fresh read.
+  const drift={method:"order_military_action",action:"reinforce",operation_id:"paid",fleet_id:0,template_id:0,
+    paid_join_raised_satisfied_quota:true,paid_design_id:5,quota_change_design_id:8,quota_before_join:1,quota_after_join:2};
+  const adjust=r=>menu("get_control_state","operations",r,{}).filter(x=>x.params.action==="template_remove_one");
+  const [review]=adjust(drift);
+  assert.ok(review.read_only);
+  assert.equal(review.tool,"get_military_action");
+  assert.deepEqual(review.params,{action:"template_remove_one",fleet_id:0,design_id:8,expected_desired:2,expected_template_id:0});
+  assert.equal(adjust({...drift,paid_join_raised_satisfied_quota:false}).length,0);
+  assert.equal(adjust({...drift,quota_after_join:4}).length,0);
+  assert.equal(adjust({...drift,template_recovery_candidates:[{method:"order_military_action",desired_now:2,
+    arguments:{...review.params,stage_index:0}}]}).length,1);
   const pair={target_country_id:7,casus_belli:"mod_cb",war_goal:"mod_wg"};
   const quote={...pair,invited_attacker_ids:[0,4]};
   const offers=p=>menu("get_war_options","checks",{...quote,native_valid:true,can_submit:true},p);

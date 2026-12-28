@@ -13,6 +13,7 @@
 
 - 受邀参战时查 `get_diplomacy(diplomatic_view="war_invitations")`。按 `proposal_id` 字符串复查。仅对 `can_vote=true` 的原票用 `respond_diplomatic_offer`，带原 `actor_id`、`proposal_id`、`war_invitation=true`、`accept` 及唯一操作号。答复看本国的 `recorded_vote`，参战看 `get_wars`。发起方的预测阵营只含可见国家。
 - 大批补员查原单 `reinforcement_factory_pairs`，每一对为队列项编号和出厂船号。原单分片按 `next_receipt` 续查。重组时按船号查 `get_fleets`，归属未核实不代表已损失。
+- 若 `paid_join_raised_satisfied_quota=true`，比较 `quota_before_join`、`quota_after_join` 及当前编队和队列。菜单可按 `quota_change_design_id` 重新核验减一艘的配额预览，具体调整要另行下单。原生合并可能写入升级设计，不能直接用付款时的设计号扣减。
 - 设计校验失败时先看 `failed_stage_index`、`failed_section_key`、`failed_slot_key` 和对应阶段的 `failed_stage_power_balance`。保留未改动区段、空槽和其他成长阶段，无需拆成多单。
 
 ## 1.9.0 新增入口

@@ -7,8 +7,8 @@
       "Ship design edits can keep existing sections, empty slots and unchanged growth stages. Validation pinpoints the affected stage, section, slot or power deficit."
     ],
     [
-      "补员原单保留大批次的队列项与出厂船号对应关系。舰队改组时可逐船查当前归属，个别舰船暂时不可读时仍返回其他可核实的结果。",
-      "Large reinforcement orders retain queue-to-ship mappings. Check delivered ships after a fleet split or merge even while another ship is temporarily unreadable."
+      "补员原单保留大批次的队列项与出厂船号对应关系。舰队改组时可逐船查当前归属，个别舰船暂时不可读时仍返回其他可核实的结果。归队时若游戏额外增加配额，可从原单预览调回，无自动扣减。",
+      "Large reinforcement orders retain queue-to-ship mappings. Check delivered ships after a fleet split or merge even while another ship is temporarily unreadable. If the game raises a filled quota on arrival, the receipt offers a fresh adjustment preview. Changes require a separate order."
     ],
     [
       "联合宣战可以预览已知参战方。受邀帝国能查看邀请、按原票接受或拒绝，分别查询自己的答复和实际参战情况。",

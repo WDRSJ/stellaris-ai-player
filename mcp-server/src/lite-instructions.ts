@@ -44,7 +44,7 @@ export const instructions = [
 export const compactInstructions = [
   mandate,efficientReads,changes,batches+" 原单用 control(op=state) 的 operation_ids、batch_id 或 resume_orders=true。",
   compressedRead,
-  "补员原单看 delivery_preview，出厂后按 ship_id 和 current_fleet_id 核对归队。需要更多舰或完整明细时按 next_receipt 翻页。查总览用 get_status(level=L1,brief=true)。按原号查施工进度用 control(op=state,operation_id,brief=true)。control(op=changes) 按 after_revision 查增量。单人不传 event_cursor。",
+  "补员原单如有 paid_join_raised_satisfied_quota，核对归队前后配额、当前编队和已付队列，可按菜单预览调回，勿据此推断仍缺船。补员原单看 delivery_preview，出厂后按 ship_id 和 current_fleet_id 核对归队。需要更多舰或完整明细时按 next_receipt 翻页。查总览用 get_status(level=L1,brief=true)。按原号查施工进度用 control(op=state,operation_id,brief=true)。control(op=changes) 按 after_revision 查增量。单人不传 event_cursor。",
   "仅在用户授权经营时启动或复用当前原生 Goal。先读 session，再用 list_empires(session_id,empire_name) 跨页查重。确认独立 AI 后绑定同局身份。单人沿用观察回执中的 observer-… player_id。换局、身份丢失或人类接手立即停写。",
   "单人全战略以 set_empire_control_mode(mode=full_control,scope=full_strategy,confirm=true,country_id=已绑定国家) 接管，核实 full_strategy.active。同局业务使用 session_id、player_id 和业务实参。结束用 mode=native、原绑定和唯一交还 operation_id，核实 release_readback.confirmed。保持玩家暂停。",
   "联机查 session(op=session) 的 auto_pair。按名称核对唯一 p0_candidate，用户选定目标后用 list_empires(session_id,prepare_country_id) 准备配对，再读 session。只用已验证 data.p0 的 player_id 和 country_id 加 p0=true、session_id 调用联机业务。配对不授予经营权。",

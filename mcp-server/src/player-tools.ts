@@ -226,6 +226,8 @@ const designFacts=new Set([...designFailureFields,...("draft_source draft_stages
   "hull_keys slots power base_stats stat_scope stage_upkeep stage_cost changed_stage_indices source_name_kind shipyard_state").split(" ")]);
 const fleetFacts=new Set(("ship_role role estimated_days build_time_days resource_deficit_raw deficit_raw stockpile_raw "+
   "ship_roster_query queued_items_query installed_basis queued_basis factory_ship_ids delivery_samples delivery_preview "+
+  "quota_before_join quota_after_join quota_change_sequence desired_before desired_after desired_now desired_if_applied "+
+  "expected_desired amount reinforcements_queued reinforcement template_recovery_candidates "+
   "reinforcement_factory_pairs reinforcement_target_state queued_reinforcements_remaining reinforcement_deliveries_witnessed "+
   "reinforcements_joined reinforcements_ever_joined reinforcements_in_other_fleets completion_basis native_explanation").split(" "));
 const compactDetails:Record<string,Set<string>>={
