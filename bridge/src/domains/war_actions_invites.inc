@@ -104,10 +104,12 @@ struct Requested {
         }
         return true;
     }
-    bool Check(const Frame& f,Address goal,Json* evidence=nullptr) const {
+    bool Check(const Frame& f,Address goal,Json* evidence=nullptr,Json* preview=nullptr,
+               const std::set<Id>* known=nullptr) const {
         if(ids.empty())return true;
         Roster automatic,selected;
         if(!automatic.Open(f,goal))return false;
+        if(preview&&known)m56::joint::projection(*preview,*known,automatic.attackers,automatic.defenders,false);
         for(Id id:ids){
             if(!diplomacy::Known(f.base,f.country,id))return false;
             const auto other=diplomacy::relations::Country(f.base,id);
@@ -123,7 +125,9 @@ struct Requested {
                 return false;
             }
         }
-        return selected.Open(f,goal,ids)&&std::ranges::all_of(ids,[&](Id id){
+        if(!selected.Open(f,goal,ids))return false;
+        if(preview&&known)m56::joint::projection(*preview,*known,selected.attackers,selected.defenders,true);
+        return std::ranges::all_of(ids,[&](Id id){
             return selected.attackers.contains(id)&&!selected.defenders.contains(id);
         });
     }

@@ -6,6 +6,7 @@ import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
 import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js";
 import {registerTools} from "../dist/tools.js";
 import {LiteRuntime} from "../dist/lite.js";
+import {attentionTargets} from "../dist/attention-links.js";
 import {playerMenu} from "../dist/player-menu.js";
 import {draftError} from "../dist/p0-business.js";
 import {businessGrantIssue} from "../dist/p0.js";
@@ -46,6 +47,20 @@ test("war, bombardment and planet weapon menus preserve native selections and qu
   }finally{lite.close();await Promise.all([server.close(),client.close()]);}
   const menu=(method,list,row,params,policy)=>playerMenu(method,list,row,params,tool=>({tool}),
     name=>schemas.get(name),!!policy,false,policy);
+  const ballot={war_invitation:true,actor_id:0,proposal_id:"18014398509481984",can_vote:true,recorded_vote:null};
+  const links=attentionTargets({...ballot,source:"war_invitations",type:"war_invitation"});
+  assert.deepEqual(links.filter(t=>t.method.startsWith("get_diploma")),
+    [{method:"get_diplomacy",params:{diplomatic_view:"war_invitations",proposal_id:ballot.proposal_id}}]);
+  const vote=(row,variants)=>menu("get_diplomacy","rows",row,{diplomatic_view:"war_invitations"},
+    {scope:"full_strategy",granted_methods:["respond_diplomatic_offer","war_invitation"],actions:{respond_diplomatic_offer:{supported_variants:variants}}})
+    .filter(c=>c.tool==="respond_diplomatic_offer");
+  assert.deepEqual(vote(ballot,["war_invitation"]).map(c=>c.params.accept),[true,false]);
+  assert.equal(vote({...ballot,recorded_vote:false,can_vote:false},["war_invitation"]).length,0);
+  assert.equal(vote(ballot,["diplomatic_reply","federation_vote"]).length,0);
+  assert.ok(draftError("respond_diplomatic_offer",{war_invitation:true,federation_vote:true}));
+  const lookup=menu("get_control_state","operations",{method:"order_military_action",action:"reinforce",
+    operation_id:"ordered",fleet_id:7,factory_ship_ids:[0,3,0,null,4294967295]},{}).find(c=>c.params.ship_ids);
+  assert.deepEqual(lookup.params.ship_ids,[0,3]);
   const pair={target_country_id:7,casus_belli:"mod_cb",war_goal:"mod_wg"};
   const quote={...pair,invited_attacker_ids:[0,4]};
   const offers=p=>menu("get_war_options","checks",{...quote,native_valid:true,can_submit:true},p);

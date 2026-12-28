@@ -1211,7 +1211,7 @@ bool snapshot(Record& r,Before& b){
     return true;
 }
 bool federationBallot(const Record& r){
-    return r.kind==FederationVote||(r.kind==Proposal&&(r.args.contains("law_key")||
+    return (r.kind==FederationVote&&!r.args.contains("war_invitation"))||(r.kind==Proposal&&(r.args.contains("law_key")||
         r.args.value("action","")=="action_vote_for_federation_type"));
 }
 J later(Record& r){
@@ -2445,6 +2445,7 @@ unsigned install(Ptr image,bool asHost){
     publish("propose_diplomatic_action","federation_type",proposal&&diplomatic_action::VariantProfile(image,"action_vote_for_federation_type"));
     publish("propose_diplomatic_action","federation_law",proposal&&diplomatic_action::VariantProfile(image,"action_vote_for_federation_law"));
     publish("respond_diplomatic_offer","diplomatic_reply",diplomacy&&mine(Reply)&&diplomatic_inbox::Available(image));
+    publish("respond_diplomatic_offer","war_invitation",mine(FederationVote)&&diplomatic_action::VoteProfile(image)&&war_actions::Available(image));
     publish("respond_diplomatic_offer","federation_vote",mine(FederationVote)&&diplomatic_action::VoteProfile(image));
     if(mine(Proposal)&&war_actions::Available(image))enabled|=adapter("declare_war");
     if(diplomacy&&mine(Proposal)&&war_actions::PeaceAvailable(image))enabled|=adapter("offer_peace");
@@ -2683,8 +2684,8 @@ const char* prepare(Ptr image,Id c,Id source,const std::string& id,const std::st
             (action=="action_offer_trade_deal"||action=="action_cancel_trade_deal"||action=="action_vote_for_federation_law"||
              action=="action_invite_to_federation"||action=="action_vote_for_federation_type")?diplomatic_action::PrepareDraft(base,c,target,p,command):
             !p.contains("trade")&&!p.contains("deal_id")&&!p.contains("law_key")&&!p.contains("agreement")&&!p.contains("federation")&&diplomatic_action::PreparePaired(base,c,target,action,num(p,"envoy_id"),command);
-    else if(method=="respond_diplomatic_offer"&&p.contains("federation_vote"))
-        ok=yes(p,"federation_vote")&&diplomatic_action::PrepareVote(base,c,p,command);
+    else if(method=="respond_diplomatic_offer"&&(p.contains("war_invitation")||p.contains("federation_vote")))
+        ok=(yes(p,"war_invitation")||yes(p,"federation_vote"))&&diplomatic_action::PrepareVote(base,c,p,command);
     else if(method=="respond_diplomatic_offer")
         ok=p.contains("accept")&&p.at("accept").is_boolean()&&
            diplomatic_inbox::PreparePaired(base,c,num(p,"actor_id"),p.value("proposal_id",""),yes(p,"accept"),command);

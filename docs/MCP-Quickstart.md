@@ -1,4 +1,4 @@
-# Stellaris AI Player 1.9.0 · MCP 快速接入
+# Stellaris AI Player 1.9.1 · MCP 快速接入
 
 适用于 Windows x64 和 Stellaris 4.6.2。单人由自己连接模型。本版保留并开放私人联机功能。房主与同伴应使用同一构建，只有房主需要连接模型。本版未进行真实双机实测。
 
@@ -39,7 +39,7 @@
 
 > 只用 stellaris-ai-player 的 MCP 查本局构建号、日期、模式、当前授权和可选独立 AI 帝国的名称与编号。联机时也查双方配对。只读，不接管。
 
-核对日期、模式和帝国名单。1.9.0 的构建号是 `M5.6-p0-20261227.3`。只见工具名时，重连这一项 MCP 再查。DSH 用户可双击 `Host-Status.cmd` 检查 `game_pipe_open` 和 `game_process_confirmed`。仍需收到本局回复才能确认连接。
+核对日期、模式和帝国名单。1.9.1 的构建号是 `M5.6-p0-20261228.1`。只见工具名时，重连这一项 MCP 再查。DSH 用户可双击 `Host-Status.cmd` 检查 `game_pipe_open` 和 `game_process_confirmed`。仍需收到本局回复才能确认连接。
 
 **再授权。** 将“帝国全名”换成名单中的唯一目标，重名时先核对首都等信息。下面授予全部可用经营权，含外交和战争。需要限权时请在授权前明确范围。使用其他客户端时，把 `/goal` 后的内容交给它的持续任务功能。
 
@@ -60,6 +60,8 @@ DSH 负责决策和按现有设置保存记忆。插件提供实时信息、执�
 模型可用 `execute_batch` 合并读取。先用 `view=decision` 取摘要，遇到客户端截断时用 `view=records` 按页读取。保留返回的游标和原单号。看到 `mixed_dates` 时，提交前只刷新受影响的目标及费用。没有变化时用 `wait_for_update`。压缩后先核对世界、授权与原单，避免重发。插件不会直接改变 Token Saver 设置或替你调用模型。
 
 在已绑定的帝国内，向 `ai_player_get_status` 的 `inspect` 传入 `[{"method":"get_research","params":{"area":"physics"},"menu":"compact","content":{"limit":3}}]`，一次取到精简选项和匹配到的游戏定义。模组说明只作参考，实际可用性和费用以当前游戏为准。看到 `next_inspect` 就用它续读。
+
+收到联合宣战邀请时，让模型查看 `get_diplomacy` 的 `war_invitations`，按同一票号选择接受或拒绝。自己的答复、预估阵营和实际参战国可分别查询。
 
 查补员或改组时，将原单中的 `factory_ship_ids` 或已记录的船号作为 `get_fleets` 的 `ship_ids`。用 `membership_verified` 核对当前归属。暂时查不到的船可能已转移，先查原单和实际编队。联合宣战按原单看投票，用 `get_wars` 看当前已知参战国。没看到对方参战不能推断对方拒绝。巨像派遣要另查目标变化。
 

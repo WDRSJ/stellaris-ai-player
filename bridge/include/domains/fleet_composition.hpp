@@ -7,6 +7,7 @@
 #include "sdk/semantics.hpp"
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -40,6 +41,34 @@ struct Frame {
 };
 inline bool same(Ptr at,Id id){Id v{};return Read(at,v)&&v==id;}
 inline J ref(Id v){return v==InvalidId?J(nullptr):J(v);}
+
+// A current roster can show where delivered ships are now. It cannot
+// establish a historical merge or turn a different fleet into the target.
+struct DeliveryRoster {
+    Ptr fleet{};
+    std::set<Id> members;
+    Id original{};
+};
+inline std::optional<DeliveryRoster> DeliveryMembers(Ptr b,Id country,Id fleet,const std::map<Id,Id>& before){
+    const auto f=Resolve(b,db::CFleet,rt::CFleet_id,fleet);
+    const auto field=f+ent::CFleet::ships;
+    Ptr data{};Id count{};
+    if(!f||!authority::OwnFleet(b,country,fleet)||!Read(field,data)||!Read(field+12,count)||count>65536||(count&&!data))return {};
+    DeliveryRoster result;
+    result.fleet=f;
+    for(Id i=0;i<count;++i){
+        Id id{},parent{};
+        if(!Read(data+4*i,id)||id==InvalidId||!result.members.insert(id).second)return {};
+        if(!before.contains(id))continue;
+        const auto ship=Resolve(b,db::CShip,rt::CShip_id,id);
+        // Old members can be between fleets. Their count may be unknown
+        // even though a newly delivered hull is verifiably on this roster.
+        if(!ship||!Read(ship+ent::CShip::fleet,parent)||parent!=fleet)result.original=InvalidId;
+        else if(result.original!=InvalidId)++result.original;
+    }
+    if(!same(field+12,count)||Pointer(field)!=data||Resolve(b,db::CFleet,rt::CFleet_id,fleet)!=f||!authority::OwnFleet(b,country,fleet))return {};
+    return result;
+}
 
 // The template manager stores paid item refs on each design+stage entry.
 // The same design can occur at more than one growth stage. Do not count a

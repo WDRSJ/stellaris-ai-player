@@ -5,8 +5,10 @@
 #define M56_PRODUCTION
 #endif
 #include "core/operations.hpp"
+#include "core/operation_pages.hpp"
 #include "core/p0_business.hpp"
 #include "domains/force_orders.hpp"
+#include "domains/fleet_locations.hpp"
 #include "domains/joint_vote.hpp"
 #include <cassert>
 #include <cstdlib>
@@ -135,6 +137,33 @@ void jointVote(){
     const auto host=run(33,false),peer=run(33,false),expired=run(34,true);
     assert(host==peer&&joint::sameVote(host,peer)&&!joint::sameVote(host,expired));
 }
+void paidHulls(){
+    namespace delivery=ai_player::design_delivery;
+    delivery::Batch batch;
+    delivery::Ids ids;
+    for(Id i=0;i<132;++i){
+        ai_player::design_pair::Link link{i,0,10,UINT32_MAX,0};
+        auto item=std::make_unique<delivery::Item>(link,delivery::PriorRows{});
+        if(i!=1){
+            item->hull=132u-i;
+            ids.insert(132u-i);
+        }
+        batch.items.push_back(std::move(item));
+    }
+    J receipt=J::object();
+    delivery::FactoryReferences(batch,ids,receipt);
+    assert(receipt["factory_ship_ids_truncated"]==true&&receipt["factory_ship_ids"].size()==128);
+    const auto kept=fields(receipt);
+    const auto& pairs=kept.at("reinforcement_factory_pairs");
+    assert(pairs.size()==131&&pairs.front()==J::array({0u,132u})&&
+           pairs.at(1)==J::array({2u,130u})&&pairs.back()==J::array({131u,1u}));
+    auto tail=kept;
+    tail["method"]="order_military_action";
+    assert(ai_player::m56::operation_pages::page(tail,{{"detail_receipt_offset",260}}));
+    const auto& last=tail.at("detail_receipt").at("rows");
+    assert(last.size()==2&&last.at(0).at("path")==J::array({"reinforcement_factory_pairs",130u,0u})&&
+           last.at(0).at("value")==131u&&last.at(1).at("value")==1u);
+}
 void homeBase(){
     namespace home=ai_player::home_base;
     namespace forces=ai_player::force_orders;
@@ -157,6 +186,24 @@ void homeBase(){
     entry.put(8,model);entry.put(0x70,UINT32_MAX);entry.put(0x28,row.address());entry.put(0x34,1u);
     row.put(0x550,32u);row.put(0x558,3u);
     station.put(8,port);station.put(0x890,station.address());ship.put(sdk::ent::CShip::fleet,1u);
+    // Another member is currently moving between rosters. Its unresolved
+    // backlink must not hide a different ship with verified membership.
+    {
+        const auto at=sdk::ent::CFleet::ships;
+        parent.put(at+12,2u);parent.put(0x404,1u);
+        auto locate=[&]{return ai_player::fleet_composition::Locations(b,0,J::array({0u,1u}),0,2);};
+        const auto observed=ai_player::fleet_composition::DeliveryMembers(b,0,1,{{1u,10u}});
+        assert(observed&&observed->members.contains(0u)&&observed->original==UINT32_MAX);
+        const auto page=locate();
+        assert(page.at("page_unverified_count")==1u&&yes(page.at("rows").at(0),"membership_verified")&&
+            page.at("rows").at(0).at("fleet_id")==1u&&!page.at("rows").at(1).contains("fleet_id"));
+        parent.put(0x400,2u);
+        assert(locate().at("page_unverified_count")==2u);
+        parent.put(0x400,0u);parent.put(at+12,1u);
+        parent.put(0x448,2u);
+        assert(locate().at("page_unverified_count")==2u);
+        parent.put(0x448,0u);
+    }
     // One reinforcement reserved 75 alloys with no refund in progress.
     Data items(0x48),item(0x80),payload(0x580),resources(0x90),alloys(0x50),reserved(0x30),back(0x30);
     link(sdk::db::CConstructionQueueItem,items,item);
@@ -297,9 +344,20 @@ static void delayedDeclaration(){
            !closed.contains("invitation_pending_ids")&&!yes(closed,"war_started")&&
            closed.at("invitation_rejected_ids")==J::array({8u})&&closed.at("invitation_unanswered_ids")==J::array({9u}));
 }
+static void draftFailureEvidence(){
+    // A projected original order must still identify the first missing mount.
+    // Index zero is a valid stage, section and slot, not an absent reference.
+    const J missing={{"failed_stage_index",0},{"failed_section_index",0},{"failed_section_key","mod_section"},
+        {"failed_slot_index",0},{"failed_slot_key","W1"},{"missing_slot_count",2}};
+    assert(fields(missing)==missing);
+    const auto power=fields({{"failed_stage_index",2},{"failed_stage_power_balance",-7.5},{"power_shortfall",7.5}});
+    assert(power.at("failed_stage_index")==2&&power.at("failed_stage_power_balance")==-7.5&&power.at("power_shortfall")==7.5);
+}
 int main(){
+    draftFailureEvidence();
     delayedDeclaration();
     jointVote();
+    paidHulls();
     homeBase();
     std::cout<<"PASS home base, native payload, manual flag, reservations and dual receipt checks\n";
     hotJoinConstruction();

@@ -1,86 +1,26 @@
 {
-  "base": "1.6.1",
-  "target": "1.9.0",
+  "base": "1.9.0",
+  "target": "1.9.1",
   "changes": [
     [
-      "新增联合宣战邀请、舰队轰炸姿态与巨像武器目标查询。由游戏检查具体目标和条件。",
-      "Adds joint war invitations, bombardment stances and target selection for equipped planet killers. The game checks each target and its conditions."
+      "舰船设计允许保留原区段、空槽和未变化的成长阶段。校验失败时定位到相应阶段、区段、槽位或供能问题。",
+      "Ship design edits can keep existing sections, empty slots and unchanged growth stages. Validation pinpoints the affected stage, section, slot or power deficit."
     ],
     [
-      "联合宣战分别报告投票、开战和可见参战名单。部分受邀国未参战时仍可看到已经爆发的战争。修正代理战争目标误列和本地化名称缺失。",
-      "Joint declarations report votes, war onset and visible participants separately. A missing invitee no longer hides an active war. Fixes proxy-only goals in ordinary declarations and missing localized war labels."
+      "补员原单保留大批次的队列项与出厂船号对应关系。舰队改组时可逐船查当前归属，个别舰船暂时不可读时仍返回其他可核实的结果。",
+      "Large reinforcement orders retain queue-to-ship mappings. Check delivered ships after a fleet split or merge even while another ship is temporarily unreadable."
     ],
     [
-      "有多个追问但只有一个收尾选项的事件可继续对话。精简菜单保留追问、原生提示及战争双方信息。联机中直接由游戏结算且没有同步待办的事件仍由游戏处理。",
-      "Events with questions and a single closing option can stay open for follow-ups. Compact menus retain choice type, native hints and both sides of a war. In multiplayer the game still handles events that resolve without a synchronized prompt."
+      "联合宣战可以预览已知参战方。受邀帝国能查看邀请、按原票接受或拒绝，分别查询自己的答复和实际参战情况。",
+      "Preview known participants in a joint declaration. Invited empires can inspect and answer the original ballot, then check their own vote and actual war participation separately."
     ],
     [
-      "扩展星界裂隙、宇宙风暴、引力陷阱、活体陈列馆、天幕召唤与危机进度。哪些操作实际可用取决于 DLC、帝国与当前局势。",
-      "Expands astral rifts, cosmic storms, gravity snares, vivarium management, Shroud callings and crisis progress. Available actions depend on DLC, empire and current game state."
+      "精简查询保留更多外交条款、和谈效果、船体与组件信息，并可从原单直接查询舰船归属。",
+      "Compact queries retain deal terms, peace effects, hull and component details. Order menus link directly to current ship membership."
     ],
     [
-      "可以按舰船编号查询当前归属。舰队重组分开报告原船、新增船和未定位的船。按需把精简操作菜单与当前游戏和模组定义一起读取。",
-      "Look up ships by ID. Regrouping distinguishes original, additional and unlocated ships. Request compact menus with matching game and mod definitions in one read."
-    ],
-    [
-      "增加星区调整、内政与派系、舰队模板、坐标移动、自动化偏好、观测站任务及档案馆操作。候选受帝国、原生条件和 DLC 影响。物种命名通过有权限的模板操作处理。",
-      "Adds sector changes, domestic and faction actions, fleet templates, point movement, automation preferences, observation missions and archive actions. Availability depends on the empire, native rules and DLC. Name species through eligible template operations."
-    ],
-    [
-      "精简舰队列表，保留原单、新建模板编号和任务取消证据。单人限日走时在接近目标时暂时降速，回报实际日期与超出天数。联机修复延迟回执、断线后订单核对与交还。",
-      "Reduces fleet summary work and retains original order IDs, new template IDs and cancellation evidence. Bounded single-player runs slow on approach and report actual dates and overshoot. Fixes delayed multiplayer receipts, reconciliation and handback."
-    ],
-    [
-      "可在一次查询中组合多个领域，按需返回决策摘要、指定字段或相对上次读取的变化。保留原有完整读取。",
-      "Combine reads across domains and request decision summaries, groups of fields or changes since a previous read. Full reads remain available."
-    ],
-    [
-      "等待支持筛选事件、对象、游戏日期和可观测的资源阈值。可在唤醒时附带关联详情。修复会话 ID 截短后误清有效绑定的问题。",
-      "Wait for selected events, objects, game dates or resource thresholds and request related details on wake. A shortened session ID no longer clears a valid binding."
-    ],
-    [
-      "批量提交逐笔执行，可按原单号续查。前置订单只入队、结果未知或来自旧配对时，不会据此执行依赖项。",
-      "Submit orders in sequence and resume by original order ID. A queued, unresolved or previous-pair order cannot satisfy a new dependency."
-    ],
-    [
-      "可按需读取已知对象的原版、DLC 和 MOD 定义与本地化。实际费用和可用条件仍由游戏判定。",
-      "Look up base game, DLC and mod definitions and localized text for visible objects. The game determines current costs and availability."
-    ],
-    [
-      "为压缩长行的客户端提供可选的分行记录格式，保留结构化结果。Token Saver 不是必需组件。",
-      "Clients that compress long lines can request line-based records with structured results preserved. Token Saver is optional."
-    ],
-    [
-      "批量续页可直接传回游标，历史视图可按序号补取。支持按当前授权帝国的战争状态和资源变化提醒。",
-      "Continue batches by cursor and refresh individual items by index. Request alerts on resource changes or the authorized empire’s war status."
-    ],
-    [
-      "修正建筑槽位与实际区域的对应关系，补充传统的原生效果和 MOD 费用说明。",
-      "Resolve building slots against the current zone. Read native tradition effects and cost factors from mod definitions."
-    ],
-    [
-      "单人可只读检查完整接管条件。改进混合控制、月度交易和外交参数校验。",
-      "Check single-player takeover readiness without taking control. Improved hybrid control, monthly trade and diplomacy validation."
-    ],
-    [
-      "Setup 使用启动器自定义插件路径时不再要求默认文档目录可用。",
-      "Setup now honors a custom launcher plugin directory when the default Documents folder is unavailable."
-    ],
-    [
-      "在游戏自己的 DX11 呈现入口分派帧任务，修复主菜单仍在绘制而 MCP 请求不再处理的问题。开局按就绪画面和实际会话确认。",
-      "Dispatch on the game's DX11 presentation path when verified. Fix a responsive menu with stalled MCP requests and verify the playable session before reporting a new game."
-    ],
-    [
-      "修正前哨报价、科研船队列及操作发现。可设置舰队母港、星系禁行和分学科自动科研，查看本国展品位置。",
-      "Correct outpost quotes, science ship queues and action discovery. Set fleet home bases, restrict travel through systems, toggle automatic research by area and locate owned exhibits."
-    ],
-    [
-      "修复联机权限交集、旧订单隔离、补员计数和交还。没有模型时可用 Host-Control.cmd 核查并交还。",
-      "Fix multiplayer grant intersection, stale order isolation, reinforcement accounting and handback. Use Host-Control.cmd to check and release control without a model."
-    ],
-    [
-      "私人联机双方使用同一构建，只有房主需连接模型。长期记忆由客户端管理。本版未运行真实 DSH 持续经营和双机 Steam 实测。不能保证所有 DLC、MOD 事件均可操作或联机无失步。",
-      "Private multiplayer remains enabled. Only the host needs a model. Match builds on both PCs. The client manages memory. This build has no live DSH campaign or two-PC Steam test. Coverage of DLC and mod events varies. Multiplayer desyncs remain possible."
+      "私人联机双方需更新到同一构建。本版未经真实 DSH 长局或 Steam 双机实测。建议先用存档副本。",
+      "Both players need the same build. This patch has not been verified in a long-running DSH session or on two PCs over Steam. Start with a save copy."
     ]
   ]
 }

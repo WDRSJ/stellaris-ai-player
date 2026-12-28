@@ -327,24 +327,40 @@ Ptr Section(Ptr b,Ptr section,Ptr hull,const std::string& key) {
     return fits&&design_blank::FitsMount(section,selected)?selected:0;
 }
 template<class Api>
-const char* ChangeSections(Ptr b,Ptr actor,Layout& plan,const Recipe& r,Api& api) {
+const char* ChangeSections(Ptr b,Ptr actor,Layout& plan,const Recipe& r,Api& api,Json& out,size_t& changes) {
     for (const auto& [index,key]:r.sections) {
-        if (index>=plan.sections.size()) return "invalid_section_index";
+        auto failure=[&](const char* why){
+            out.update({{"failed_section_index",index},{"failed_section_key",key}});
+            return why;
+        };
+        if (index>=plan.sections.size()) return failure("invalid_section_index");
         const auto sec=plan.sections[index];
         const auto tmpl=Section(b,sec,plan.hull,key);
         Array slots,parts;
-        if (!tmpl || tmpl==plan.templates[index]) return "section_not_allowed";
+        if (!tmpl) return failure("section_not_allowed");
+        // A complete loadout can include the current template. Preserve its
+        // installed components and apply the requested slot edits normally.
+        if (tmpl==plan.templates[index]) continue;
         const std::optional<bool> allowed=api.SectionAllowed(tmpl,actor);
         if (!allowed || !slots.Open(tmpl+rt::CSectionTemplate_slots,512) ||
-            !parts.Open(sec+rt::CShipDesignSection_components,512)) return "section_check_unavailable";
-        if (!*allowed) return "section_not_allowed";
+            !parts.Open(sec+rt::CShipDesignSection_components,512)) return failure("section_check_unavailable");
+        if (!*allowed) return failure("section_not_allowed");
         std::set<std::string> keys;
+        Id missing{};
         for (Id i=0;i<slots.n;++i) {
             const auto name=engine::String(slots.data+i*rt::CComponentSlot_size+rt::CComponentSlot_name);
-            if (name.empty() || !keys.insert(name).second || !r.slots.contains({index,i}))
-                return "complete_section_loadout_required";
+            if (name.empty() || !keys.insert(name).second) return failure("section_slot_identity_unavailable");
+            if (!r.slots.contains({index,i})) {
+                if (!missing) out.update({{"failed_slot_index",i},{"failed_slot_key",name}});
+                ++missing;
+            }
         }
-        if (!api.ResetSection(sec,tmpl,parts.n)) return "section_install_failed";
+        if (missing) {
+            out["missing_slot_count"]=missing;
+            return failure("complete_section_loadout_required");
+        }
+        if (!api.ResetSection(sec,tmpl,parts.n)) return failure("section_install_failed");
+        ++changes;
         plan.templates[index]=tmpl;
         std::erase_if(plan.slots,[index](const auto& row){return row.first.first==index;});
         std::erase_if(plan.installed,[index](const auto& row){return row.first.first==index;});
@@ -541,8 +557,9 @@ Json Run(Ptr b,Id country,const Recipe& r,const Callback& commit,Api& api,bool p
             if(!name.empty())out["failed_slot_key"]=std::move(name);
         }
     };
+    size_t sectionChanges{};
     auto applyStage=[&](Layout& destination,const Recipe& part)->const char*{
-        if (auto reason=ChangeSections(b,actor,destination,part,api))
+        if (auto reason=ChangeSections(b,actor,destination,part,api,out,sectionChanges))
             return reason;
         std::set<Ptr> changed_sets;
         for (auto& key:part.cores) {
@@ -560,10 +577,7 @@ Json Run(Ptr b,Id country,const Recipe& r,const Callback& commit,Api& api,bool p
         std::set<Id> rebuild;
         for(const auto& [pos,key]:part.slots)if(key.empty()){
             if(!destination.slots.contains(pos)){identify(destination,pos,key);return "invalid_slot_index";}
-            if(!part.sections.contains(pos.first)&&!destination.installed.contains(pos)){
-                identify(destination,pos,key);
-                return "slot_already_empty";
-            }
+            // An empty slot in a full draft needs no native removal.
             if(destination.installed.erase(pos))rebuild.insert(pos.first);
         }
         for(auto index:rebuild){
@@ -597,18 +611,15 @@ Json Run(Ptr b,Id country,const Recipe& r,const Callback& commit,Api& api,bool p
     };
     if(auto reason=applyStage(plan,r))return badStage(r.stage_index,reason);
     std::set<Id> edited;
-    size_t sectionChanges=r.sections.size();
     if(!original.Same(plan))edited.insert(r.stage_index);
     for(const auto& part:r.additional){
         auto& sibling=siblings[part.stage_index];
         const auto previous=sibling;
         if(auto reason=applyStage(sibling,part))return badStage(part.stage_index,reason);
-        if(sibling.Same(previous))return badStage(part.stage_index,"unchanged_loadout");
         Layout observed;
         if(!observed.Open(copy,known,part.stage_index)||!observed.Same(sibling)||observed.stage!=sibling.stage)
             return badStage(part.stage_index,"loadout_mismatch");
-        sectionChanges+=part.sections.size();
-        edited.insert(part.stage_index);
+        if(!sibling.Same(previous))edited.insert(part.stage_index);
     }
     if(edited.empty()&&r.replace&&!settingChange){
         return fail("unchanged_loadout","invalid_target");
@@ -677,7 +688,10 @@ Json Run(Ptr b,Id country,const Recipe& r,const Callback& commit,Api& api,bool p
         if(!api.Save(copy,other.stage,actor,ok))return fail("sibling_stage_check_unavailable");
         if(!ok)explain(other.stage);
         const auto balance=api.Power(other.stage);
-        if(balance&&std::isfinite(*balance)&&*balance<0)out["power_shortfall"]=-*balance;
+        if(balance&&std::isfinite(*balance)){
+            if(!ok||*balance<0)out["failed_stage_power_balance"]=*balance;
+            if(*balance<0)out["power_shortfall"]=-*balance;
+        }
         if(!ok)return fail("sibling_stage_invalid");
         if(!balance||!std::isfinite(*balance)||*balance<0)return fail("sibling_power_unverified");
         Json quote=Json::object();api.Quote(quote,country,actor,other.stage);

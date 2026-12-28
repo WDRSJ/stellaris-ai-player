@@ -92,6 +92,12 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
   }
   const fleet_id=row.fleet_id??p.fleet_id, planet_id=row.planet_id??p.planet_id;
   if(method==="get_control_state"&&list==="operations"&&typeof row.operation_id==="string"){
+    // A factory witness identifies a ship, not its current fleet. Refresh
+    // membership from the native roster even after a merge or a split.
+    const ids=row.method==="order_military_action"&&row.action==="reinforce"&&Array.isArray(row.factory_ship_ids)
+      ?row.factory_ship_ids:row.method==="build_military_ship"?[row.ship_id]:[];
+    const ships=Array.from(new Set(ids.filter(id=>Number.isInteger(id)&&id>=0&&id<0xffffffff)));
+    if(ships.length)read("get_fleets",{ship_ids:ships.slice(0,128)});
     if(row.created_template_id!=null&&row.readback_confirmed===true)
       read("get_fleets",{role:"templates",template_id:row.created_template_id});
     if(row.method==="update_ship_design"||row.method==="set_domain_control"&&row.action==="retrofit_fleet_template"){
@@ -1100,7 +1106,7 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
       slotMenu(p.category,row);
     }else fromArgs("starbase_construction",row.arguments,row);
   }
-  if(method==="get_military_ship_build_options"&&list==="options")
+  if(method==="get_military_ship_build_options"&&list==="options"&&row.currently_available!==false&&row.can_build!==false)
     add("build_military_ship",{starbase_id:row.starbase_id??p.starbase_id,design_id:row.design_id,ship_role:p.ship_role},row,["build_token"]);
   if(method==="get_colony_ship_build_options"&&list==="options")
     add("build_colony_ship",{starbase_id:row.starbase_id??p.starbase_id,design_id:row.design_id,species_id:row.species_id??p.species_id},row,["build_token"]);
@@ -1153,7 +1159,16 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
         read(method,{resolutions:true,resolution_view:"favors",resolution_id:row.resolution_id});
     }
   }
+  if((method==="get_wars"||method==="get_diplomatic_offers")&&list==="data")
+    read("get_diplomacy",{diplomatic_view:"war_invitations"});
   if(method==="get_diplomacy"&&list==="rows"){
+    if(p.diplomatic_view==="war_invitations"&&row.war_invitation===true&&
+       row.actor_id!=null&&typeof row.proposal_id==="string"&&(p.proposal_id==null||p.proposal_id===row.proposal_id)){
+      if(p.proposal_id==null)read(method,{diplomatic_view:p.diplomatic_view,proposal_id:row.proposal_id});
+      if(row.can_vote===true)for(const accept of [true,false])
+        add("respond_diplomatic_offer",{actor_id:row.actor_id,proposal_id:row.proposal_id,war_invitation:true,accept},row,
+          paired?["confirm","operation_id"]:["operation_id"]);
+    }
     if(p.diplomatic_view==="federation"||p.diplomatic_view==="federation_associates"){
       read("get_diplomacy",{diplomatic_view:"federation_laws"});
       read("get_diplomacy",{diplomatic_view:"federation_votes"});
@@ -1240,7 +1255,9 @@ export function playerMenu(method:string,list:string,row:Row,p:Row,route:Route,s
     read("get_war_options",{target_country_id:row.country_id,proxy_war:true});
   }
   if(method==="get_diplomatic_offers"&&list==="offers"){
-    read("get_diplomatic_offers",record(row.next_terms_page)?row.next_terms_page:fields(["proposal_id","actor_id"],row));
+    if(record(row.next_terms_page))read("get_diplomatic_offers",row.next_terms_page);
+    else if(p.proposal_id==null)read("get_diplomatic_offers",fields(["proposal_id","actor_id"],row));
+    if(row.war_id!=null)read("get_wars",{war_id:row.war_id});
     if(record(row.counter_offer_arguments)&&row.counter_offer_arguments.target_country_id===row.actor_id&&
        row.counter_offer_arguments.action==="action_offer_trade_deal"&&record(row.counter_offer_arguments.trade))
       read("get_diplomatic_actions",fields(["action","target_country_id","trade"],row.counter_offer_arguments));

@@ -1,6 +1,6 @@
-# Stellaris AI Player 1.9.0 · MCP quick start
+# Stellaris AI Player 1.9.1 · MCP quick start
 
-Windows x64 · Stellaris 4.6.2 · Build `M5.6-p0-20261227.3`
+Windows x64 · Stellaris 4.6.2 · Build `M5.6-p0-20261228.1`
 
 In single-player, connect your own model. Private multiplayer is available. Both players need the same build. Only the host connects a model. This version has not been tested on two physical PCs.
 
@@ -62,6 +62,8 @@ Wait for confirmation that the native AI has control. Both peers must confirm re
 Combine reads with `execute_batch`. Start with `view=decision` and use `view=records` for paged output if a client truncates a reply. Retain cursors and order IDs. On `mixed_dates`, refresh the affected targets and costs before submitting. Use `wait_for_update` for idle periods. After compaction, check the world, grant and original orders before acting. The plugin leaves Token Saver settings and model calls to the client.
 
 With the empire bound, set `inspect` on `ai_player_get_status` to `[{"method":"get_research","params":{"area":"physics"},"menu":"compact","content":{"limit":3}}]`. This joins a compact menu to matching game definitions. Rely on live game rules for eligibility and cost. Follow `next_inspect` for split replies.
+
+For an incoming invitation to join a war, read the `war_invitations` view of `get_diplomacy` and accept or decline the exact ballot. Check your vote, the projected sides and current war participants separately.
 
 For delivery or regrouping, pass `factory_ship_ids` from a receipt or previously observed IDs as `ship_ids` to `get_fleets`. Check `membership_verified`. For a missing ship, check its order and roster before acting. Check the ballot on the original order and use `get_wars` for current visible participants. A missing participant does not prove a refusal. Check target changes after dispatching a planet killer.
 

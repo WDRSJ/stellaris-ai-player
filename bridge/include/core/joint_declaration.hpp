@@ -1,9 +1,26 @@
 #pragma once
 #include <algorithm>
+#include <set>
 #include <nlohmann/json.hpp>
 
 namespace ai_player::m56::joint {
 using Json=nlohmann::json;
+
+// The preview returned by the war UI can also contain unknown third
+// parties. Do not expose those IDs, placeholder rows or hidden counts.
+inline void projection(Json& page,const std::set<std::uint32_t>& known,
+                       const std::set<std::uint32_t>& attackers,const std::set<std::uint32_t>& defenders,
+                       bool withInvitations){
+    const auto visible=[&](const auto& side){
+        Json out=Json::array();
+        for(auto id:side)if(known.contains(id))out.push_back(id);
+        return out;
+    };
+    page[withInvitations?"projected_attackers":"automatic_attackers"]=visible(attackers);
+    page[withInvitations?"projected_defenders":"automatic_defenders"]=visible(defenders);
+    page["participant_scope"]="self_and_established_communications";
+    page["war_projection_only"]=true;
+}
 
 // The visible roster may be smaller than the invitation list. Only
 // the native ballot can tell us how each invited country voted.

@@ -10,15 +10,15 @@ Stellaris AI Player lets an LLM agent take over an independent AI empire through
 
 | 想做什么 · Start here | 入口 · Links |
 |---|---|
-| 安装游玩 · Play | [正式版 1.9.0 · Release](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.9.0) · [中文安装指南](#玩家安装) · [English guide](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.0/Stellaris-AI-Player-v1.9.0-Guide-EN.pdf) |
-| 历史版本 · Earlier releases | [1.6.1](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.6.1) · [1.8.0 Preview 1](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.8.0-preview.1) |
-| 继续开发 · Build or fork | [开发者入口 · Developer overview](docs/DEVELOPER-OVERVIEW.md) · [1.9.0 源码 · Source](https://github.com/WDRSJ/stellaris-ai-player/tree/v1.9.0) · [操作对照 · Action matrix](docs/actions/README.md) |
+| 安装游玩 · Play | [正式版 1.9.1 · Release](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.9.1) · [中文安装指南](#玩家安装) · [English guide](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.1/Stellaris-AI-Player-v1.9.1-Guide-EN.pdf) |
+| 历史版本 · Earlier releases | [1.9.0](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.9.0) · [1.6.1](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.6.1) · [1.8.0 Preview 1](https://github.com/WDRSJ/stellaris-ai-player/releases/tag/v1.8.0-preview.1) |
+| 继续开发 · Build or fork | [开发者入口 · Developer overview](docs/DEVELOPER-OVERVIEW.md) · [1.9.1 源码 · Source](https://github.com/WDRSJ/stellaris-ai-player/tree/v1.9.1) · [操作对照 · Action matrix](docs/actions/README.md) |
 
 **Windows x64 · Stellaris 4.6.2 · Single-player + experimental private multiplayer.** Only the host needs a model. Both players need the same plugin build. Preview 1 has offline dual-instance coverage and has not been tested on two physical PCs.
 
 如果你也想做群星 AI、MCP 工具或多人同步，欢迎直接复用原生接口、订单追踪或配对代码。可以独立发布自己的分支，无需等待我合并。请保留 [MIT 许可](LICENSE)和[第三方署名](THIRD-PARTY-LICENSES/NOTICE.md)。
 
-**For developers** — [Start with the implementation map](docs/DEVELOPER-OVERVIEW.md). See the [1.9.0 verification record](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.0/Stellaris-AI-Player-v1.9.0-Acceptance.json) for the checks performed on this build.
+**For developers** — [Start with the implementation map](docs/DEVELOPER-OVERVIEW.md). See the [1.9.1 verification record](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.1/Stellaris-AI-Player-v1.9.1-Acceptance.json) for the checks performed on this build.
 
 ## 关于开发 · Development credits
 
@@ -44,7 +44,7 @@ DeepSeek models and DeepSeek Harness (DSH) contributed to code changes, progress
 
 本项目将本地 Stellaris 的游戏信息和操作入口提供给 MCP 客户端。模型决定如何经营帝国，游戏引擎负责合法性与执行。宿主会话工具和帝国授权相互独立。每次更换世界都要重新确认控制对象。
 
-**1.9.0 正式版** 适用于 Windows x64、Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）、协议 1。构建号见 [version.json](version.json)。上方鸣谢涉及历次开发和历史实测，本版测试范围见[验收记录](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.0/Stellaris-AI-Player-v1.9.0-Acceptance.json)。请使用[各版本](https://github.com/WDRSJ/stellaris-ai-player/releases)配套的手册。
+**1.9.1 正式版** 适用于 Windows x64、Stellaris 4.6.2（PE 时间戳 `0x6B12A621`）、协议 1。构建号见 [version.json](version.json)。上方鸣谢涉及历次开发和历史实测，本版测试范围见[验收记录](https://github.com/WDRSJ/stellaris-ai-player/releases/download/v1.9.1/Stellaris-AI-Player-v1.9.1-Acceptance.json)。请使用[各版本](https://github.com/WDRSJ/stellaris-ai-player/releases)配套的手册。
 
 ## 玩家安装
 
@@ -71,7 +71,7 @@ DeepSeek models and DeepSeek Harness (DSH) contributed to code changes, progress
 
 [English MCP setup](docs/MCP-Quickstart-EN.md) · [Player guide source](docs/Player-Guide.en.html) · [Build and maintenance](MAINTENANCE.md)
 
-**1.9.0** targets Stellaris 4.6.2 on Windows x64. Private multiplayer remains available. Both players need the same build. Only the host connects a model. This build has not been tested with a live DSH goal or two PCs over Steam. Start with a save copy.
+**1.9.1** targets Stellaris 4.6.2 on Windows x64. Private multiplayer remains available. Both players need the same build. Only the host connects a model. This build has not been tested with a live DSH goal or two PCs over Steam. Start with a save copy.
 
 1. Back up your save and close the game. Run `*-Setup.exe` or import the unzipped Launcher folder containing `stl-plugin.json`. Allow DLLs and enable the plugin in the active community launcher playset.
 2. In single player or on the host, run `Host-DSH.cmd` from the installed directory. Import `logs\DSH-registration` in DSH and enable the service. DSH manages goals and memory. The optional skill does not grant control.

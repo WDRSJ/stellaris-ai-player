@@ -1319,7 +1319,8 @@ private:
             if(k=="offset"||k=="limit")continue;
             if(dipDetails){
                 if(k=="diplomatic_view"||k=="deal_id"||(k=="target_country_id"&&(p.at("diplomatic_view")=="intelligence"||p.at("diplomatic_view")=="pre_ftl"))||
-                       ((k=="proposal_id"||k=="terms_offset")&&p.at("diplomatic_view")=="federation_votes"))continue;
+                       ((k=="proposal_id"||k=="terms_offset")&&p.at("diplomatic_view")=="federation_votes")||
+                       (k=="proposal_id"&&p.at("diplomatic_view")=="war_invitations"))continue;
                 return StateReply(id,"invalid_request");
             }
             if(method=="get_government"&&(p.contains("archive")||p.contains("civic_targets"))){
@@ -2684,7 +2685,7 @@ private:
                 settlement->player=player->player_id;
             }
             std::optional<m56::Treaties::Order> change;
-            const bool ballot=params.contains("law_key")||params.contains("federation_vote")||
+            const bool ballot=params.contains("war_invitation")||params.contains("law_key")||params.contains("federation_vote")||
                 (params.contains("action")&&params.at("action")=="action_vote_for_federation_type");
             const bool directWarOrder=method=="propose_diplomatic_action"&&params.contains("action")&&
                 (params.at("action")=="set_defender_war_goal"||params.at("action")==std::string(war_actions::ProxyAction));
@@ -2709,10 +2710,10 @@ private:
                      {"readback_limit","no_stable_bilateral_baseline"},{"do_not_retry",true}});
             }
             if(ballot&&diplomacy_write&&result.status=="ok"&&m56::yes(result.data,"proposal_exact")){
-                const bool cast=params.contains("federation_vote");
+                const bool cast=params.contains("federation_vote")||params.contains("war_invitation");
                 const bool verified=!cast||m56::yes(result.data,"vote_recorded");
                 result.data.update({{"readback_confirmed",verified},{"completion_confirmed",verified},
-                    {"completion_basis",cast?"own_federation_vote_recorded":"federation_proposal_registered"}});
+                    {"completion_basis",params.contains("war_invitation")?"own_war_invitation_vote_recorded":cast?"own_federation_vote_recorded":"federation_proposal_registered"}});
             }
             if(diplomacy_write&&!ballot&&!directWarOrder)settlements.finish(image,probe,settlement,result.status,result.data,
                 players.Authorizes(writer)&&fleet_native::FrameReady(image));
@@ -3524,7 +3525,8 @@ private:
                 if(k=="offset"||k=="limit")continue;
                 if(dipDetails){
                     if(k=="diplomatic_view"||k=="deal_id"||(k=="target_country_id"&&(params.at("diplomatic_view")=="intelligence"||params.at("diplomatic_view")=="pre_ftl"))||
-                       ((k=="proposal_id"||k=="terms_offset")&&params.at("diplomatic_view")=="federation_votes"))continue;
+                       ((k=="proposal_id"||k=="terms_offset")&&params.at("diplomatic_view")=="federation_votes")||
+                       (k=="proposal_id"&&params.at("diplomatic_view")=="war_invitations"))continue;
                     return StateReply(id,"invalid_request");
                 }
                 if(method=="get_government"&&(params.contains("archive")||params.contains("civic_targets"))){

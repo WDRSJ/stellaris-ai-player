@@ -33,6 +33,16 @@ registerTools(server, {
       } else {
         data = {systems: [{system_id: 0, name: "Baseline"}], offset: 0, next_offset: null, total_count: 1};
       }
+    } else if (method === "get_diplomacy") {
+      assert.equal(args.parameters.diplomatic_view,"war_invitations");
+      data = {section:"war_invitations",rows:[{war_invitation:true,actor_id:0,voter_id:2,recipient_id:9,
+        proposal_id:"18014398509481984",can_vote:true,recorded_vote:null,invited_attacker_ids:[2,8]}]};
+    } else if (method === "get_diplomatic_offers") {
+      data = {offers:[{actor_id:3,proposal_id:"3",can_accept:false,can_reject:true,
+        native_effects:"recipient terms",effects_perspective:"recipient",terms_page:[{amount:0}],next_terms_page:{terms_offset:2}}]};
+    } else if (method === "get_ship_design_options") {
+      data = {options:[{hull_key:"modded",stage_sources:[{base_design_id:0}],designer_selectable:true,
+        country_can_build:false,buildability_scope:"shipyard"}]};
     } else if (method === "get_wars") {
       data = {wars:[{war_id:0, our_side:"attacker", attackers:[0,4], defenders:[7],
         participant_scope:"self_and_established_communications", attacker_war_exhaustion_raw:0,
@@ -81,6 +91,18 @@ await Promise.all([server.connect(back), client.connect(front)]);
 const call = async args => (await client.callTool({name: "ai_player_get_status", arguments: args})).structuredContent;
 const detailQuery = {method: "get_star_systems", params: {system_id: 249, detail: true, science_fleet_id: 0}, menu: true};
 try {
+  const extra = await call({...session,inspect:[
+    {method:"get_diplomacy",params:{diplomatic_view:"war_invitations"},menu:"compact"},
+    {method:"get_diplomatic_offers",menu:"compact"},
+    {method:"get_ship_design_options",params:{category:"hulls"},menu:"compact"}]});
+  const [votes,offers,designs]=extra.data.replies;
+  assert.equal(votes.rows[0].recorded_vote,null);
+  assert.deepEqual(votes.rows[0].menu.filter(c=>c.params.war_invitation).map(c=>c.params.accept),[true,false]);
+  assert.equal(offers.rows[0].native_effects,"recipient terms");
+  assert.equal(offers.rows[0].next_terms_page.terms_offset,2);
+  assert.equal(offers.rows[0].terms_page[0].amount,0);
+  assert.equal(designs.rows[0].country_can_build,false);
+  assert.equal(designs.rows[0].stage_sources[0].base_design_id,0);
   const current = await call({...session, inspect:[
     {method:"get_wars",menu:"compact"},
     {method:"get_event_details",params:{event_instance_id:7,event_token:"12"},menu:"compact"}]});

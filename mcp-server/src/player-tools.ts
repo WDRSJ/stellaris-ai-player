@@ -214,9 +214,28 @@ function pageRows(q:Query,v:Row){
 }
 // Filtering the display must not change which native rows drive the menu.
 // Keep zero and false, in particular for country 0 and disabled actions.
-function compactOption(row:Row){
+const designFailureFields=["failure_stage","failed_stage_index","failed_section_index","failed_section_key","failed_slot_index",
+  "failed_slot_key","failed_component_key","missing_slot_count","failed_stage_power_balance","power_shortfall","power_balance"];
+const negotiationFacts=new Set(("terms_page terms_fields terms_offset next_terms_page terms_scope terms_complete terms_reason "+
+  "counter_offer_scope counter_offer_reason trade_perspective peace_status_perspective effects_perspective native_effects native_explanation "+
+  "agreement_terms prior_agreement_terms discrete_term_options resource_term_options outgoing_terms incoming_terms "+
+  "duration_years date_hours_raw trade agreement federation trade_side peace_terms relation attitude").split(" "));
+const designFacts=new Set([...designFailureFields,...("draft_source draft_stages draft_stages_source expected_version revision_mode "+
+  "section_slot size_kind type_kind category stage_sources stage_source_count stage_sources_complete stage_sources_truncated "+
+  "draft_source_state referenced_source_query owned_design_ids buildability_scope availability_state availability_scope "+
+  "hull_keys slots power base_stats stat_scope stage_upkeep stage_cost changed_stage_indices source_name_kind shipyard_state").split(" ")]);
+const fleetFacts=new Set(("ship_role role estimated_days build_time_days resource_deficit_raw deficit_raw stockpile_raw "+
+  "ship_roster_query queued_items_query installed_basis queued_basis factory_ship_ids delivery_samples delivery_preview "+
+  "reinforcement_factory_pairs reinforcement_target_state queued_reinforcements_remaining reinforcement_deliveries_witnessed "+
+  "reinforcements_joined reinforcements_ever_joined reinforcements_in_other_fleets completion_basis native_explanation").split(" "));
+const compactDetails:Record<string,Set<string>>={
+  get_diplomatic_offers:negotiationFacts,get_diplomatic_actions:negotiationFacts,get_diplomacy:negotiationFacts,get_war_options:negotiationFacts,
+  get_ship_design_options:designFacts,get_ship_designs:designFacts,validate_ship_design:designFacts,
+  get_fleets:fleetFacts,get_military_ship_build_options:fleetFacts,get_military_action:fleetFacts,get_control_state:fleetFacts
+};
+function compactOption(method:string,row:Row){
   return Object.fromEntries(Object.entries(row).filter(([key,v])=>
-    visibleWarFields.has(key)||key==="planet_killer_weapon"||key==="bombardment_stance"||
+    compactDetails[method]?.has(key)||visibleWarFields.has(key)||key==="planet_killer_weapon"||key==="bombardment_stance"||
     (key==="selection_kind"||key==="native_tooltip"||key==="condition_hint")&&"option_index" in row||
     key==="factory_ship_ids"||key==="casus_belli_localized"||
     key==="native_explanation"&&(row.action==="use_planet_killer"||"invitation_eligible" in row||"invited_attacker_ids" in row)||
@@ -239,7 +258,7 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
   const settings=q.method==="get_government"&&q.params?.archive?
     pick(d,["exhibits_available","auto_buy","auto_culling","culling_categories","vivarium_count","vivarium_capacity","vivarium_used","vivarium_available"]):
     q.method==="get_fleets"&&q.params?.role==="templates"?pick(d,["template_id","can_create_fleet_template"]):{};
-  const collectionMenu=q.menu&&list!=="data"&&Object.keys(settings).length?menu("data",settings):[];
+  const collectionMenu=q.menu&&list!=="data"&&(Object.keys(settings).length||q.method==="get_wars"||q.method==="get_diplomatic_offers")?menu("data",settings):[];
   const base={method:q.method,...settings,...(collectionMenu.length?{collection_menu:collectionMenu}:{}),...pick(v,["game_date","country_id","revision","result_scope"]),
     ...pick(d,["market_view","is_galactic_market","market_fee_percent","market_fee_by_side_percent","next_before_posting",
       "history_truncated","monthly_budget_observer","tradable_resources_count","trade_found","trade_id","raw_scale","currency_key","currency_stockpile_raw","max_multiplier","monthly_readable","row_count","monthly_count",
@@ -272,6 +291,8 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
       "source_offset","source_end","source_total_count","source_scanned","source_scan_limit","validation_call_limit",
       "validation_call_upper_bound","diagnostics_scope","unknown_native_count","unknown_visibility_count","unknown_built_count",
       "queue_filter_complete","readback_complete","catalog_scope","unavailable_hidden_count"]):{}),
+    ...(q.method==="get_ship_design_options"?pick(d,["category","hull_key","section_key","component_key","stage_index",
+      "section_index","slot_filter","design_validation_required","availability_scope","placement","unknown_count","ambiguous_component_keys"]):{}),
     ...(q.method==="get_ship_designs"?pick(d,["layout_view","design_id","design_version","layout_version_checked","current_owned",
       "verified_empty_name_count","verified_empty_name_design_ids","verified_empty_name_ids_truncated",
       "stage_count","stage_index","section_index","section_key","hull_key","reference_readback_complete","reference_scope",
@@ -296,7 +317,8 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
     ...(q.method==="get_star_systems"&&q.params?.purpose==="planet_killer_targets"?
       pick(d,["fleet_id","system_id","purpose","planet_killer_weapon","window_id","next_page","values_as_of_hours"]):{}),
     ...(q.method==="get_war_options"?pick(d,["query","war_id","proxy_war","action","target_country_id",
-      "attacker_country_id","max_attackers","readback_complete","currently_available","war_goal","casus_belli",
+      "attacker_country_id","max_attackers","automatic_attackers","automatic_defenders","participant_scope",
+      "projected_attackers","projected_defenders","war_projection_only","readback_complete","currently_available","war_goal","casus_belli",
       "localized_name","casus_belli_localized","localization_key","casus_belli_localization_key","invitation_query_supported"]):{}),
     ...(q.method==="get_diplomatic_actions"?pick(d,["trade_clause","trade_side","own_specimen_auto_buy","trade_clause_views","clause_fields",
       "favor_picker_available","available_favors","favors","favors_spent_on_acceptance","acceptance_favors",
@@ -373,7 +395,7 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
     ...(q.method==="get_government"&&q.params?.agendas===true?{
       ...pick(d,["available","current_agenda"]),
       ...(q.menu&&record(d.current_agenda)?{current_agenda:{...d.current_agenda,menu:menu("current_agenda",d.current_agenda)}}:{})}:{}),
-    ...(q.method==="get_diplomacy"?pick(d,["available","section","self","agreement_count","page_complete","count_scope","reference_gaps","omitted","is_member","member_count","history_scope","proposed_count","passed_count","failed_count",
+    ...(q.method==="get_diplomacy"?pick(d,["available","section","self","proposal_found","agreement_count","page_complete","count_scope","reference_gaps","omitted","is_member","member_count","history_scope","proposed_count","passed_count","failed_count",
       "resolution_view","is_member","current_resolution_id","current_resolution_key","current_vote","vote_reason","supporter_count","opponent_count","subject_votes_excluded","subject_count","linked_subject_count","subject_rights_verified","agenda"]):{}),
     ...(q.method==="get_event_details"?pick(d,["script_key","event_key","title","description","dialog_response","dialog_count","native_path",
        "kind","network_id","spy_operation_id","spy_stage","native_archived","archive_operation_id","archived_option_index",
@@ -389,7 +411,7 @@ function project(q:Query,v:Row,full:boolean,entries:Map<string,Entry>){
     const supplied=q.fields!.filter(k=>get(x,k)!==undefined);
     const absent=q.fields!.filter(k=>get(x,k)===undefined);
     return {...Object.fromEntries(supplied.map(k=>[k,get(x,k)])),...(absent.length?{missing_fields:absent}:{})};
-  }):q.menu==="compact"?selected.map(compactOption):selected;
+  }):q.menu==="compact"?selected.map(row=>compactOption(q.method,row)):selected;
   if(!q.menu)return {...base,status:"ok",rows,source_rows:candidates.length,matched_on_page:rows.length};
   const context=q.method==="get_ship_designs"?pick(d,["design_version","current_owned","design_reference_check"]):
     q.method==="get_event_details"?pick(d,["selection_available","dialog_step","subject_kind","subject_id","subject_fleet_id",
@@ -413,6 +435,10 @@ function enrich(method:string,args:Row,res:CallToolResult,full:boolean){
     ...(method==="order_fleet_move"&&Array.isArray(d.fleet_ids)?{move_fleet_ids:d.fleet_ids}:{})}:undefined;
   if(!lookup&&!denied)return res;
   const follow={lookup,
+    ...(method==="respond_diplomatic_offer"&&args.war_invitation===true?{
+      inspect:[{method:"get_diplomacy",params:{diplomatic_view:"war_invitations",proposal_id:args.proposal_id},menu:"compact"},
+        {method:"get_wars",menu:"compact"}],
+      hint:"表决按原单核对，是否参战看当前阵容。提案消失不能证明已经参战。"}:{}),
     ...(method==="declare_war"&&!denied?{
       inspect:[{method:"get_wars",params:typeof d.war_id==="number"?{war_id:d.war_id}:{},menu:"compact"}],
       hint:"表决和实际参战分开看。参战名单受通讯范围限制，未列出不代表拒绝。"}:{}),
@@ -620,7 +646,7 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
           appointment_conditions:{
           transfer:["previous_location_type","previous_location_id"],occupied_destination:["replace_leader_id"],
           source_types:{governor:1,general:3,council:9},scope:"assign_governor, assign_general or assign_council only"}}:{}),
-         ...(method==="get_diplomacy"?{diplomatic_views:["federation","federation_associates","federation_laws","federation_votes","subjects","subject_agreements","trade_deals","trade_terms","intelligence","pre_ftl"],
+         ...(method==="get_diplomacy"?{diplomatic_views:["federation","federation_associates","federation_laws","federation_votes","war_invitations","subjects","subject_agreements","trade_deals","trade_terms","intelligence","pre_ftl"],
            resolution_view:{params:{resolutions:true},lists:["rows","ballots","actions"],lookup:"resolution_id",
           views:{proposals:["resolution_key","target_country_id","ideology_id"],members:[],focus:["resolution_key"],favors:["resolution_id","favors"]}}}:{}),
            ...(method==="get_government"?{discovery_views:["astral_actions","artifact_actions"],empire_choices:["shroud","tenets","ideology"],
@@ -763,7 +789,8 @@ export function playerTools(target:McpServer,full:boolean,readVersion:()=>number
         const answer=await entry.handler(parsed.data,q.name?ctx:{...ctx,inspectRead:true});
         const v=answer.structuredContent;
         if(!v||!record(v.data)||v.status!=="ok"||answer.isError)
-          return stop(i,String(v?.status??"unavailable_action"),{detail:record(v?.data)?v.data.reason:undefined});
+          return stop(i,String(v?.status??"unavailable_action"),{detail:record(v?.data)?v.data.reason:undefined,
+            ...(q.method==="validate_ship_design"&&record(v?.data)?pick(v.data,designFailureFields):{})});
         const d=v.data;
         const current=readScope(v);
         // Entering MP for the very first read may establish a new scope.

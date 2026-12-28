@@ -12,7 +12,7 @@ inline void DescribeMenu(Ptr image,const std::string& session,Id country,std::st
     std::map<std::string,J> cache;
     const auto access=[&](const std::string& method,const J& p)->const J&{
         J args=J::object();
-        for(auto key:{"action","remove","federation_vote","trade_side","append_queue","replace_current","queue_mode","ship_role"})
+        for(auto key:{"action","remove","federation_vote","war_invitation","trade_side","append_queue","replace_current","queue_mode","ship_role"})
             if(p.contains(key))args[key]=p.at(key);
         auto [it,fresh]=cache.try_emplace(method+args.dump());
         if(fresh)it->second=inspectBusiness(image,session,country,method,args);
@@ -178,8 +178,9 @@ inline void DescribeMenu(Ptr image,const std::string& session,Id country,std::st
                 if(op.contains("auto_accept_check"))describe(op["auto_accept_check"],"set_domain_control",{{"action","set_spy_operation_auto_accept"}},"native_valid");
             });
         });
-    }else if(read=="get_diplomacy"&&filter.value("diplomatic_view","")=="federation_votes"){
-        const J args={{"federation_vote",true}};
+    }else if(read=="get_diplomacy"&&(filter.value("diplomatic_view","")=="federation_votes"||
+                                  filter.value("diplomatic_view","")=="war_invitations")){
+        const J args={{filter.at("diplomatic_view")=="war_invitations"?"war_invitation":"federation_vote",true}};
         describe(data,"respond_diplomatic_offer",args,nullptr,true);
         list(data,"rows",[&](J& row){describe(row,"respond_diplomatic_offer",args,"can_vote");});
     }else if(read=="get_diplomacy"&&filter.value("diplomatic_view","")=="federation_laws"){

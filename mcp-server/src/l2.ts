@@ -57,9 +57,9 @@ export function l2Input(method:string,base:z.AnyZodObject):z.AnyZodObject {
     operation_offset:z.number().int().min(0).max(65536).optional(),spy_operation_id:id,
     operation_asset_offset:z.number().int().min(0).max(65536).optional(),
     operation_event_offset:z.number().int().min(0).max(4096).optional(),
-    proposal_id:z.string().regex(/^[1-9][0-9]{0,19}$/).optional().describe("Exact federation vote ID as a decimal string."),
+    proposal_id:z.string().regex(/^[1-9][0-9]{0,19}$/).optional().describe("Exact federation vote or war invitation ID as a decimal string."),
     terms_offset:z.number().int().min(0).max(262144).optional().describe("Page long federation vote terms using proposal_id."),
-    diplomatic_view:z.enum(["federation","federation_associates","federation_laws","federation_votes","subjects","subject_agreements","trade_deals","trade_terms","intelligence","pre_ftl"]).optional(),deal_id:id});
+    diplomatic_view:z.enum(["federation","federation_associates","federation_laws","federation_votes","war_invitations","subjects","subject_agreements","trade_deals","trade_terms","intelligence","pre_ftl"]).optional(),deal_id:id});
   if(method==="get_species")return base.extend({...filters[method],rights:z.literal(true).optional(),right_group:key,right_key:key,
     species_view:z.enum(["empire","galaxy"]).optional().describe("Player-visible populations and owned templates. Add species_id to inspect traits and native eligibility."),
     default_rights:z.literal(true).optional().describe("Use rights=true without species_id for empire defaults and reset scope."),

@@ -161,7 +161,7 @@ def check_profile_layout():
     boundary = re.search(r'\binitialCommunity\s*=\s*(\d+)', header)
     extra = re.findall(r'all\[i\+\+\]\s*=\s*"([A-Za-z0-9_]+)"', header)
     check(community and boundary and extra == ["retrofit_fleet_template", "create_ship_design_from_hull",
-                                               "set_home_base", "set_system_restriction", "auto_research", "rift_event_archive"],
+                                               "set_home_base", "set_system_restriction", "auto_research", "rift_event_archive", "war_invitation"],
           "unknown native profile extension")
     # Add new bits after the extended community registry. Moving either
     # extension across the second loop would change the meaning of older bits.
@@ -178,7 +178,7 @@ def check_profile_layout():
           header.index('"rift_event_archive"'), "missing or reordered domain action profiles")
     appended = re.findall(r'"([A-Za-z0-9_]+)"', re.sub(r"//[^\n]*", "", names[1]))
     check(appended, "empty domain action profiles")
-    keys.extend(actions[:split] + extra[:1] + actions[split:] + extra[1:-1] + appended + extra[-1:])
+    keys.extend(actions[:split] + extra[:1] + actions[split:] + extra[1:-2] + appended + extra[-2:])
     check(len(keys) == len(set(keys)), "duplicate native action profile")
     prefix = int(re.search(r"legacyWords\s*=\s*(\d+)", header)[1])
     low, high = (int(re.search(name + r"\s*=\s*(\d+)", cs)[1])

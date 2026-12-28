@@ -6,6 +6,6 @@
 - 原生 DLL 在 bridge，SDK 位于 bridge/include/sdk。MCP 位于 mcp-server，联机协议在 bridge/include/core、mcp-server/src/p0* 和 m56/exchange。安装器和发行闭包在 m56/unified，版本与回归在 maintenance。
 - 优先复用已验证路径、上游 Yidhar/stellaris-mcp、stellaris-launcher、公开研究和本机游戏脚本。只定向核对未知调用，遵守许可。受阻时记录证据并切换任务，随后回收。禁止猜参数、伪造结果、重复开发或把受理当完成。
 - 修改能力先对照 [动作表](docs/actions/README.md) 与 [上游审计](docs/upstream/README.md)。单人先观察并绑定独立 AI 帝国，私人联机核对两位真人、授权第三国、共同能力与同一步交还。Host-Control.cmd 仅核查或交还已确认的完整接管。未知结果查原单，读档后重新授权。
-- 在仓库根目录用 `pwsh -File maintain.ps1 Check` 回归，`pwsh -File maintain.ps1 Package` 构建并验收。核对 `*-Acceptance.json` 与 `SHA256SUMS.txt`。区分静态、离线、同机双端、历史回放、单人和真实 DSH。1.9.0 未进行双机实机验收。保留联机入口和授权校验。
-- 维护者已授权本次 1.9.0 正式发行。该授权不延续到后续版本。打包不等于发布。不得把本机资料、存档、密钥、日志或游戏内容放入公开源码。保留历史 Release。
+- 在仓库根目录用 `pwsh -File maintain.ps1 Check` 回归，`pwsh -File maintain.ps1 Package` 构建并验收。核对 `*-Acceptance.json` 与 `SHA256SUMS.txt`。区分静态、离线、同机双端、历史回放、单人和真实 DSH。1.9.1 未进行双机实机验收。保留联机入口和授权校验。
+- 每次正式发行均需维护者单独授权。打包不等于发布。不得把本机资料、存档、密钥、日志或游戏内容放入公开源码。保留历史 Release。
 - 每次 Codex 实际参与的提交保留 WDRSJ 为主作者，在提交说明末尾空一行加入标准 trailer `Co-authored-by: Codex <noreply@openai.com>`。不代为修改全局身份。

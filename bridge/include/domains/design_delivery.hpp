@@ -1,5 +1,6 @@
 #pragma once
 #include "domains/design_pair.hpp"
+#include "domains/fleet_composition.hpp"
 #include "domains/design_target.hpp"
 #include "domains/design_template.hpp"
 #include "domains/charge_readback.hpp"
@@ -1219,28 +1220,24 @@ inline bool PaidQueueContains(Ptr b,Id country,Id queue,Id item) noexcept {
         design_template::Includes(obj+ent::CConstructionQueue::items+rt::CPdxArray_data,item)&&
         Resolve(b,db::CConstructionQueue,rt::CConstructionQueue_id,queue)==obj;
 }
-// A current roster can show where delivered ships are now. It cannot
-// establish a historical merge or turn a different fleet into the target.
-struct DeliveryRoster {
-    Ids members;
-    Id original{};
-};
-inline std::optional<DeliveryRoster> DeliveryMembers(Ptr b,Id country,Id fleet,const std::map<Id,Id>& before){
-    const auto f=Resolve(b,db::CFleet,rt::CFleet_id,fleet);
-    const auto field=f+ent::CFleet::ships;
-    Span ids;
-    if(!f||!authority::OwnFleet(b,country,fleet)||!ids.open(field,65536))return {};
-    DeliveryRoster result;
-    for(Id i=0;i<ids.size;++i){
-        Id id{},parent{};
-        if(!Read(ids.data+4*i,id)||id==InvalidId||!result.members.insert(id).second)return {};
-        if(!before.contains(id))continue;
-        const auto ship=Resolve(b,db::CShip,rt::CShip_id,id);
-        if(!ship||!Read(ship+ent::CShip::fleet,parent)||parent!=fleet)return {};
-        ++result.original;
+// Retain queue-to-hull attribution even when only the first eight deliveries
+// fit in the preview. Oversized orders already support detail_receipt paging.
+inline void FactoryReferences(const Batch& batch,const Ids& hulls,J& out){
+    constexpr std::size_t page=128;
+    if(!hulls.empty()){
+        J ids=J::array();
+        for(Id id:hulls){if(ids.size()==page)break;ids.push_back(id);}
+        out["factory_ship_ids"]=std::move(ids);
+        if(batch.items.size()>8){
+            J pairs=J::array();
+            for(const auto& item:batch.items){
+                const auto id=item->hull.load();
+                if(id!=InvalidId&&hulls.contains(id))pairs.push_back(J::array({item->item,id}));
+            }
+            out["reinforcement_factory_pairs"]=std::move(pairs);
+        }
     }
-    if(!ids.stable(field)||Resolve(b,db::CFleet,rt::CFleet_id,fleet)!=f||!authority::OwnFleet(b,country,fleet))return {};
-    return result;
+    out["factory_ship_ids_truncated"]=hulls.size()>page;
 }
 inline const char* Readback(Ptr b,Batch& batch,J& out,const std::map<Id,Id>& before){
     if(batch.world!=Pointer(b+sdk::glob::g_CurrentGameState))return "outcome_unknown";
@@ -1265,9 +1262,9 @@ inline const char* Readback(Ptr b,Batch& batch,J& out,const std::map<Id,Id>& bef
     out["reinforcement_target_state"]=targetState;
     Ids hulls;
     Id joined{},everJoined{},witnessed{},waiting{},retargeted{},unwitnessedRetired{};
-    std::map<Id,std::optional<DeliveryRoster>> rosters;
+    std::map<Id,std::optional<fleet_composition::DeliveryRoster>> rosters;
     Id verifiedMembers{},withOriginal{},inOtherFleets{};
-    bool unobserved=false,unknownQueue=false;
+    bool unobserved=false,unknownQueue=false,unknownOriginal=false;
     J samples=J::array(),cancelled=J::array();
     std::map<std::string,std::vector<Id>> cancellations,directCancellations;
     Id templateRemoved{};
@@ -1302,7 +1299,7 @@ inline const char* Readback(Ptr b,Batch& batch,J& out,const std::map<Id,Id>& bef
         }
         if(open)++waiting;
         Id fleet=InvalidId,design=InvalidId,target=InvalidId,stage=InvalidId;
-        bool readable=false,arrived=false,atOriginal=false;
+        bool readable=false,arrived=false,atOriginal=false,member=false;
         Id originalInFleet=InvalidId;
         if(id!=InvalidId){
             ++witnessed;
@@ -1319,18 +1316,23 @@ inline const char* Readback(Ptr b,Batch& batch,J& out,const std::map<Id,Id>& bef
             }
             if(readable){
                 auto [it,fresh]=rosters.try_emplace(fleet);
-                if(fresh)it->second=DeliveryMembers(b,batch.country,fleet,before);
+                if(fresh)it->second=fleet_composition::DeliveryMembers(b,batch.country,fleet,before);
                 const auto& roster=it->second;
-                if(roster&&roster->members.contains(id)){
+                if(roster&&roster->members.contains(id)&&Resolve(b,db::CShip,rt::CShip_id,id)==ship&&
+                   fleet_composition::same(ship+ent::CShip::fleet,fleet)){
+                    member=true;
                     ++verifiedMembers;
                     originalInFleet=roster->original;
-                    withOriginal+=originalInFleet!=0;
+                    if(originalInFleet==InvalidId)unknownOriginal=true;
+                    else withOriginal+=originalInFleet!=0;
                     inOtherFleets+=fleet!=batch.fleet;
                 }
             }
-            atOriginal=readable&&fleet==batch.fleet&&(originalInFleet!=InvalidId||RosterContains(b,batch.fleet,id));
+            // A backlink can move ahead of the recipient list during a transfer.
+            // Keep the historical factory ID but don't publish a provisional destination.
+            atOriginal=member&&fleet==batch.fleet;
             arrived=atOriginal&&queueKnown&&!open&&design==row.expectedInstalled()&&stage==row.stage;
-            if(!batch.localOperation.empty()&&readable&&targetVerified&&
+            if(!batch.localOperation.empty()&&member&&targetVerified&&
                (fleet!=batch.fleet||(arrived&&row.joinTarget==InvalidId))){
                 const auto candidate=EffectiveDesign(b,design,target);
                 design_template::Quantity quantity;
@@ -1362,27 +1364,27 @@ inline const char* Readback(Ptr b,Batch& batch,J& out,const std::map<Id,Id>& bef
             {"ever_verified_at_target",ever},
             {"queue_retired_without_factory_receipt",missingReceipt},
             {"current_fleet_original_hull_count",optional(originalInFleet)},
-            {"currently_at_original_fleet",atOriginal?J(true):readable&&fleet!=batch.fleet?J(false):J(nullptr)},
+            {"current_membership_verified",member},
+            {"currently_at_original_fleet",member?J(atOriginal):J(nullptr)},
             {"current_hull_readable",id!=InvalidId?J(readable):J(nullptr)},
             {"ship_id",optional(id)},{"paid_design_id",row.design},{"installed_design_id",optional(design)},
             {"native_equivalent_rebindings",row.rebindings.load()},{"expected_installed_design_id",row.expectedInstalled()},
             {"stage_index",row.stage},{"observed_stage_index",optional(stage)},{"upgrade_design_id",optional(target)},
-            {"current_fleet_id",optional(fleet)}});
+            {"current_fleet_id",member?optional(fleet):J(nullptr)}});
         if(!batch.localOperation.empty())samples.back()["first_verified_at_target_hours"]=optional(joinedAt);
     }
     out.update(batch.payment);
     // Factory evidence survives retirement of the receiving fleet. These are
     // historical references, not a claim that a hull is still ours or alive.
     // Only the caller's ordered hulls are included, never unrelated members.
-    if(!hulls.empty()&&hulls.size()<=128)out["factory_ship_ids"]=hulls;
-    out["factory_ship_ids_truncated"]=hulls.size()>128;
+    FactoryReferences(batch,hulls,out);
     out["currently_verified_ship_count"]=verifiedMembers;
     const bool common=verifiedMembers&&verifiedMembers+cancelled.size()==batch.items.size()&&rosters.size()==1;
     out.update({{"template_id",batch.model},{"reinforcement_item_count",batch.items.size()},
         {"reinforcement_original_hull_count",before.size()},
         {"reinforcement_common_fleet_id",common?J(rosters.begin()->first):J(nullptr)},
-        {"reinforcement_common_original_hulls",common?J(rosters.begin()->second->original):J(nullptr)},
-        {"reinforcements_with_original_hulls",verifiedMembers==witnessed?J(withOriginal):J(nullptr)},
+        {"reinforcement_common_original_hulls",common&&!unknownOriginal?J(rosters.begin()->second->original):J(nullptr)},
+        {"reinforcements_with_original_hulls",verifiedMembers==witnessed&&!unknownOriginal?J(withOriginal):J(nullptr)},
         {"reinforcements_in_other_fleets",verifiedMembers==witnessed?J(inOtherFleets):J(nullptr)},
         {"queued_reinforcements_remaining",unknownQueue?J(nullptr):J(waiting)},{"reinforcement_deliveries_witnessed",witnessed},
         {"reinforcement_unwitnessed_retired_items",unwitnessedRetired},

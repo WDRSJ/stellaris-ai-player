@@ -254,6 +254,7 @@ nlohmann::json TypePage(Address base,Address state,Id country,Id target,std::str
                         Id offset,Id limit,bool onlyAvailable);
 nlohmann::json TradePage(Address base,Address state,Id country,Id target,std::string_view side,
                          std::string_view clause,Id offset,Id limit,bool onlyAvailable);
+nlohmann::json WarInvitationPage(Address base,Address state,Id country,Id offset,Id limit,const nlohmann::json& args);
 nlohmann::json VotePage(Address base,Address state,Id country,Id offset,Id limit,const nlohmann::json& args);
 bool VoteProfile(Address base) noexcept;
 bool CaptureVote(Address base,Id country,const nlohmann::json& p,nlohmann::json& before);

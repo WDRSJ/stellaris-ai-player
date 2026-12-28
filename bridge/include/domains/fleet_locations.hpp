@@ -31,15 +31,29 @@ inline J Locations(Ptr b,Id country,const J& ids,Id offset,Id limit){
     }
     std::size_t matched{};
     for(const auto& [fleet,requested]:wanted){
+        // Resolving every hull and its design here made the whole query fail
+        // when an unrelated ship was moving between fleets. Check only the
+        // requested references against this fleet's current member list.
+        const auto roster=DeliveryMembers(b,country,fleet,{});
+        if(!roster)continue;
         Frame frame;
-        if(!Capture(b,country,fleet,frame))continue;
-        for(const auto& hull:frame.hulls){
-            auto pos=requested.find(hull.id);
-            if(pos==requested.end())continue;
-            auto& row=rows.at(pos->second);
-            row.update({{"membership_verified",true},{"fleet_id",fleet},{"installed_design_id",ref(hull.design)},
-                {"stage_index",hull.stage},{"upgrade_design_id",ref(hull.target)},
-                {"template_id",frame.templateReadable?ref(frame.model):J(nullptr)}});
+        frame.fleet=roster->fleet;
+        const bool haveTemplate=Template(b,country,fleet,frame);
+        for(const auto& [id,index]:requested){
+            if(!roster->members.contains(id))continue;
+            const auto ship=Resolve(b,db::CShip,rt::CShip_id,id);
+            if(!ship||!same(ship+ent::CShip::fleet,fleet))continue;
+            const auto impl=ship+ent::CShip::ship_design_implementation;
+            Id design=InvalidId,stage=InvalidId,target=InvalidId;
+            const bool installed=Read(impl+rt::CShipDesignImplementation_design,design);
+            const bool staged=Read(impl+0x52c,stage);
+            const bool pending=Read(impl+0x534,target);
+            if(Resolve(b,db::CShip,rt::CShip_id,id)!=ship||!same(ship+ent::CShip::fleet,fleet)||
+               Resolve(b,db::CFleet,rt::CFleet_id,fleet)!=frame.fleet||!authority::OwnFleet(b,country,fleet))continue;
+            rows[index].update({{"membership_verified",true},{"fleet_id",fleet},
+                {"installed_design_id",installed?ref(design):J(nullptr)},
+                {"stage_index",staged?ref(stage):J(nullptr)},{"upgrade_design_id",pending?ref(target):J(nullptr)},
+                {"template_id",haveTemplate?ref(frame.model):J(nullptr)}});
             ++matched;
         }
     }

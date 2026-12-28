@@ -41,7 +41,7 @@ const sources:Record<Domain,RegExp>={
   fleets:/^(owned_fleets|detected_fleets|fleet_|ship_|army_|hostile_|reinforcement_|military_action_|design_commit_|colony_ship_|navigation_)/u,
   war:/^(war_|ground_battles|peace_|system_under_attack|reported_system_threats|fauna_bombardment)/u,
   exploration:/^(survey_|outpost_|excavation_|archaeological_|astral_rift_|special_|waystation_|first_contact_|anomaly_|collect_data_|navigation_)/u,
-  diplomacy:/^(diplomatic_|incoming_offers|galactic_community|current_federation|first_contact_|peace_)/u,
+  diplomacy:/^(diplomatic_|incoming_offers|war_invitations|galactic_community|current_federation|first_contact_|peace_)/u,
   events:/^(event_|country_events|receiver_messages|country_situations|managed_event_|pending_event|situation_log|native_(?:ai_)?event_|country_cycles|shroud_access|discovery_actions)/u,
   intel:/^(owned_spy_networks|rival_intel|war_warnings|detected_fleets|intel_)/u,
   control:/^(control_|release_|authority_|game_|economic_control_|research_control_|fleet_control_)/u,
@@ -246,7 +246,7 @@ export class WaitWatch {
     const prior=this.war??(this.input.rearm?undefined:this.prior.war);
     const fresh=prior&&events.some(e=>record(e)&&typeof e.event_cursor==="number"&&e.event_cursor>prior.cursor&&(
       e.event==="simulation_day"||e.event==="connection_requalified"||e.war_id!=null||
-      e.source==="war_participation"||e.source==="war_warnings"||e.event==="diplomatic_proposal_resolution"));
+      e.source==="war_invitations"||e.source==="war_participation"||e.source==="war_warnings"||e.event==="diplomatic_proposal_resolution"));
     let reason:string|undefined;
     if(prior&&!fresh&&prior.cursor<=cursor){
       if(this.war===prior)return;
@@ -358,7 +358,7 @@ export class WaitWatch {
 }
 
 const pairedFields=new Set([...attentionAttributes,...("operation_id country_id area planet_id queue_id queue_item_id colony_id carrier_id "+
-  "proposal_id federation_id war_id deal_id subject_country_id overlord_country_id project_id resource_key "+
+  "proposal_id war_invitation voter_id recipient_id federation_id war_id deal_id subject_country_id overlord_country_id project_id resource_key "+
   "fleet_id leader_id target_country_id system_id event_instance_id source type kind event_reference attention_id "+
   "subject_id subject_fleet_id actor_id notification_id research_area event_token chain_key event_chain_id "+
   "counter_key mission_key mission_id point_key point_of_interest_id tech_key project_key situation_id resolution_id "+

@@ -254,10 +254,10 @@ nlohmann::json Read(std::uintptr_t base,std::uintptr_t actor,std::uint32_t c,con
     Id offset{},limit=kind=="trade_terms"?8:16,deal=InvalidId,target=InvalidId;
     for(const auto& [key,v]:args.items()){
         if(key=="diplomatic_view")continue;
-        if(kind=="federation_votes"&&key=="proposal_id"&&v.is_string()){
+        if((kind=="federation_votes"||kind=="war_invitations")&&key=="proposal_id"&&v.is_string()){
             const auto& token=v.get_ref<const std::string&>();
             if(token.empty()||token.size()>20||token.front()=='0'||token.find_first_not_of("0123456789")!=std::string::npos)
-                return Deny("invalid_federation_vote_id");
+                return Deny(kind=="war_invitations"?"invalid_war_invitation_id":"invalid_federation_vote_id");
             continue;
         }
         if(kind=="federation_votes"&&key=="terms_offset"&&args.contains("proposal_id")&&
@@ -279,6 +279,7 @@ nlohmann::json Read(std::uintptr_t base,std::uintptr_t actor,std::uint32_t c,con
     }
     if(kind=="federation"||kind=="federation_associates")return ReadFederation(base,actor,c,kind=="federation_associates",offset,limit);
     if(kind=="federation_laws")return diplomatic_action::LawPage(base,engine::Pointer(base+sdk::glob::g_CurrentGameState),c,offset,limit);
+    if(kind=="war_invitations")return diplomatic_action::WarInvitationPage(base,engine::Pointer(base+sdk::glob::g_CurrentGameState),c,offset,limit,args);
     if(kind=="federation_votes"){
         if(args.contains("proposal_id")&&offset)return Deny("exact_federation_vote_without_offset");
         return diplomatic_action::VotePage(base,engine::Pointer(base+sdk::glob::g_CurrentGameState),c,offset,limit,args);

@@ -9,6 +9,12 @@
 
 此处的路径仅说明本地代码可表达相应请求。一次外交行动可能涉及多种草案，多个上游名称也可能使用同一命令。这些数字不能换算成实测成功次数或工具数量。
 
+## 1.9.1 舰队与外交
+
+- 受邀参战时查 `get_diplomacy(diplomatic_view="war_invitations")`。按 `proposal_id` 字符串复查。仅对 `can_vote=true` 的原票用 `respond_diplomatic_offer`，带原 `actor_id`、`proposal_id`、`war_invitation=true`、`accept` 及唯一操作号。答复看本国的 `recorded_vote`，参战看 `get_wars`。发起方的预测阵营只含可见国家。
+- 大批补员查原单 `reinforcement_factory_pairs`，每一对为队列项编号和出厂船号。原单分片按 `next_receipt` 续查。重组时按船号查 `get_fleets`，归属未核实不代表已损失。
+- 设计校验失败时先看 `failed_stage_index`、`failed_section_key`、`failed_slot_key` 和对应阶段的 `failed_stage_power_balance`。保留未改动区段、空槽和其他成长阶段，无需拆成多单。
+
 ## 1.9.0 新增入口
 
 以下按游戏操作分组，独立于上方历史索引。先绑定目标帝国。默认紧凑模式可在 `ai_player_get_status.inspect` 使用表内读取名与 `menu="compact"`，按返回参数操作。对未装 DLC、未解锁或本局没有目标的情况，以当前原生结果为准。

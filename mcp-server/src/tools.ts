@@ -156,7 +156,7 @@ const diplomaticAction = z.enum([
 ]);
 const proposalId = z.string().regex(/^[1-9][0-9]{0,19}$/u)
   .refine(value => value.length < 20 || value <= "18446744073709551615", "Proposal ID exceeds uint64.")
-  .describe("Copy the positive decimal proposal_id string from get_diplomatic_offers without converting it to a number.");
+  .describe("Copy proposal_id from the offer or ballot as a decimal string without numeric conversion.");
 const warKey = z.string().min(1).max(4096).refine(
   key => !key.includes("\0") && Buffer.byteLength(key, "utf8") <= 4096,
   "Use the exact key from get_war_options, up to 4096 UTF-8 bytes."
@@ -207,7 +207,7 @@ const domainReads = {
   get_government: "Read government and policy choices. civics=true returns native civic points; use civic_key for an individual condition, authorities=true to list governments, or authority_key/add_civics/remove_civics for a combined draft check. Set edicts=true for activation quotes, lock-in, monthly upkeep and fund. Filter with active_only or available_only. Use discoveries=astral_actions|artifact_actions or empire_choices=shroud|tenets|ideology for their options. Use archive=true for exhibits and specimen storage, civic_targets=true for empire details and capital cost.",
   get_traditions: "Read adopted trees, traditions and ascension perks. Filter the catalog using tradition_kind=tree|tradition|ascension_perk. Unfiltered SP offset 0 includes tradition_quote with native cost, stockpile, deficit, can_cover_price and exact raw amounts for the next non-perk purchase. Definition keys alone do not prove prerequisites. Use next_definition_offset to page them.",
   get_leaders: "Read the empire roster and hiring pool. Use leader_id for paged trait_options, or add assignments=true for posts and envoy tasks. check_choices=true adds native legality for appointments and hiring. Inspect autopick_leader_traits before changing automatic selection.",
-  get_diplomacy: "Page known contacts, relations, borders and treaties. For your own networks use spy_networks=true, then network_id with asset_offset or operation_offset. Read a spy_operation_id on that network with operation_asset_offset or operation_event_offset. For new operations set network_id and operation_options=true, then choose operation_key to page spy_target_id quotes (limit up to 8). Supply asset_ids and auto_accept to check the exact draft. Use diplomatic_view=federation_laws for laws or federation_votes for proposals requiring a member vote. diplomatic_view=subjects gives your direct subjects and your own overlord. subject_agreements pages both directions (limit 1–32), federation and federation_associates show your federation, trade_deals and trade_terms show participant terms with deal_id. Use resolutions=true for visible resolutions, current ballots and outcomes. With the same flag choose resolution_view=members, focus (available focus resolutions only), proposals (optional resolution_key and target_country_id or ideology_id), or favors (resolution_id and optional favors). Read exact actions and costs. Check the outcome separately from recording a vote.",
+  get_diplomacy: "Page known contacts, relations, borders and treaties. For your own networks use spy_networks=true, then network_id with asset_offset or operation_offset. Read a spy_operation_id on that network with operation_asset_offset or operation_event_offset. For new operations set network_id and operation_options=true, then choose operation_key to page spy_target_id quotes (limit up to 8). Supply asset_ids and auto_accept to check the exact draft. Use diplomatic_view=federation_laws for laws, federation_votes for member votes, war_invitations for invitations to join a war. diplomatic_view=subjects gives your direct subjects and your own overlord. subject_agreements pages both directions (limit 1–32), federation and federation_associates show your federation, trade_deals and trade_terms show participant terms with deal_id. Use resolutions=true for visible resolutions, current ballots and outcomes. With the same flag choose resolution_view=members, focus (available focus resolutions only), proposals (optional resolution_key and target_country_id or ideology_id), or favors (resolution_id and optional favors). Read exact actions and costs. Check the outcome separately from recording a vote.",
   get_situations: "Read situations and special projects. Use event_chains=true with optional chain_key for active log entries, visible counters, related projects, missions and points of interest. Use projects=true or project_id for special research. Use archaeological_sites=true with optional site_id and science_fleet_id for visible excavations. Use astral_rifts=true for your pending rift stages. Add astral_rift_id or check_choices=true for native options."
 } as const;
 type DomainRead = keyof typeof domainReads;
@@ -527,8 +527,8 @@ const nativeTools: readonly ToolDefinition[] = [
   },
   {
     method: "respond_diplomatic_offer", changesState: true,
-    input: z.object({ ...boundScope, actor_id: objectId, proposal_id: proposalId, accept: z.boolean(), federation_vote:z.literal(true).optional() }).strict(),
-    description: "Accept or decline one pending offer from get_diplomatic_offers. For a member vote from get_diplomacy diplomatic_view=federation_votes, include federation_vote=true. Match the proposing actor and exact decimal ID. Never replay a historical event."
+    input: z.object({ ...boundScope, actor_id: objectId, proposal_id: proposalId, accept: z.boolean(), federation_vote:z.literal(true).optional(), war_invitation:z.literal(true).optional() }).strict(),
+    description: "Accept or decline one pending offer from get_diplomatic_offers. Use federation_vote=true for federation_votes or war_invitation=true for war_invitations from get_diplomacy. Omit both for ordinary offers. Match the proposing actor and exact decimal ID. Never replay a historical event."
   },
   {
     method: "declare_war", changesState: true,
@@ -1433,7 +1433,9 @@ export function registerTools(publicServer: McpServer, bridge: PipeClient, setti
        const invalidDraft=draftError(tool.method,args);
        if(invalidDraft)return toolResult({status:"invalid_request",data:{reason:invalidDraft,submitted:false}},true);
        if((tool.method==="get_diplomacy"&&(args.proposal_id!==undefined||args.terms_offset!==undefined)&&
-           (args.diplomatic_view!=="federation_votes"||args.proposal_id===undefined||Number(args.offset??0)!==0))||
+           ((args.diplomatic_view!=="federation_votes"&&
+             !(args.diplomatic_view==="war_invitations"&&args.terms_offset===undefined))||
+             args.proposal_id===undefined||Number(args.offset??0)!==0))||
           (tool.method==="get_diplomatic_offers"&&args.terms_offset!==undefined&&
             (args.proposal_id===undefined||Number(args.offset??0)!==0)))
          return toolResult({status:"invalid_request",data:{reason:"terms_offset_requires_exact_proposal_without_outer_offset"}},true);

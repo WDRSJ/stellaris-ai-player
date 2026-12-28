@@ -78,7 +78,7 @@ inline Json header(const Json& r){
             if(!row.is_object())continue;
             Json d=Json::object();
             for(auto key:{"queue_item_id","ship_id","current_fleet_id","factory_delivery_confirmed",
-                         "ever_verified_at_target","currently_at_original_fleet","still_queued",
+                         "ever_verified_at_target","currently_at_original_fleet","current_membership_verified","still_queued",
                          "queue_retired_without_factory_receipt","current_fleet_original_hull_count"}){
                 auto v=row.find(key);
                 if(v!=row.end()&&(v->is_null()||v->is_boolean()||v->is_number_integer()))d[key]=*v;

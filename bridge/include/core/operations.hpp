@@ -23,7 +23,7 @@
 
 namespace ai_player::m56 {
 using J=nlohmann::json;
-inline constexpr char Build[]="M5.6-p0-20261227.3";
+inline constexpr char Build[]="M5.6-p0-20261228.1";
 // Both queue and ship references must describe a set. Equal vector sizes
 // cannot establish delivery when several rows name the very same hull.
 inline bool reinforcementRefs(const J& refs){
@@ -160,7 +160,7 @@ inline J fields(const J& from) {
         if(from.contains(k)&&(from.at(k).is_null()||from.at(k).is_object()&&from.at(k).size()<=8))data[k]=from.at(k);
     for(auto k:{"battle_contact","battle_result"})
         if(from.contains(k)&&from.at(k).is_object()&&from.at(k).size()<=16)data[k]=from.at(k);
-    for(auto k:{"federation_id","federation_vote","actor_id","voter_id","recipient_id","law_key","recorded_vote",
+    for(auto k:{"federation_id","federation_vote","war_invitation","actor_id","voter_id","recipient_id","law_key","recorded_vote",
                 "vote_recorded","latest_member_vote","federation_change_confirmed","federation_change_source",
                 "recipient_proposal_id","recipient_timeout_hours_raw","federation_type","federation_effect_source",
                 "type_change_confirmed","federation_tally_source","federation_vote_state","proposal_date_hours_raw","timeout_hours_raw",
@@ -279,6 +279,8 @@ inline J fields(const J& from) {
         data["component_changes"]=from.at("component_changes");
     if(from.contains("untargeted_hull_ids")&&from.at("untargeted_hull_ids").is_array()&&from.at("untargeted_hull_ids").size()<=16)
         data["untargeted_hull_ids"]=from.at("untargeted_hull_ids");
+    if(auto pairs=from.find("reinforcement_factory_pairs");pairs!=from.end()&&pairs->is_array()&&pairs->size()<=4096)
+        data["reinforcement_factory_pairs"]=*pairs;
     for(auto k:{"reinforcement_targets","reinforcement_deliveries"})
         if(from.contains(k)&&from.at(k).is_array()&&from.at(k).size()<=8)data[k]=from.at(k);
     for(auto k:{"ordered_resources_raw","queued_refit_back_raw"})
@@ -381,7 +383,8 @@ inline J fields(const J& from) {
     if(from.contains("result_fleet_ids")&&from.at("result_fleet_ids").is_array()&&
        from.at("result_fleet_ids").size()<=2)data["result_fleet_ids"]=from.at("result_fleet_ids");
     for(auto k:{"reconciled_slot_state","reconciled_tech_key","final_slot_state","reconciled_date","automatic_resubmission","no_execution_confirmed","other_collection_changes","control_scope","control_mode","mode","domain","enabled","dsh_managed","native_ai_suppressed","preselection_scope","preselection_deferred","preselection_released","preselection_until_game_hour","deferred_ai_visits","native_deadline_game_hour","proposal_state","proposal_exact","proposal_actor_id","proposal_recipient_id","reply_source","war_start_day","settlement_time_source","end_day","attackers_surrendered","defenders_surrendered","settlement_attribution","recovery_required","recovery_action","original_fleet_id","original_ship_id","transport_order_id","remaining_effect","expected_version","observed_design_id","native_call_returned","base_design_id","hull_key","draft_source","dual_hull_confirmed","recovered_from_unknown","execution_stage","partial_execution","reconciliation_result","remaining_effects","failure_stage","native_explanation","native_checked",
-                "failed_stage_index","failed_section_index","failed_slot_index","failed_slot_key","failed_component_key",
+                "failed_stage_index","failed_section_index","failed_section_key","missing_slot_count",
+                "failed_slot_index","failed_slot_key","failed_component_key","failed_stage_power_balance",
                 "power_shortfall","component_buildable_by_country","queued_reinforcements_retargeted",
                 "paid_reinforcement_records_preserved","reinforcement_policy","queued_refits_retained",
                 "queued_refit_policy","queued_refit_target_preserved","refit_cost_record_count","charge_matches_queue_records",

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 
-export const buildId="M5.6-p0-20261227.3";
+export const buildId="M5.6-p0-20261228.1";
 
 export const protocol = z.object({
   protocol_version: z.literal(1),

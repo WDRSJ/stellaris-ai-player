@@ -37,7 +37,7 @@ struct ActionProfiles {
         "research_system_anomalies",
         "start_spy_operation","cancel_spy_operation","set_spy_operation_auto_accept","spy_event_archive","cancel_move"
         });
-        std::array<std::string_view,original.size()+galactic_orders::Actions.size()+6+additional::names.size()> all{};
+        std::array<std::string_view,original.size()+galactic_orders::Actions.size()+7+additional::names.size()> all{};
         std::size_t i=0;
         for(auto name:original)all[i++]=name;
         constexpr std::size_t initialCommunity=12;
@@ -51,6 +51,7 @@ struct ActionProfiles {
         all[i++]="auto_research";
         for(auto name:additional::names)all[i++]=name;
         all[i++]="rift_event_archive";
+        all[i++]="war_invitation";
         return all;
     }();
     static constexpr std::size_t wordCount=(keys.size()+31)/32;
@@ -117,7 +118,7 @@ struct ActionProfiles {
             return has("diplomatic_proposal");
         }
         if(method=="claim")return has("claim_add")||has("claim_remove");
-        if(method=="respond_diplomatic_offer")return has("diplomatic_reply")||has("federation_vote");
+        if(method=="respond_diplomatic_offer")return has("diplomatic_reply")||has("federation_vote")||has("war_invitation");
         if(method=="set_domain_control"&&action=="market_trade")return has("market_buy")||has("market_sell");
         const auto k=key(method,action);
         return k.empty()?method!="order_military_action"&&method!="order_army_action"&&method!="set_domain_control":has(k);

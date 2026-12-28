@@ -1381,11 +1381,19 @@ inline bool effectReceipt(const J& h,const J& p,const J& args,J& out){
     }
     if((h.at("method")=="propose_diplomatic_action"&&(requested.value("action","")=="action_vote_for_federation_law"||
         requested.value("action","")=="action_vote_for_federation_type"))||
-       (h.at("method")=="respond_diplomatic_offer"&&yes(requested,"federation_vote"))){
+       (h.at("method")=="respond_diplomatic_offer"&&(yes(requested,"federation_vote")||yes(requested,"war_invitation")))){
         const auto& e=h.at("effect");
         const bool cast=h.at("method")=="respond_diplomatic_offer";
+        const bool invitation=cast&&yes(requested,"war_invitation");
+        if(invitation){
+            if(!yes(e,"war_invitation")||e.contains("federation_vote")||requested.contains("federation_vote"))return false;
+            for(auto key:{"proposal_date_hours_raw","timeout_hours_raw","recipient_id"})
+                if(!e.contains(key)||!e.at(key).is_number_integer())return false;
+            for(auto key:{"war_goal","casus_belli"})
+                if(!e.contains(key)||!e.at(key).is_string()||e.at(key)=="")return false;
+        }
         if(!yes(e,"proposal_exact")||!yes(e,"completed")||!e.contains("proposal_id")||!e.at("proposal_id").is_string()||
-           !ballotIdentity(e)||!e.contains("recorded_vote")||!e.contains("voter_id")||
+           (!invitation&&!ballotIdentity(e))||!e.contains("recorded_vote")||!e.contains("voter_id")||
            !h.contains("country_id")||e.at("voter_id")!=h.at("country_id")||!e.contains("actor_id")||!e.contains("recipient_id"))return false;
         if(cast){
             if(!yes(e,"vote_recorded")||!requested.contains("accept")||!requested.at("accept").is_boolean()||
@@ -1398,7 +1406,7 @@ inline bool effectReceipt(const J& h,const J& p,const J& args,J& out){
                e.at("actor_id")!=h.at("country_id")||e.at("recipient_id")!=requested.at("target_country_id"))return false;
         }
         out.update(fields(e));
-        out["completion_basis"]=cast?"own_federation_vote_recorded":"federation_proposal_registered";
+        out["completion_basis"]=invitation?"own_war_invitation_vote_recorded":cast?"own_federation_vote_recorded":"federation_proposal_registered";
         if(tradeBallotKey(e.value("action_key","")))out["trade_settlement_confirmed"]=nullptr;
     }
     if(h.at("method")=="embark_army"||(h.at("method")=="order_army_action"&&

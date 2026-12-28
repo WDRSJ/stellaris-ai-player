@@ -12,6 +12,8 @@ export function isAgreementAction(action:unknown) {
   return agreementActions.some(a=>a===action);
 }
 export function draftError(method:string,p:Record<string,unknown>):string|undefined {
+  if(method==="respond_diplomatic_offer"&&p.war_invitation&&p.federation_vote)
+    return "choose_exactly_one_ballot_type";
   if(method==="get_war_options"||method==="declare_war"){
     if(method==="get_war_options"&&(p.war_goal!==undefined||p.casus_belli!==undefined||p.invited_attacker_ids!==undefined)&&
       (!p.war_goal||!p.casus_belli||p.war_id!==undefined||p.proxy_war||p.defender_war_goals||p.attacker_country_id!==undefined))
@@ -89,7 +91,7 @@ export function unsupportedVariant(method:string,p:Record<string,unknown>,readin
   if(!Array.isArray(variants))return false;
   if(method==="create_ship_design")return !variants.includes(p.hull_key!==undefined?"hull_key":"base_design_id");
   if(method==="claim")return !variants.includes(p.remove?"claim_remove":"claim_add");
-  if(method==="respond_diplomatic_offer")return !variants.includes(p.federation_vote?"federation_vote":"diplomatic_reply");
+  if(method==="respond_diplomatic_offer")return !variants.includes(p.war_invitation?"war_invitation":p.federation_vote?"federation_vote":"diplomatic_reply");
   if(method==="propose_diplomatic_action"){
     const key=mode==="action_start_proxy_war"?"proxy_war":mode==="set_defender_war_goal"?"defender_war_goal":isAgreementAction(mode)?"agreement_draft":mode==="action_offer_trade_deal"?"trade_draft":mode==="action_cancel_trade_deal"?"trade_cancel":
       mode==="action_invite_to_federation"?"federation_invite":mode==="action_vote_for_federation_type"?"federation_type":

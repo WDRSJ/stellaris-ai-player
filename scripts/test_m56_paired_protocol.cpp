@@ -1505,6 +1505,40 @@ void attack_lost(){
 }
 void diplomacy(){
     Pair a;a.hold();
+    const J vote={{"war_invitation",true},{"proposal_id","4294967296"},{"actor_id",0u},{"accept",false}};
+    REQUIRE(a.h.grantedVariant("respond_diplomatic_offer",vote));
+    auto mixed=vote;mixed["federation_vote"]=true;
+    REQUIRE(!a.h.grantedVariant("respond_diplomatic_offer",mixed));
+    {
+        Pair limited;limited.hold("reply",J::array({"respond_diplomatic_offer"}));
+        REQUIRE(limited.h.grantedVariant("respond_diplomatic_offer",J::object()));
+        REQUIRE(!limited.h.grantedVariant("respond_diplomatic_offer",vote));
+        REQUIRE(limited.send(limited.request("denied","respond_diplomatic_offer",vote)).at("reason")=="war_invitation_not_granted");
+    }
+    for(bool accept:{false,true}){
+        Pair v;v.hold();
+        auto choice=vote;choice["accept"]=accept;
+        result::order(v,result::Proposal,"respond","respond_diplomatic_offer",choice,[&](Game&){
+            auto receipt=choice;
+            receipt.update({{"voter_id",C},{"recipient_id",15u},{"proposal_date_hours_raw",104u},{"timeout_hours_raw",300u},
+                {"recorded_vote",accept},{"war_goal","test_goal"},{"casus_belli","test_cb"},
+                {"proposal_exact",true},{"vote_recorded",true},{"completed",true}});
+            return receipt;
+        });
+        const auto op=v.read("respond");
+        REQUIRE(op.at("completion_basis")=="own_war_invitation_vote_recorded"&&op.at("recorded_vote")==accept);
+        REQUIRE(!op.contains("war_started")&&!op.contains("federation_vote_state"));
+        auto left=v.h.localEvents,right=v.p.localEvents;
+        left.front()["effect"]["recorded_vote"]=right.front()["effect"]["recorded_vote"]=!accept;
+        REQUIRE(reconcile(left,right,"respond","respond_diplomatic_offer",choice,C,H).is_null());
+    }
+    J preview=J::object();
+    std::set<std::uint32_t> visible{0u,C,15u,19u};
+    ai_player::m56::joint::projection(preview,visible,{C,31u},{15u,40u},false);
+    ai_player::m56::joint::projection(preview,visible,{C,0u,31u},{15u,19u,40u},true);
+    REQUIRE(preview.at("automatic_attackers")==J::array({C})&&preview.at("automatic_defenders")==J::array({15u}));
+    REQUIRE(preview.at("projected_attackers")==J::array({0u,C})&&preview.at("projected_defenders")==J::array({15u,19u}));
+    REQUIRE(yes(preview,"war_projection_only")&&!preview.contains("war_started")&&!preview.contains("joined_invited_ids"));
     const J objective={{"target_country_id",15u},{"war_goal","test_goal"},{"casus_belli","test_cb"}};
     auto joint=objective;
     joint["invited_attacker_ids"]=J::array({0u,19u});

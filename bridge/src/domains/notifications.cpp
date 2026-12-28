@@ -5,6 +5,7 @@
 #include "domains/colony_resolver.hpp"
 #include "domains/country_flag.hpp"
 #include "domains/diplomatic_inbox.hpp"
+#include "domains/diplomatic_action.hpp"
 #include "domains/discoveries.hpp"
 #include "domains/economy_research.hpp"
 #include "domains/empire_choices.hpp"

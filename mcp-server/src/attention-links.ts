@@ -54,7 +54,9 @@ export function attentionTargets(e:Row){
     }
     links.push(...subjectTargets(e));
   }
-  if(token(e.proposal_id))add("get_diplomatic_offers",{proposal_id:e.proposal_id,...(id(e.actor_id)?{actor_id:e.actor_id}:{})});
+  if(token(e.proposal_id)&&(e.type==="war_invitation"||e.source==="war_invitations"||e.war_invitation===true))
+    add("get_diplomacy",{diplomatic_view:"war_invitations",proposal_id:e.proposal_id});
+  else if(token(e.proposal_id))add("get_diplomatic_offers",{proposal_id:e.proposal_id,...(id(e.actor_id)?{actor_id:e.actor_id}:{})});
   if(id(e.war_id))add("get_wars",{war_id:e.war_id});
   if(id(e.project_id))add("get_situations",{projects:true,project_id:e.project_id});
   if(scriptKey(e.chain_key)&&e.chain_key.length<=256)

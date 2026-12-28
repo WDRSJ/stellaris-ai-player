@@ -276,7 +276,7 @@ export function p0Input(method:string,base:z.AnyZodObject,token:z.ZodTypeAny){
   if(method==="set_construction_mode"){
     shape.p0_accept=yes.describe("One isolated Host test. Require scope=full_strategy, confirmed_roster and a 1-48 character prefix. Wait for research confirmation before construction, then release and observe two common turns before sealing. Resume with the original prefix and approvals. Omit for ongoing control.");
     shape.granted_methods=z.array(z.string().regex(/^[a-z_]{1,64}$/)).min(1).max(64).optional()
-      .describe("Optional restriction for persistent full_strategy. Omit for all jointly supported methods and subpermissions. Use cast_vote with set_domain_control, zone, replace_district or upgrade_building with queue_construction, research_anomaly / auto_survey with order_survey or build_civilian_ship with build_military_ship. Fleet queue edits, including set_domain_control with queue_mode, require the method plus append_fleet_orders or replace_fleet_orders for that mode.");
+      .describe("Optional restriction for persistent full_strategy. Omit for all jointly supported methods and subpermissions. Use war_invitation with respond_diplomatic_offer, cast_vote with set_domain_control, zone, replace_district or upgrade_building with queue_construction, research_anomaly / auto_survey with order_survey or build_civilian_ship with build_military_ship. Fleet queue edits, including set_domain_control with queue_mode, require the method plus append_fleet_orders or replace_fleet_orders for that mode.");
     shape.require_busy=yes.describe("Only for one-shot acceptance with explicit replacement. Never substitute idle research.");
     shape.replace_current=z.boolean().optional();
     shape.cancel_confirm=z.boolean().optional();
@@ -330,6 +330,7 @@ export function p0Invalid(method:string,args:Fields){
     const allowed=args.granted_methods;
     if(method!=="set_construction_mode"||args.p0!==true||args.scope!=="full_strategy"||args.p0_accept||!Array.isArray(allowed)||
        new Set(allowed).size!==allowed.length||allowed.some(m=>m==="append_fleet_orders"||m==="replace_fleet_orders"?!allowed.some(v=>v==="set_domain_control"||queueMissions.has(v)):
+         m==="war_invitation"?!allowed.includes("respond_diplomatic_offer"):
          m==="cast_vote"?!allowed.includes("set_domain_control"):
          m==="build_civilian_ship"?!allowed.includes("build_military_ship"):
          (m==="replace_district"||m==="zone"||m==="upgrade_building"||m==="replace_building"||m==="repair_building")?!allowed.includes("queue_construction"):
@@ -406,6 +407,8 @@ export function businessGrantIssue(method:string,params:Fields,granted:unknown){
       ((method==="order_build_special_expansion"||method==="order_fleet_move")&&params.action==="cancel"))?"replace_fleet_orders":undefined):undefined;
   return fleetGrant&&(!Array.isArray(granted)||!granted.includes(fleetGrant)||
       !granted.includes(method))?"fleet_queue_mode_not_granted":
+    method==="respond_diplomatic_offer"&&params.war_invitation===true&&(!Array.isArray(granted)||
+      !granted.includes(method)||!granted.includes("war_invitation"))?"war_invitation_not_granted":
     params.action==="cast_vote"&&(!Array.isArray(granted)||
       !granted.includes("cast_vote"))?"vote_not_granted":
     method==="build_military_ship"&&params.ship_role!==undefined&&params.ship_role!=="military_special"&&(!Array.isArray(granted)||

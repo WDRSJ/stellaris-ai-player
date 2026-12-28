@@ -73,6 +73,8 @@ bool VoteProfile(Address b) noexcept {
         Pointer(b+0x7D1227)==0x40244C8D4801B041ULL&&Pointer(b+0x12B7188)==0x8B48D233012C43C6ULL;
 }
 
+#include "diplomatic_war_invitations.inc"
+
 json VotePage(Address b,Address state,Id c,Id offset,Id limit,const json& args) {
     VoteFrame f;
     std::vector<Id> members;
@@ -145,6 +147,15 @@ json VotePage(Address b,Address state,Id c,Id offset,Id limit,const json& args) 
 }
 
 bool CaptureVote(Address b,Id c,const json& p,json& before) {
+    if(p.contains("war_invitation")){
+        const auto idler=Pointer(b+glob::g_CurrentInGameIdler);
+        std::uint8_t mp{};
+        Invitation invite;
+        if(!idler||!Read(idler+rt::CGameIdler_is_multiplayer,mp)||mp>1||
+           !invite.Match(b,c,p,mp!=0)||!invite.Watch())return false;
+        before=invite.Row(b,c);
+        return true;
+    }
     VoteFrame f;
     if(!f.Open(b,c))return false;
     if(p.contains("federation_vote")) {
@@ -180,6 +191,7 @@ bool CaptureVote(Address b,Id c,const json& p,json& before) {
     return law&&laws.Option(law,before)&&before.at("active")==false;
 }
 bool VoteResult(Address b,Id c,const json& p,const json& before,json& effect) {
+    if(p.contains("war_invitation"))return InvitationResult(b,c,p,before,effect);
     VoteFrame f;
     if(!before.is_object()||!f.Open(b,c)||before.value("federation_id",engine::InvalidId)!=f.member.id||
        !before.contains("recipient_id")||!before.contains("actor_id"))return false;
@@ -256,10 +268,23 @@ bool DecodeVote(Address b,Address command,Id country,json& p) {
     if(!VoteProfile(b)||Pointer(command)!=b+voteCommand::kVtableRva||
        !Read(command+voteCommand::id,key)||!Id(key>>32)||Id(key)==engine::InvalidId||
        !dt::Is(command+voteCommand::voter,country)||!Read(command+voteCommand::vote,choice)||choice>1)return false;
-    p={{"federation_vote",true},{"actor_id",Id(key)},{"proposal_id",std::to_string(key)},{"accept",choice!=0}};
+    joint::Record record;
+    record.id=key;record.owner=diplomacy::relations::Country(b,Id(key));
+    const auto at=joint::Find(b,record);
+    if(!at)return false;
+    const bool invitation=Pointer(Pointer(at+8))==b+0x25AAD00;
+    p={{invitation?"war_invitation":"federation_vote",true},{"actor_id",Id(key)},{"proposal_id",std::to_string(key)},{"accept",choice!=0}};
     return true;
 }
 bool PrepareVote(Address b,Id c,const json& p,Address& command) {
+    if(p.contains("war_invitation")){
+        Invitation invite,check;
+        VoteOrder order(b);
+        if(command||!invite.Match(b,c,p,true)||!order.Prepare(invite.r.id,c,p.at("accept").get<bool>())||
+           !check.Match(b,c,p,true)||check.r.world!=invite.r.world||check.r.owner!=invite.r.owner)return false;
+        command=order.command;order.command=0;
+        return true;
+    }
     VoteFrame f;
     ballot::Ballot vote;
     if(command||!f.Open(b,c)||!f.paired||!f.Match(p,vote))return false;
@@ -270,17 +295,26 @@ bool PrepareVote(Address b,Id c,const json& p,Address& command) {
 }
 std::string Vote(Address b,Id c,const json& p,json& data) {
     VoteFrame f;ballot::Ballot row;
-    if(!f.Open(b,c)||f.paired)return "unavailable_action";
-    if(!f.Match(p,row))return "invalid_target";
+    const bool war=p.contains("war_invitation");
+    ballot::Key key{};
+    if(war){
+        Invitation invite;
+        if(!invite.Match(b,c,p,false))return "invalid_target";
+        key=invite.r.id;
+    }else{
+        if(!f.Open(b,c)||f.paired)return "unavailable_action";
+        if(!f.Match(p,row))return "invalid_target";
+        key=row.key;
+    }
     VoteOrder order(b);json before,effect=json::object();
-    if(!order.Prepare(row.key,c,p.at("accept").get<bool>())||!CaptureVote(b,c,p,before)||!f.Stable())
+    if(!order.Prepare(key,c,p.at("accept").get<bool>())||!CaptureVote(b,c,p,before)||(!war&&!f.Stable()))
         return "unavailable_action";
     data=before;
     data.update({{"submitted",nullptr},{"vote_recorded",nullptr},{"do_not_retry",true}});
     if(!order.Run())return "outcome_unknown";
     data["submitted"]=true;
     if(!VoteResult(b,c,p,before,effect)) {
-        data["federation_vote_state"]="outcome_unknown";
+        if(!war)data["federation_vote_state"]="outcome_unknown";
         data["can_vote"]=nullptr;
         return "outcome_unknown";
     }

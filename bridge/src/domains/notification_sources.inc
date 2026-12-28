@@ -84,6 +84,29 @@ void Incoming(const Frame& f,Source& out){
     }
 }
 
+// A joint declaration is addressed to the defender. Only the invited
+// empire's own pending ballot belongs in its notifications.
+void WarInvitations(const Frame& f,Source& out){
+    for(Id offset=0;offset<MaxItems;){
+        auto page=diplomatic_action::WarInvitationPage(f.image,f.game,f.country,offset,32,Json::object());
+        if(!page.is_object()||!page.contains("rows")||!page.at("rows").is_array())
+            return out.unavailable("war_invitation_roster_unavailable");
+        if(!page.value("readback_complete",false))out.partial("war_invitation_unresolved");
+        for(auto& row:page.at("rows")){
+            if(!row.is_object()||row.at("voter_id")!=f.country)return out.unavailable("war_invitation_voter_changed");
+            if(!row.value("can_vote",false))continue;
+            const auto id=row.at("proposal_id").get<std::string>();
+            row.update({{"basis","native_war_invitation"},{"review_method","get_diplomacy"},{"diplomatic_view","war_invitations"}});
+            out.add(f,"war_invitation",id,std::move(row));
+        }
+        if(!page.contains("next_offset")||page.at("next_offset").is_null())return;
+        if(!page.at("next_offset").is_number_integer()||
+           page.at("next_offset").get<Id>()<=offset)break;
+        offset=page.at("next_offset").get<Id>();
+    }
+    out.partial("war_invitation_page_limit");
+}
+
 void Research(const Frame& f,Source& out){
     constexpr std::array names{"physics","society","engineering"};
     const auto status=f.actor+ent::CCountry::tech_status;
@@ -522,6 +545,7 @@ constexpr Lane Lanes[]={
     {"receiver_messages","notification",MessagesFor},
     {"country_events","notification",Decisions},
     {"incoming_offers","notification",Incoming},
+    {"war_invitations","notification",WarInvitations,3000},
     {"situation_log","notification",EventLog,3000},
     {"research_queues","alert",Research},
     {"special_projects","alert",Projects},

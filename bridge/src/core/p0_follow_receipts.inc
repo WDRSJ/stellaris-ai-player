@@ -171,7 +171,7 @@ void projectNavy(const Record& r,J& op,const J& value,bool agreed){
             "items_with_repeated_attachment_increments","items_changed_during_payment","items_retargeted_before_attachment",
             "template_drift_observed","template_drift_scope","template_drift_truncated","reinforcements_joined",
             "queued_reinforcements_remaining","reinforcement_deliveries_witnessed","delivery_confirmed",
-            "factory_ship_ids","factory_ship_ids_truncated","currently_verified_ship_count",
+            "factory_ship_ids","factory_ship_ids_truncated","currently_verified_ship_count","reinforcement_factory_pairs",
             "reinforcement_common_fleet_id","reinforcement_common_original_hulls","reinforcement_original_hull_count",
             "reinforcements_with_original_hulls","reinforcements_in_other_fleets",
             "reinforcement_unwitnessed_retired_items","reinforcement_deliveries","delivery_samples_truncated"})

@@ -2,7 +2,7 @@
 
 [中文入口](../README.md) · [Build and verification](../MAINTENANCE.md) · [MCP client setup](MCP-Quickstart-EN.md)
 
-**从这里接手。** 这份源码对应 1.9.0。先在隔离存档里读取战局，核对帝国身份，再测试订单和交还。
+**从这里接手。** 这份源码对应 1.9.1。先在隔离存档里读取战局，核对帝国身份，再测试订单和交还。
 
 If you want an LLM to play an independent empire while you play your own, start with the native bridge and the order lifecycle. Keep policies, planning and long-term memory in your agent. The game and its DLL run locally on Windows x64. The MCP client communicates over stdio.
 
@@ -26,7 +26,7 @@ For compact menus, start with [player-tools.ts](../mcp-server/src/player-tools.t
 1. **Large empires.** Check that paginated colony and diplomacy reads return each visible ID exactly once in a paused save. Test a modded game and record the actual response sizes.
 2. **Missing player actions.** Pick one gap in the [action matrix](../docs/actions/README.md), such as leaving an archaeological dig. Find the native eligibility check, command and observable effect before exposing a write.
 3. **Multiplayer.** Test a paid reinforcement during a fleet reorganization and reconnect. Compare the original order, cost, ship count and final quota on both PCs. See the [paired report reader](../m56/current/paired_report.py).
-4. **Agent cost.** Compare the same scenario with full reads and event-driven waits. Report model, calls, tokens and missed decisions. No real-model cost reduction has been established for 1.9.0.
+4. **Agent cost.** Compare the same scenario with full reads and event-driven waits. Report model, calls, tokens and missed decisions. No real-model cost reduction has been established for 1.9.1.
 
 In the 1.8.0 preview, the single-player campaign reached 2300 across restarts with native AI running the later years. The preview’s multiplayer regression used two protocol instances on one machine. Neither result establishes unattended model play for a century or real Steam lockstep.
 

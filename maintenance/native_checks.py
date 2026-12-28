@@ -117,7 +117,7 @@ def catalogue(root, native, build):
                     count += len(actions)
     additions = [("order_military_action", "set_home_base")]
     additions.extend(("set_domain_control", name) for name in DOMAIN_ADDITIONS)
-    names = [name for _, name in additions] + ["rift_event_archive"]
+    names = [name for _, name in additions] + ["rift_event_archive", "war_invitation"]
     require(len(set(names)) == len(names) and not set(names).intersection(prior["action_profile_keys"]),
             "New capability bits must be unique and absent from the frozen catalogue")
     require(current["action_profile_keys"] == prior["action_profile_keys"] + names,
@@ -127,7 +127,17 @@ def catalogue(root, native, build):
         for side in ("host", "peer"):
             # Both peers advertise the rift selector even under a limited grant.
             # This flag is a capability. Existing grant fields remain subject to exact comparison.
-            resolution = current[phase][side]["actions"]["resolve_event"]
+            row = current[phase][side]
+            variants = row["actions"]["respond_diplomatic_offer"]["supported_variants"]
+            require(variants.count("war_invitation") == 1, f"Missing war invitation in {phase}/{side}")
+            variants.remove("war_invitation")
+            for field in ("available_granted_methods", "granted_methods"):
+                expected = field == "available_granted_methods" or (side == "host" and phase in ("full", "released"))
+                require((row[field] or []).count("war_invitation") == int(expected),
+                        f"Unexpected war invitation grant in {phase}/{side}/{field}")
+                if expected:
+                    row[field].remove("war_invitation")
+            resolution = row["actions"]["resolve_event"]
             require(resolution.pop("rift_choices", None) is True,
                     f"Missing common rift selector in {phase}/{side}")
             for method, name in additions:

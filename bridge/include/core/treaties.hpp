@@ -25,7 +25,7 @@ struct Treaties {
         const bool response=method=="respond_diplomatic_offer";
         const bool peace=method=="offer_peace";
         // Federation ballots are keyed by the proposer, not the recipient.
-        if(params.contains("federation_vote")||params.contains("law_key")||
+        if(params.contains("war_invitation")||params.contains("federation_vote")||params.contains("law_key")||
            (params.contains("action")&&(params.at("action")=="action_vote_for_federation_type"||
                                         params.at("action")=="action_start_proxy_war")))return {};
         if(operation.empty() || (!response && !peace && method!="propose_diplomatic_action") ||

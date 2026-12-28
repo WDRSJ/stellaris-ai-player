@@ -43,6 +43,7 @@ inline bool validGrant(const J& allowed,const J& name){
             return item=="set_domain_control"||(item.is_string()&&fleetQueueMethod(item.get_ref<const std::string&>()));
         });
     const char* parent=key=="cast_vote"?"set_domain_control":key=="build_civilian_ship"?"build_military_ship":
+        key=="war_invitation"?"respond_diplomatic_offer":
         key=="research_anomaly"||key=="auto_survey"?"order_survey":
         std::find(constructionGrants.begin(),constructionGrants.end(),key)!=constructionGrants.end()?"queue_construction":nullptr;
     return parent&&std::count(allowed.begin(),allowed.end(),J(parent))==1;
@@ -1035,6 +1036,7 @@ struct Round {
             if(!any)continue;
             out.push_back(std::string(method));
             if(method=="build_military_ship")out.push_back("build_civilian_ship");
+            if(method=="respond_diplomatic_offer"&&both.has("war_invitation"))out.push_back("war_invitation");
         }
         if(append)out.push_back("append_fleet_orders");
         if(replace)out.push_back("replace_fleet_orders");
@@ -1051,6 +1053,7 @@ struct Round {
                 if(args.at("construction_type").get_ref<const std::string&>()==key&&(!confirmed||!extra(key)))
                     return key=="replace_district"?"district_replacement_not_granted":key=="zone"?"zone_not_granted":"upgrade_not_granted";
         }
+        if(method=="respond_diplomatic_offer"&&yes(args,"war_invitation")&&!extra("war_invitation"))return "war_invitation_not_granted";
         if(method=="build_military_ship"&&args.contains("ship_role")&&args.at("ship_role")!="military_special"&&
            (!extra("build_civilian_ship")||(args.at("ship_role")!="science"&&args.at("ship_role")!="constructor"&&
              args.at("ship_role")!="cultural_envoy")))return "civilian_ship_not_granted";
@@ -1095,6 +1098,7 @@ struct Round {
                 !args.contains("expected_version")&&!args.contains("revision_mode")&&!args.contains("quote_starbase_id")&&
                 both.has("create_ship_design")&&both.has("create_ship_design_from_hull");
         if(method=="respond_diplomatic_offer"){
+            if(args.contains("war_invitation"))return !args.contains("federation_vote")&&yes(args,"war_invitation")&&both.has("war_invitation");
             if(args.contains("federation_vote"))return yes(args,"federation_vote")&&both.has("federation_vote");
             return both.has("diplomatic_reply");
         }
@@ -1175,7 +1179,7 @@ struct Round {
             if(method=="propose_diplomatic_action"){
                 add("diplomatic_proposal");add("envoy_relation");add("trade_draft");add("trade_cancel");add("federation_law");add("federation_invite");add("federation_type");add("agreement_draft");add("defender_war_goal");add("proxy_war");
             }
-            if(method=="respond_diplomatic_offer"){add("diplomatic_reply");add("federation_vote");}
+            if(method=="respond_diplomatic_offer"){add("diplomatic_reply");add("federation_vote");add("war_invitation");}
         }
         auto variants=missions::supportedActions(method);
         if(!variants.empty()){

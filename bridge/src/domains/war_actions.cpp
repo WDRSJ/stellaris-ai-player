@@ -379,6 +379,8 @@ Json Invitations(Address b,Address state,Id c,Id target,Id offset,Id limit,const
         {"checks",Json::array()},{"options",Json::array()},{"next_offset",nullptr},{"offset",offset},
         {"limit",limit},{"readback_complete",false},{"currently_available",nullptr},{"count_scope","checks"}};
     const auto fail=[&](const char* why){
+        for(auto key:{"automatic_attackers","automatic_defenders","projected_attackers",
+                      "projected_defenders","participant_scope","war_projection_only"})page.erase(key);
         page["checks"].clear();page["options"].clear();page["reason"]=why;return page;
     };
     auto f=Context(b,state,c,target);
@@ -403,12 +405,15 @@ Json Invitations(Address b,Address state,Id c,Id target,Id offset,Id limit,const
         if(allowed)page["options"].push_back(row);
         page["checks"].push_back(std::move(row));
     };
+    std::set<Id> known;
+    const bool contacts=wars::detail::readContacts(b,f.from,c,known);
+    known.insert(c);
     Id total{};
     if(quote){
         invite::Requested selected;
         if(offset||!selected.Parse(c,target,p))return fail("invalid_invited_attackers");
         Json row={{"index",0},{"invited_attacker_ids",selected.ids}};
-        bool allowed=selected.Check(f,goal,&row);
+        bool allowed=selected.Check(f,goal,&row,&page,contacts?&known:nullptr);
         if(allowed){
             Selection s{type,goal};s.invited=selected.ids;
             choice_message::Buffer why(b);
@@ -427,6 +432,7 @@ Json Invitations(Address b,Address state,Id c,Id target,Id offset,Id limit,const
         invite::Roster automatic;
         diplomacy::relations::List list;
         if(!automatic.Open(f,goal)||!list.Open(f.from))return fail("war_participants_unavailable");
+        if(contacts)m56::joint::projection(page,known,automatic.attackers,automatic.defenders,false);
         std::set<Id> seen;
         for(Id i=0;i<list.count;++i){
             const auto contact=list.At(i,c);

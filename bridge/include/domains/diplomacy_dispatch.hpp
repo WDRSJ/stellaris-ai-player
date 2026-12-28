@@ -99,7 +99,7 @@ inline fleets::Answer Dispatch(Address base,Address state,Id c,std::string_view 
         return {"ok",std::move(inbox)};
     }
     if (method=="respond_diplomatic_offer") {
-        if(p.contains("federation_vote")) {
+        if(p.contains("federation_vote")||p.contains("war_invitation")) {
             const auto status=diplomatic_action::Vote(base,c,p,data);
             return {status,std::move(data)};
         }

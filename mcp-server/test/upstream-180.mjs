@@ -733,6 +733,7 @@ test("U1.scope paired method, action, queue, voting, war and draft grants do not
     ["set_domain_control",{action:"send_gravity_snare",queue_mode:"replace"},"replace_fleet_orders"],
     ["queue_construction",{construction_type:"zone"},"zone"],
     ["set_domain_control",{action:"cast_vote"},"cast_vote"],
+    ["respond_diplomatic_offer",{war_invitation:true},"war_invitation"],
     ["build_military_ship",{ship_role:"constructor"},"build_civilian_ship"]
   ]){
     assert.ok(businessGrantIssue(method,params,[method]));
@@ -740,6 +741,8 @@ test("U1.scope paired method, action, queue, voting, war and draft grants do not
     assert.equal(businessGrantIssue(method,params,[method,grant]),undefined);
   }
   const take={...actor,scope:"full_strategy",mode:"manual_hold",planet_id:"all",confirmed_roster:{a:1,b:2,c:0}};
+  assert.equal(p0Invalid("set_construction_mode",{...take,granted_methods:["respond_diplomatic_offer","war_invitation"]}),undefined);
+  assert.equal(p0Invalid("set_construction_mode",{...take,granted_methods:["war_invitation"]}),"invalid_business_grant");
   const granted_methods=["set_domain_control","append_fleet_orders"];
   assert.equal(p0Invalid("set_construction_mode",{...take,granted_methods}),undefined);
   assert.equal(p0Invalid("set_construction_mode",{...take,granted_methods:["append_fleet_orders"]}),"invalid_business_grant");
@@ -752,6 +755,7 @@ test("U1.scope paired method, action, queue, voting, war and draft grants do not
     ["propose_diplomatic_action",{action:"action_offer_trade_deal"},"trade_draft"],
     ["propose_diplomatic_action",{action:"set_defender_war_goal"},"defender_war_goal"],
     ["respond_diplomatic_offer",{federation_vote:true},"federation_vote"],
+    ["respond_diplomatic_offer",{war_invitation:true},"war_invitation"],
     ["claim",{remove:true},"claim_remove"]
   ]){
     assert.equal(unsupportedVariant(method,params,{supported_variants:[variant]}),false);
